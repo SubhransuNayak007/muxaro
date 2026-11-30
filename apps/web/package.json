@@ -17,7 +17,7 @@
     "seo:indexnow": "node ../../scripts/submit-indexnow.mjs"
   },
   "dependencies": {
-    "@aiden0z/pptx-renderer": "^1.2.4",
+    "@aiden0z/pptx-renderer": "^1.4.0",
     "@distube/ytdl-core": "^5.2.1",
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
