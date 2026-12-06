@@ -190,6 +190,96 @@ export class FFmpegWorkerClient {
     };
   }
 
+  private dispatchWorkerTask(
+    id: string,
+    msg: WorkerRequestMessage,
+    options: {
+      signal?: AbortSignal;
+      onProgress?: (progress: FFmpegProgress) => void;
+      onLog?: (message: string) => void;
+      timeoutMs?: number;
+    },
+    transfer?: Transferable[]
+  ): Promise<FFmpegTaskResult> {
+    if (options.signal?.aborted) {
+      return Promise.reject(new DOMException('Operation aborted.', 'AbortError'));
+    }
+
+    const idleLimitMs = options.timeoutMs ?? 120_000;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      let abortListener: (() => void) | null = null;
+
+      const cleanup = () => {
+        if (idleTimer) {
+          clearTimeout(idleTimer);
+          idleTimer = null;
+        }
+        if (options.signal && abortListener) {
+          options.signal.removeEventListener('abort', abortListener);
+        }
+      };
+
+      const armWatchdog = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          this.callbacks.delete(id);
+          // Kill stalled synchronous WASM worker so the next run gets a clean thread
+          this.terminate();
+          reject(new Error('Local FFmpeg processing timed out cleanly. Try shorter clip or cloud processing.'));
+        }, idleLimitMs);
+      };
+
+      this.callbacks.set(id, {
+        resolve: (res) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(res);
+        },
+        reject: (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        },
+        onProgress: (p) => {
+          armWatchdog();
+          options.onProgress?.(p);
+        },
+        onLog: (log) => {
+          armWatchdog();
+          options.onLog?.(log);
+        },
+      });
+
+      if (options.signal) {
+        abortListener = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          this.callbacks.delete(id);
+          // Synchronous core.exec() blocks worker event loop; terminate immediately to stop CPU burn
+          this.terminate();
+          reject(new DOMException('Operation aborted.', 'AbortError'));
+        };
+        options.signal.addEventListener('abort', abortListener, { once: true });
+      }
+
+      armWatchdog();
+      if (transfer && transfer.length > 0) {
+        this.worker?.postMessage(msg, transfer);
+      } else {
+        this.worker?.postMessage(msg);
+      }
+    });
+  }
+
   /**
    * Converts video container with default stream copy.
    */
@@ -203,27 +293,9 @@ export class FFmpegWorkerClient {
     const id = `convert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const fileName = options.fileName || (options.file instanceof File ? options.file.name : 'video.mp4');
 
-    return new Promise((resolve, reject) => {
-      this.callbacks.set(id, {
-        resolve,
-        reject,
-        onProgress: options.onProgress,
-        onLog: options.onLog,
-      });
-
-      if (options.signal) {
-        options.signal.addEventListener(
-          'abort',
-          () => {
-            this.callbacks.delete(id);
-            this.worker?.postMessage({ id, type: 'cancel' });
-            reject(new DOMException('Operation aborted.', 'AbortError'));
-          },
-          { once: true }
-        );
-      }
-
-      const msg: WorkerRequestMessage = {
+    return this.dispatchWorkerTask(
+      id,
+      {
         id,
         type: 'convert',
         payload: {
@@ -234,10 +306,9 @@ export class FFmpegWorkerClient {
           videoCodec: options.videoCodec,
           audioCodec: options.audioCodec,
         },
-      };
-
-      this.worker?.postMessage(msg);
-    });
+      },
+      options
+    );
   }
 
   /**
@@ -253,27 +324,9 @@ export class FFmpegWorkerClient {
     const id = `extract_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const fileName = options.fileName || (options.file instanceof File ? options.file.name : 'video.mp4');
 
-    return new Promise((resolve, reject) => {
-      this.callbacks.set(id, {
-        resolve,
-        reject,
-        onProgress: options.onProgress,
-        onLog: options.onLog,
-      });
-
-      if (options.signal) {
-        options.signal.addEventListener(
-          'abort',
-          () => {
-            this.callbacks.delete(id);
-            this.worker?.postMessage({ id, type: 'cancel' });
-            reject(new DOMException('Operation aborted.', 'AbortError'));
-          },
-          { once: true }
-        );
-      }
-
-      const msg: WorkerRequestMessage = {
+    return this.dispatchWorkerTask(
+      id,
+      {
         id,
         type: 'extract-audio',
         payload: {
@@ -283,10 +336,9 @@ export class FFmpegWorkerClient {
           streamCopy: options.streamCopy,
           bitrateKbps: options.bitrateKbps,
         },
-      };
-
-      this.worker?.postMessage(msg);
-    });
+      },
+      options
+    );
   }
 
   /**
@@ -307,27 +359,9 @@ export class FFmpegWorkerClient {
       options.audioFileName ||
       (options.audioFile instanceof File ? options.audioFile.name : 'audio.m4a');
 
-    return new Promise((resolve, reject) => {
-      this.callbacks.set(id, {
-        resolve,
-        reject,
-        onProgress: options.onProgress,
-        onLog: options.onLog,
-      });
-
-      if (options.signal) {
-        options.signal.addEventListener(
-          'abort',
-          () => {
-            this.callbacks.delete(id);
-            this.worker?.postMessage({ id, type: 'cancel' });
-            reject(new DOMException('Operation aborted.', 'AbortError'));
-          },
-          { once: true }
-        );
-      }
-
-      const msg: WorkerRequestMessage = {
+    return this.dispatchWorkerTask(
+      id,
+      {
         id,
         type: 'merge',
         payload: {
@@ -339,10 +373,9 @@ export class FFmpegWorkerClient {
           streamCopy: options.streamCopy,
           audioDelayMs: options.audioDelayMs,
         },
-      };
-
-      this.worker?.postMessage(msg);
-    });
+      },
+      options
+    );
   }
 
   /**
@@ -363,56 +396,40 @@ export class FFmpegWorkerClient {
       if (!this.worker && this.fallbackEngine) {
         return this.fallbackEngine.exec(config);
       }
-      const inputBuffers: Array<{ name: string; buffer: ArrayBuffer }> = [];
+      const inputFiles: Array<{ name: string; data?: Blob; buffer?: ArrayBuffer }> = [];
+      const transferables: Transferable[] = [];
       for (const input of config.inputFiles) {
-        let buffer: ArrayBuffer;
-        if (input.data instanceof ArrayBuffer) {
-          buffer = input.data;
-        } else if (input.data instanceof Uint8Array) {
-          buffer = input.data.buffer.slice(
-            input.data.byteOffset,
-            input.data.byteOffset + input.data.byteLength
-          ) as ArrayBuffer;
+        if (typeof Blob !== 'undefined' && input.data instanceof Blob) {
+          // Pass File/Blob zero-copy so the worker can mount it via WORKERFS without cloning into RAM
+          inputFiles.push({ name: input.name, data: input.data });
+        } else if (input.data instanceof ArrayBuffer) {
+          inputFiles.push({ name: input.name, buffer: input.data });
+          transferables.push(input.data);
         } else {
-          buffer = await input.data.arrayBuffer();
+          const view = input.data as Uint8Array;
+          const sliced = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
+          inputFiles.push({ name: input.name, buffer: sliced });
+          transferables.push(sliced);
         }
-        inputBuffers.push({ name: input.name, buffer });
       }
 
       const id = `exec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      return new Promise((resolve, reject) => {
-        this.callbacks.set(id, {
-          resolve,
-          reject,
-          onProgress: config.onProgress,
-          onLog: config.onLog,
-        });
-
-        if (config.signal) {
-          config.signal.addEventListener(
-            'abort',
-            () => {
-              this.callbacks.delete(id);
-              this.worker?.postMessage({ id, type: 'cancel' });
-              reject(new DOMException('Operation aborted.', 'AbortError'));
-            },
-            { once: true }
-          );
-        }
-
-        const msg: WorkerRequestMessage = {
+      return this.dispatchWorkerTask(
+        id,
+        {
           id,
           type: 'exec',
           payload: {
             args: config.args,
-            inputFiles: inputBuffers,
+            inputFiles,
             outputFileName: config.outputFileName,
             outputMimeType: config.outputMimeType,
+            durationSec: config.durationSec,
           },
-        };
-
-        this.worker?.postMessage(msg);
-      });
+        },
+        config,
+        transferables
+      );
     }
     throw new Error(`Unsupported task action: ${(config as { action: string }).action}`);
   }

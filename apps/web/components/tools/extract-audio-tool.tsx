@@ -30,12 +30,14 @@ import {
 } from 'lucide-react';
 import { api, extractDisplayError, getApiBaseUrl } from '@/lib/api-client';
 import TurnstileChallenge from '@/components/TurnstileChallenge';
-import { isNativeAppRuntime } from '@/lib/native-bridge';
+import { downloadUrlAsArtifact, isNativeAppRuntime } from '@/lib/native-bridge';
 import { useJobStream } from '@/hooks/use-job-stream';
 import { ResumableMultipartUploader, MultipartUploadStats } from '@/lib/multipart-uploader';
 import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
 import type { FFmpegProgress, FFmpegTaskResult } from '@/lib/ffmpeg/types';
 import { normalizeMediaUrl, sanitizeSafeNavigationUrl, generateSecureId } from '@/lib/url-utils';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 
 export type AudioFormat = 'copy' | 'mp3' | 'flac' | 'wav' | 'aac';
 export type Mp3Bitrate = '128k' | '192k' | '256k' | '320k';
@@ -53,6 +55,8 @@ function isBackendDisconnectedMessage(message: string): boolean {
 }
 
 export function ExtractAudioTool() {
+  const { artifact, setArtifactFromFile, setArtifactFromBlob } = useOpenedArtifact();
+  const dismissedArtifactIdRef = useRef<string | null>(null);
   const [inputMode, setInputMode] = useState<'url' | 'file'>('url');
   const [urlInput, setUrlInput] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -91,9 +95,13 @@ export function ExtractAudioTool() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string>('');
   const [backendDisconnected, setBackendDisconnected] = useState<boolean>(false);
+  const [clientNativeChecked, setClientNativeChecked] = useState<boolean>(false);
+  const [isNativeApp, setIsNativeApp] = useState<boolean>(false);
 
   useEffect(() => {
+    setClientNativeChecked(true);
     if (isNativeAppRuntime()) {
+      setIsNativeApp(true);
       setCaptchaToken('native-local-verified');
     }
   }, []);
@@ -118,17 +126,21 @@ export function ExtractAudioTool() {
     return id;
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const attachLocalExtractFile = (file: File, recordSession: boolean) => {
     uploader?.cancel().catch(() => {});
     if (localResult?.url) URL.revokeObjectURL(localResult.url);
     setLocalResult(null);
+    setInputMode('file');
     setSelectedFile(file);
     setUploadedAssetId(null);
     setUploadStats(null);
     setErrorMessage(null);
     setBackendDisconnected(false);
+    if (recordSession) {
+      dismissedArtifactIdRef.current = null;
+      const domain = file.type.startsWith('audio/') ? 'audio' : 'video';
+      setArtifactFromFile(file, domain, '/tools/audio-extractor');
+    }
 
     const instance = new ResumableMultipartUploader(file, {
       apiBase: getApiBaseUrl(),
@@ -142,6 +154,24 @@ export function ExtractAudioTool() {
       },
     });
     setUploader(instance);
+  };
+
+  useEffect(() => {
+    if (
+      !selectedFile &&
+      artifact?.file &&
+      (artifact.domain === 'video' || artifact.domain === 'audio') &&
+      dismissedArtifactIdRef.current !== artifact.id
+    ) {
+      dismissedArtifactIdRef.current = artifact.id;
+      attachLocalExtractFile(artifact.file, false);
+    }
+  }, [artifact, selectedFile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    attachLocalExtractFile(file, true);
   };
 
   const startUpload = async () => {
@@ -194,17 +224,92 @@ export function ExtractAudioTool() {
     setLocalProgress({ ratio: 0, percent: 0, message: 'Initializing FFmpeg Web Worker…' });
     try {
       const bitrateStr = format === 'mp3' ? mp3Bitrate : format === 'aac' ? aacBitrate : undefined;
-      const bitrateKbps = bitrateStr ? parseInt(bitrateStr, 10) : undefined;
+      const bitrateKbps = bitrateStr ? parseInt(bitrateStr, 10) : 192;
       const client = FFmpegWorkerClient.getInstance();
-      const result = await client.extractAudio({
-        file: selectedFile,
-        fileName: selectedFile.name,
-        targetFormat: format,
-        streamCopy: format === 'copy',
-        bitrateKbps,
-        onProgress: (prog) => setLocalProgress(prog),
-      });
+      const needsFilter =
+        format !== 'copy' &&
+        (normalizeVolume ||
+          audioChannels === 'mono' ||
+          Boolean(trimStart.trim()) ||
+          Boolean(trimEnd.trim()) ||
+          Number(fadeInSec) > 0 ||
+          Number(fadeOutSec) > 0 ||
+          Boolean(tagTitle.trim()) ||
+          Boolean(tagArtist.trim()) ||
+          (format === 'wav' && pcmBitDepth === '24'));
+
+      let result: FFmpegTaskResult;
+      if (needsFilter) {
+        const ext = format;
+        const inName = `in_${selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const stem = selectedFile.name.replace(/\.[^.]+$/, '') || 'audio';
+        const outName = `${stem}.${ext}`;
+        const args: string[] = ['-y'];
+        if (trimStart.trim()) args.push('-ss', String(Number(trimStart) || 0));
+        args.push('-i', inName);
+        if (trimEnd.trim()) args.push('-to', String(Number(trimEnd) || 0));
+        args.push('-vn');
+
+        const af: string[] = [];
+        if (normalizeVolume) af.push('loudnorm=I=-16:TP=-1.5:LRA=11');
+        if (Number(fadeInSec) > 0) {
+          const d = Number(fadeInSec);
+          const s = trimStart.trim() ? Number(trimStart) || 0 : 0;
+          af.push(`afade=t=in:st=${s}:d=${d}`);
+        }
+        if (Number(fadeOutSec) > 0) {
+          const d = Number(fadeOutSec);
+          af.push(`areverse,afade=t=in:st=0:d=${d},areverse`);
+        }
+        if (af.length > 0) args.push('-af', af.join(','));
+        if (audioChannels === 'mono') args.push('-ac', '1');
+
+        if (ext === 'mp3') args.push('-c:a', 'libmp3lame', '-b:a', `${bitrateKbps}k`);
+        else if (ext === 'aac') args.push('-c:a', 'aac', '-b:a', `${bitrateKbps}k`);
+        else if (ext === 'flac') args.push('-c:a', 'flac');
+        else if (ext === 'wav') args.push('-c:a', pcmBitDepth === '24' ? 'pcm_s24le' : 'pcm_s16le');
+
+        if (tagTitle.trim()) args.push('-metadata', `title=${tagTitle.trim()}`);
+        if (tagArtist.trim()) args.push('-metadata', `artist=${tagArtist.trim()}`);
+        args.push(outName);
+
+        const mimeMap: Record<string, string> = {
+          mp3: 'audio/mpeg',
+          flac: 'audio/flac',
+          wav: 'audio/wav',
+          aac: 'audio/aac',
+        };
+        result = await client.runTask({
+          action: 'exec',
+          inputFiles: [{ name: inName, data: selectedFile }],
+          args,
+          outputFileName: outName,
+          outputMimeType: mimeMap[ext] || 'audio/mpeg',
+          onProgress: (prog) => setLocalProgress(prog),
+        });
+      } else {
+        result = await client.extractAudio({
+          file: selectedFile,
+          fileName: selectedFile.name,
+          targetFormat: format,
+          streamCopy: format === 'copy',
+          bitrateKbps,
+          onProgress: (prog) => setLocalProgress(prog),
+        });
+      }
       setLocalResult(result);
+      if (result.blob) {
+        setArtifactFromBlob(result.blob, result.fileName, 'audio', '/tools/audio-extractor');
+        void saveWorkspaceOutput({
+          fileName: result.fileName,
+          toolName: 'Extract Audio',
+          toolHref: '/tools/audio-extractor',
+          domain: 'video',
+          mimeType: result.mimeType || result.blob.type || 'audio/mpeg',
+          sizeBytes: result.sizeBytes || result.blob.size,
+          blob: result.blob,
+        });
+      }
     } catch (err: any) {
       setErrorMessage(
         err?.message || 'Local FFmpeg WASM audio extraction failed for this file.'
@@ -274,6 +379,7 @@ export function ExtractAudioTool() {
   };
 
   const handleReset = () => {
+    dismissedArtifactIdRef.current = artifact?.id || null;
     jobStream.reset();
     uploader?.cancel().catch(() => {});
     if (localResult?.url) URL.revokeObjectURL(localResult.url);
@@ -301,9 +407,9 @@ export function ExtractAudioTool() {
     : undefined;
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-8">
+    <div className="w-full max-w-4xl mx-auto space-y-6">
       {/* Header Bar */}
-      <div className="border-b border-[var(--muxaro-border)] pb-6">
+      <div className="muxaro-native-hide-website border-b border-[var(--muxaro-border)] pb-6">
         <div className="flex items-center gap-2 mb-1.5">
           <span className="p-1.5 rounded-lg bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
             <Music className="w-5 h-5" />
@@ -322,7 +428,7 @@ export function ExtractAudioTool() {
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
             <div>
-              <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+              <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                 Local Browser Audio Extraction Complete
               </h3>
               <p className="text-xs text-[var(--muxaro-text-secondary)]">
@@ -334,6 +440,12 @@ export function ExtractAudioTool() {
             <a
               href={sanitizeSafeNavigationUrl(localResult.url) ?? '#'}
               download={localResult.fileName}
+              onClick={(e) => {
+                if (isNativeAppRuntime() && localResult.url.startsWith('blob:')) {
+                  e.preventDefault();
+                  void downloadUrlAsArtifact(localResult.url, localResult.fileName);
+                }
+              }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors duration-150"
             >
               <Download className="w-4 h-4" />
@@ -382,8 +494,8 @@ export function ExtractAudioTool() {
 
             {inputMode === 'url' ? (
               <div className="space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--muxaro-text-secondary)]">
-                  Video or Music URL
+                <label className="block text-xs font-semibold text-[var(--muxaro-text-secondary)]">
+                  Video or music URL
                 </label>
                 <div className="relative">
                   <input
@@ -543,7 +655,7 @@ export function ExtractAudioTool() {
 
           {/* Audio Output Settings */}
           <div className="muxaro-card p-6 bg-[var(--muxaro-bg-surface)] border border-[var(--muxaro-border)] rounded-2xl shadow-[var(--muxaro-shadow-card)] space-y-6">
-            <h2 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+            <h2 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
               Output Audio Format & Quality
             </h2>
 
@@ -794,15 +906,17 @@ export function ExtractAudioTool() {
             </div>
           )}
 
-          <TurnstileChallenge
-            onVerify={(tok) => {
-              setCaptchaToken(tok);
-              setErrorMessage((prev) =>
-                prev && /verification|captcha/i.test(prev) ? null : prev
-              );
-            }}
-            onReset={() => setCaptchaToken('')}
-          />
+          {clientNativeChecked && !isNativeApp && (
+            <TurnstileChallenge
+              onVerify={(tok) => {
+                setCaptchaToken(tok);
+                setErrorMessage((prev) =>
+                  prev && /verification|captcha/i.test(prev) ? null : prev
+                );
+              }}
+              onReset={() => setCaptchaToken('')}
+            />
+          )}
 
           <button
             type="submit"
@@ -833,7 +947,7 @@ export function ExtractAudioTool() {
                 <Headphones className="w-6 h-6" />
               </span>
               <div>
-                <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+                <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                   Extracting .{format.toUpperCase()}
                 </h3>
                 <p className="text-xs text-[var(--muxaro-text-secondary)] font-mono">
@@ -843,12 +957,12 @@ export function ExtractAudioTool() {
             </div>
 
             <span
-              className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+              className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
                 jobStream.status === 'READY'
                   ? 'bg-emerald-500/15 text-emerald-600'
                   : jobStream.status === 'FAILED'
                   ? 'bg-red-500/15 text-red-600'
-                  : 'bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)] animate-pulse'
+                  : 'bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)] motion-safe:animate-pulse'
               }`}
             >
               {jobStream.stage}
@@ -860,8 +974,8 @@ export function ExtractAudioTool() {
               <span className="font-semibold text-[var(--muxaro-text-primary)]">
                 {jobStream.stageMessage}
               </span>
-              <span className="font-mono text-[var(--muxaro-text-secondary)]">
-                {jobStream.progress}% • Speed: {jobStream.speed} • ETA: {jobStream.etaSeconds}s
+              <span className="font-mono text-[var(--muxaro-text-secondary)] tabular-nums">
+                {jobStream.progress}% ({jobStream.speed}, ETA {jobStream.etaSeconds}s)
               </span>
             </div>
 

@@ -8,7 +8,7 @@ import { ExtractAudioTool } from '@/components/tools/extract-audio-tool';
 export default function AudioExtractorPage() {
   return (
     <div className="w-full">
-      <section className="muxaro-hero-surface border-b border-line">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <Link
             href="/tools"
@@ -20,7 +20,7 @@ export default function AudioExtractorPage() {
         </div>
       </section>
 
-      <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+      <div className="muxaro-native-compact-tool max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
         <ExtractAudioTool />
       </div>
     </div>

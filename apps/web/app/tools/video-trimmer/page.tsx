@@ -21,16 +21,27 @@ export default function VideoTrimmerPage() {
   const [endTime, setEndTime] = useState<string>('00:00:30');
   const [segmentSeconds, setSegmentSeconds] = useState<number>(60);
   const [targetFormat, setTargetFormat] = useState<'mp4' | 'mkv' | 'mov' | 'webm'>('mp4');
+  const [mediaDurationSec, setMediaDurationSec] = useState<number>(0);
 
   const previewCommand = useMemo(() => {
     if (mode === 'split_60s') {
       return `ffmpeg -i input.mp4 -c copy -map 0 -f segment -segment_time ${segmentSeconds} -reset_timestamps 1 part_%03d.mp4`;
     }
+    const s = parseClockSeconds(startTime || '0');
+    const e = parseClockSeconds(endTime || '30');
+    const dur = e > s ? (e - s).toFixed(2) : '';
     if (mode === 'frame_accurate') {
-      return `ffmpeg -ss ${startTime || '0'} -i input.mp4 -to ${endTime || '30'} -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 20 -c:a aac -b:a 192k -movflags +faststart trimmed.${targetFormat}`;
+      return `ffmpeg -ss ${startTime || '0'} -i input.mp4 ${dur ? `-t ${dur} ` : ''}-vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 20 -c:a aac -b:a 192k -movflags +faststart trimmed.${targetFormat}`;
     }
-    return `ffmpeg -ss ${startTime || '0'} -i input.mp4 -to ${endTime || '30'} -c copy -avoid_negative_ts make_zero trimmed.${targetFormat}`;
+    return `ffmpeg -ss ${startTime || '0'} -i input.mp4 ${dur ? `-t ${dur} ` : ''}-c copy -avoid_negative_ts make_zero trimmed.${targetFormat}`;
   }, [mode, startTime, endTime, segmentSeconds, targetFormat]);
+
+  const timeRangeValid = useMemo(() => {
+    if (mode === 'split_60s') return true;
+    const s = parseClockSeconds(startTime);
+    const e = endTime.trim() ? parseClockSeconds(endTime) : null;
+    return e === null || e > s;
+  }, [mode, startTime, endTime]);
 
   return (
     <StudioToolShell
@@ -38,6 +49,7 @@ export default function VideoTrimmerPage() {
       description="Cut clips in 1 second with Stream Copy (zero re-encoding), switch to Frame-Accurate mode, or auto-split long videos into 60-second Reels/Shorts parts."
       badgeText="Stream Copy + Splitter"
       executionMode="hybrid"
+      canSubmit={timeRangeValid}
       submitLabel={mode === 'split_60s' ? `Split into ${segmentSeconds}s Parts (ZIP)` : 'Trim & Export Clip'}
       previewCommand={previewCommand}
       instantCommandBadge={mode === 'lossless_copy'}
@@ -47,17 +59,35 @@ export default function VideoTrimmerPage() {
               if (!file) return null;
               const startSec = parseClockSeconds(startTime);
               const endSec = endTime.trim() ? parseClockSeconds(endTime) : null;
-              return runLocalLosslessTrim(file, startSec, endSec, targetFormat, onProgress, signal);
+              if (endSec !== null && endSec <= startSec) {
+                throw new Error('End time must be strictly after Start time.');
+              }
+              return runLocalLosslessTrim(
+                file,
+                startSec,
+                endSec,
+                targetFormat,
+                onProgress,
+                signal,
+                mediaDurationSec
+              );
             }
           : undefined
       }
       onMediaLoaded={(info) => {
         if (info && info.durationSec > 0) {
+          setMediaDurationSec(info.durationSec);
           const secs = Math.max(1, Math.round(info.durationSec));
           const h = String(Math.floor(secs / 3600)).padStart(2, '0');
           const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
           const s = String(secs % 60).padStart(2, '0');
           setEndTime(`${h}:${m}:${s}`);
+        }
+        if (info?.name) {
+          const ext = info.name.split('.').pop()?.toLowerCase();
+          if (ext === 'mp4' || ext === 'mkv' || ext === 'mov' || ext === 'webm') {
+            setTargetFormat(ext);
+          }
         }
       }}
       onBuildJobParams={() => ({

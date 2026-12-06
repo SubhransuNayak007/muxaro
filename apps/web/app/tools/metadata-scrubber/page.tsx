@@ -2,13 +2,15 @@
 
 import React, { useState } from 'react';
 import { ShieldCheck, Search, AlertTriangle, Loader2 } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/api-client';
+import { api, getApiBaseUrl } from '@/lib/api-client';
 import { formatBytes } from '@/lib/formatters';
 import { normalizeMediaUrl } from '@/lib/url-utils';
-import { runLocalScrubMetadata } from '@/lib/tier1-local';
+import { inspectLocalMediaTags, runLocalScrubMetadata } from '@/lib/tier1-local';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
 import StudioToolShell from '@/components/tools/StudioToolShell';
 
 export default function MetadataScrubberPage() {
+  const { artifact } = useOpenedArtifact();
   const [inspectTargetUrl, setInspectTargetUrl] = useState('');
   const [inspecting, setInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
@@ -20,7 +22,20 @@ export default function MetadataScrubberPage() {
     const sourceJobId = sp?.get('sourceJobId') || '';
     const norm = normalizeMediaUrl(inspectTargetUrl);
     if (!norm && !sourceJobId) {
-      setInspectError('Enter a video URL above or inspect after stripping metadata.');
+      if (artifact && (artifact.domain === 'video' || artifact.domain === 'audio')) {
+        setInspecting(true);
+        try {
+          const localInfo = await inspectLocalMediaTags(artifact.file);
+          setReport(localInfo);
+          return;
+        } catch (e: any) {
+          setInspectError(e?.message || 'Could not inspect active local file.');
+          return;
+        } finally {
+          setInspecting(false);
+        }
+      }
+      setInspectError('Enter a video URL above or pick/drop a local file below to inspect tags.');
       return;
     }
     setInspecting(true);
@@ -28,17 +43,47 @@ export default function MetadataScrubberPage() {
       const base = getApiBaseUrl().replace(/\/+$/, '');
       const res = await fetch(`${base}/tools/metadata/inspect`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           ...(norm ? { url: norm } : {}),
           ...(sourceJobId ? { sourceJobId } : {}),
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error?.message || 'Metadata probe failed.');
+      const ct = res.headers.get('content-type') || '';
+      const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+      if (res.ok && json?.success && json?.data) {
+        setReport(json.data);
+        return;
       }
-      setReport(json.data);
+      if (norm) {
+        const manifest = await api.probeUrl(norm);
+        const topStream = manifest.videoStreams?.[0];
+        const topAudio = manifest.audioStreams?.[0];
+        setReport({
+          formatName: (manifest.container || 'mp4').toUpperCase(),
+          sizeBytes: manifest.fileSizeBytes || 0,
+          durationSeconds: manifest.durationSeconds || 0,
+          video: topStream
+            ? {
+                codec: topStream.codec,
+                width: topStream.width || 0,
+                height: topStream.height || 0,
+                fps: topStream.fps || topStream.frameRate,
+              }
+            : undefined,
+          audio: topAudio
+            ? {
+                codec: topAudio.codec,
+                sampleRate: topAudio.sampleRateHz,
+                channels: topAudio.channels || 2,
+              }
+            : undefined,
+          privacyFindings: [],
+          note: 'Standard stream summary via Video Finder (deep container privacy tag inspection requires a cloud/desktop FFprobe endpoint).',
+        });
+        return;
+      }
+      throw new Error(json?.error?.message || 'Deep tag probe is unavailable here; local metadata scrub below still strips all container tags.');
     } catch (err: any) {
       setInspectError(err?.message || 'Could not inspect metadata.');
     } finally {
@@ -91,7 +136,7 @@ export default function MetadataScrubberPage() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface-elevated hover:bg-surface text-xs font-semibold text-content shrink-0"
             >
               {inspecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-              <span>Inspect</span>
+              <span>{inspectTargetUrl.trim() ? 'Inspect URL' : artifact ? 'Inspect Active File' : 'Inspect'}</span>
             </button>
           </div>
         </div>

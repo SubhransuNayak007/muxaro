@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowRight,
-  UploadCloud,
+  FolderOpen,
   Link2,
   CheckCircle2,
   AlertCircle,
@@ -28,10 +28,12 @@ import {
 import { getNativeDesktopFilePath, isCapacitorApp, isDesktopApp, isNativeAppRuntime, saveOrShareArtifact } from '@/lib/native-bridge';
 import GoogleDriveModal from '@/components/native/GoogleDriveModal';
 import { useOpenedArtifact, type OpenedArtifact } from '@/lib/opened-artifact';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 import TurnstileChallenge from '@/components/TurnstileChallenge';
 import CommandPreviewDrawer from './CommandPreviewDrawer';
 import UnifiedToolWorkspace from '@/components/studio/UnifiedToolWorkspace';
 import WorkspaceResultCard from '@/components/studio/WorkspaceResultCard';
+import { DooFolderIcon } from '@/components/icons/DooIcons';
 
 const LOCAL_VIDEO_CHAIN_TARGETS = [
   { href: '/tools/video-trimmer', label: 'Trim / 60s split' },
@@ -139,11 +141,13 @@ export default function StudioToolShell({
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const localAbortRef = useRef<AbortController | null>(null);
 
+  const [clientMounted, setClientMounted] = useState(false);
   const [isNativeApp, setIsNativeApp] = useState(false);
   const [isDesktopExe, setIsDesktopExe] = useState(false);
   const [captchaToken, setCaptchaToken] = useState('');
 
   useEffect(() => {
+    setClientMounted(true);
     if (isNativeAppRuntime()) {
       setIsNativeApp(true);
       setIsDesktopExe(isDesktopApp());
@@ -157,7 +161,7 @@ export default function StudioToolShell({
   const router = useRouter();
   const pathname = usePathname();
   const { artifact, setArtifactFromBlob, setArtifactFromFile } = useOpenedArtifact();
-  const handoffConsumedRef = useRef(false);
+  const dismissedArtifactIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -182,12 +186,12 @@ export default function StudioToolShell({
       setUrlInput(sUrl);
       setInputMode('url');
     } else if (
-      isHandoff &&
-      !handoffConsumedRef.current &&
+      !selectedFile &&
       artifact?.file &&
-      (artifact.domain === 'video' || artifact.domain === 'audio')
+      (artifact.domain === 'video' || (!requiresVideo && artifact.domain === 'audio')) &&
+      (isHandoff || dismissedArtifactIdRef.current !== artifact.id)
     ) {
-      handoffConsumedRef.current = true;
+      dismissedArtifactIdRef.current = artifact.id;
       setInputMode('file');
       void handleFileSelect(artifact.file, false);
     }
@@ -287,6 +291,7 @@ export default function StudioToolShell({
       /\.(mp3|flac|wav|m4a|aac|ogg|opus)$/i.test(file.name);
 
     if (recordSession) {
+      dismissedArtifactIdRef.current = null;
       setArtifactFromFile(file, isLikelyAudio ? 'audio' : 'video', pathname);
     }
 
@@ -372,6 +377,7 @@ export default function StudioToolShell({
   };
 
   const handleSelectSessionArtifact = (item: OpenedArtifact) => {
+    dismissedArtifactIdRef.current = null;
     setInputMode('file');
     void handleFileSelect(item.file, false);
   };
@@ -390,6 +396,19 @@ export default function StudioToolShell({
         const res = await effectiveLocalRunner(selectedFile, (pct) => setLocalProgressPct(pct), ctrl.signal);
         if (res) {
           setLocalResult(res);
+          if (res.blob) {
+            const outDomain = res.mimeType?.startsWith('audio/') ? 'audio' : 'video';
+            setArtifactFromBlob(res.blob, res.filename, outDomain, pathname);
+          }
+          void saveWorkspaceOutput({
+            fileName: res.filename,
+            toolName: title,
+            toolHref: pathname || '/tools',
+            domain: 'video',
+            mimeType: res.mimeType || 'application/octet-stream',
+            sizeBytes: res.sizeBytes || res.blob?.size || 0,
+            blob: res.blob,
+          });
           setSubmitting(false);
           setLocalProgressPct(null);
           return;
@@ -483,7 +502,7 @@ export default function StudioToolShell({
     ? Boolean(selectedFile)
     : Boolean(uploadedAssetId);
 
-  const needsCaptcha = !qualifiesForTier1 && !isNativeApp;
+  const needsCaptcha = clientMounted && !qualifiesForTier1 && !isNativeApp;
 
   const statusLabel = isNativeApp
     ? 'On-Device Local Engine'
@@ -529,7 +548,7 @@ export default function StudioToolShell({
         <WorkspaceResultCard
           fileName={localResult.filename}
           sizeBytes={localResult.sizeBytes}
-          statusLabel="Browser Local, 0 bytes uploaded"
+          statusLabel="100% Offline (WASM)"
           editableName={false}
           onDownload={() => {
             if (isNativeAppRuntime()) {
@@ -545,6 +564,7 @@ export default function StudioToolShell({
           }}
           onReset={() => {
             if (localResult.url) URL.revokeObjectURL(localResult.url);
+            dismissedArtifactIdRef.current = artifact?.id || null;
             setLocalResult(null);
           }}
           resetLabel="Process another"
@@ -565,17 +585,17 @@ export default function StudioToolShell({
       ) : !activeJob ? (
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Source Selector Card */}
-          <div className="muxaro-card p-5 sm:p-6 space-y-4">
+          <div className="ios-glass-card rounded-[22px] p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-semibold text-content">Input source</span>
-              <div className="inline-flex rounded-xl border border-line bg-surface-elevated p-1 gap-1">
+              <div className="inline-flex rounded-full border border-black/[0.06] dark:border-white/[0.09] bg-black/[0.04] dark:bg-white/[0.06] p-1 gap-1">
                 {chainedJobId && (
                   <button
                     type="button"
                     onClick={() => setInputMode('chain')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                       inputMode === 'chain'
-                        ? 'bg-content text-base'
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
                         : 'text-content-secondary hover:text-content'
                     }`}
                   >
@@ -585,21 +605,21 @@ export default function StudioToolShell({
                 <button
                   type="button"
                   onClick={() => setInputMode('file')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     inputMode === 'file'
-                      ? 'bg-content text-base'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
                       : 'text-content-secondary hover:text-content'
                   }`}
                 >
-                  <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Upload file</span>
+                  <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Choose file</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setInputMode('url')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     inputMode === 'url'
-                      ? 'bg-content text-base'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
                       : 'text-content-secondary hover:text-content'
                   }`}
                 >
@@ -647,18 +667,27 @@ export default function StudioToolShell({
                       type="button"
                       data-dropzone="true"
                       onClick={() => fileInputRef.current?.click()}
-                      onDragOver={(e) => e.preventDefault()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.add('ios-dropzone-active');
+                      }}
+                      onDragLeave={(e) => {
+                        e.currentTarget.classList.remove('ios-dropzone-active');
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
+                        e.currentTarget.classList.remove('ios-dropzone-active');
                         handleFileSelect(e.dataTransfer.files?.[0]);
                       }}
-                      className="w-full py-8 px-4 rounded-xl border border-dashed border-line bg-surface-elevated/50 hover:bg-surface-elevated hover:border-line-hover transition-colors flex flex-col items-center justify-center gap-2 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      className="ios-dropzone w-full py-9 px-5 rounded-[22px] flex flex-col items-center justify-center gap-2.5 text-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
-                      <UploadCloud className="w-7 h-7 text-content-secondary" aria-hidden="true" />
+                      <span className="ios-glass-pill w-12 h-12 rounded-[15px] flex items-center justify-center text-brand group-hover:scale-105 transition-transform">
+                        <DooFolderIcon className="w-6 h-6" />
+                      </span>
                       <span className="text-sm font-semibold text-content whitespace-nowrap">
                         Drop or select media
                       </span>
-                      <span className="text-xs text-content-secondary">
+                      <span className="text-xs text-content-secondary max-w-md">
                         {isNativeApp
                           ? 'Processed locally on your device via bundled FFmpeg engine.'
                           : localRunner
@@ -710,6 +739,7 @@ export default function StudioToolShell({
                         onClick={() => {
                           uploader?.cancel().catch(() => {});
                           if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
+                          dismissedArtifactIdRef.current = artifact?.id || null;
                           setFilePreviewUrl(null);
                           setVideoPosterUrl(null);
                           setProbedInfo(null);
@@ -847,7 +877,7 @@ export default function StudioToolShell({
               </div>
               <div className="w-full h-1.5 rounded-full bg-base overflow-hidden">
                 <div
-                  className="h-full bg-brand transition-transform duration-150 origin-left"
+                  className="h-full bg-brand motion-safe:transition-transform motion-safe:duration-150 motion-reduce:transition-none origin-left"
                   style={{ transform: `scaleX(${Math.max(0.05, Math.min(1, localProgressPct / 100))})` }}
                 />
               </div>
@@ -864,7 +894,7 @@ export default function StudioToolShell({
               misDropAudioOnVideoTool ||
               (needsCaptcha && !captchaToken)
             }
-            className="w-full py-3.5 px-6 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="w-full py-3.5 px-6 rounded-full bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             {submitting ? (
               <>

@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { VolumeX, Sparkles } from 'lucide-react';
 import { formatBytes } from '@/lib/formatters';
 import StudioToolShell, { type ProbedLocalMedia } from '@/components/tools/StudioToolShell';
+import { runLocalStudioJobFallback } from '@/lib/tier1-local';
+import { AdaptiveRangeSlider } from '@/components/glass/AdaptiveGlass';
 
 const PRESETS = [
   { id: 'discord', label: 'Discord Free', mb: 10, note: '10 MB hard cap' },
@@ -94,13 +96,28 @@ export default function VideoCompressorPage() {
       title="Target-size compressor"
       description="Hit exact upload limits for Discord (10 MB), WhatsApp (16 MB), Slack, or custom targets using true 2-pass video bitrate calculation."
       badgeText={isAudioOnly ? 'Audio Target MP3' : '2-Pass Exact Size'}
-      executionMode="cloud"
+      executionMode="hybrid"
       submitLabel={
         reductionPct !== null && reductionPct > 0
           ? `Compress to ${targetSizeMb} MB (-${reductionPct}%)`
           : `Compress to ${targetSizeMb} MB`
       }
       previewCommand={previewCommand}
+      localRunner={async (file, onProgress, signal) => {
+        if (!file) return null;
+        return runLocalStudioJobFallback(
+          file,
+          {
+            tool: 'compress',
+            targetFormat: isAudioOnly ? 'mp3' : 'mp4',
+            targetSizeMb,
+            maxResolution,
+            muteVideo: isAudioOnly ? false : muteVideo,
+          },
+          onProgress,
+          signal
+        );
+      }}
       onMediaLoaded={(info) => {
         setProbedMedia(info);
         if (info && info.durationSec > 0) {
@@ -138,43 +155,58 @@ export default function VideoCompressorPage() {
                   setPresetId(p.id);
                   if (p.id !== 'custom') setTargetSizeMb(p.mb);
                 }}
-                className={`p-3 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                className={`p-3.5 rounded-[18px] text-left transition-[background-color,border-color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                   active
-                    ? 'border-brand bg-brand/15 text-content'
-                    : 'border-line bg-surface-elevated hover:bg-surface text-content-secondary hover:text-content'
+                    ? 'border border-brand/50 bg-brand/[0.09] ring-2 ring-brand/15 shadow-sm text-content'
+                    : 'ios-glass-pill text-content-secondary hover:text-content'
                 }`}
               >
-                <div className="text-xs font-semibold text-content">{p.label}</div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-semibold text-content">{p.label}</span>
+                  {active && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true" />
+                  )}
+                </div>
                 <div className="text-[11px] mt-0.5 text-content-secondary">{p.note}</div>
               </button>
             );
           })}
         </div>
 
-        {/* Squoosh-Inspired Visual Bitrate Gauge + 2-Row Controls */}
+        {/* Visual Bitrate Gauge (Rounds) + Liquid Glass Slider */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center pt-2">
           <div className="md:col-span-5 flex items-center gap-4">
-            <svg viewBox="0 0 100 100" className="w-24 h-24 shrink-0" role="img" aria-label={`Target size ${targetSizeMb} MB`}>
-              <circle cx="50" cy="50" r="40" fill="none" stroke="var(--muxaro-border)" strokeWidth="8" />
-              <circle
-                cx="50"
-                cy="50"
-                r="40"
-                fill="none"
-                stroke="var(--muxaro-accent)"
-                strokeWidth="8"
-                strokeLinecap="round"
-                strokeDasharray="251"
-                strokeDashoffset={ringOffset}
-                transform="rotate(-90 50 50)"
-              />
-              <text x="50" y="48" textAnchor="middle" fill="var(--muxaro-text-primary)" fontSize="16" fontWeight="700">
-                {targetSizeMb} MB
-              </text>
-              <text x="50" y="64" textAnchor="middle" fill="var(--muxaro-text-secondary)" fontSize="9">
-                {reductionPct !== null && reductionPct > 0 ? `-${reductionPct}%` : 'target'}
-              </text>
-            </svg>
+            <div className="relative w-[104px] h-[104px] rounded-full bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.09] shadow-inner flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 100 100" className="w-24 h-24" role="img" aria-label={`Target size ${targetSizeMb} MB`}>
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="40"
+                  fill="none"
+                  stroke="var(--muxaro-border)"
+                  strokeWidth="7.5"
+                />
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="40"
+                  fill="none"
+                  stroke="var(--muxaro-accent)"
+                  strokeWidth="7.5"
+                  strokeLinecap="round"
+                  strokeDasharray="251"
+                  strokeDashoffset={ringOffset}
+                  transform="rotate(-90 50 50)"
+                  style={{ transition: 'stroke-dashoffset 220ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+                />
+                <text x="50" y="48" textAnchor="middle" fill="var(--muxaro-text-primary)" fontSize="15" fontWeight="700" fontFamily="var(--font-mono), monospace">
+                  {targetSizeMb} MB
+                </text>
+                <text x="50" y="63" textAnchor="middle" fill="var(--muxaro-text-secondary)" fontSize="9">
+                  {reductionPct !== null && reductionPct > 0 ? `-${reductionPct}%` : 'target'}
+                </text>
+              </svg>
+            </div>
 
             <div className="space-y-2 text-xs min-w-0 flex-1">
               {probedMedia && (
@@ -183,7 +215,7 @@ export default function VideoCompressorPage() {
                 </div>
               )}
               {!isAudioOnly && (
-                <div className="font-mono text-content">
+                <div className="font-mono text-content font-medium">
                   Video {budget.videoKbps} kbps
                 </div>
               )}
@@ -195,10 +227,10 @@ export default function VideoCompressorPage() {
                   type="button"
                   onClick={() => setMuteVideo((v) => !v)}
                   aria-pressed={muteVideo}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors ${
                     muteVideo
-                      ? 'border-brand bg-brand/15 text-content'
-                      : 'border-line bg-surface-elevated text-content-secondary hover:text-content'
+                      ? 'border border-brand/50 bg-brand/15 text-brand'
+                      : 'ios-glass-pill text-content-secondary hover:text-content'
                   }`}
                 >
                   <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
@@ -209,8 +241,8 @@ export default function VideoCompressorPage() {
           </div>
 
           <div className="md:col-span-7 space-y-4">
-            {/* 2-Row Slider + Inline Editable Number */}
-            <div className="space-y-1.5">
+            {/* Tactile Liquid Glass RangeSlider + Inline Editable Number Pill */}
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <label htmlFor="target-mb-input" className="font-medium text-content-secondary">
                   Target size (MB)
@@ -225,25 +257,26 @@ export default function VideoCompressorPage() {
                     setPresetId('custom');
                     setTargetSizeMb(Math.max(1, Math.min(2000, Number(e.target.value) || 10)));
                   }}
-                  className="w-20 px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-xs text-right text-content font-mono"
+                  className="w-20 px-3 py-1 rounded-full border border-line bg-surface-elevated text-xs text-right text-content font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 />
               </div>
-              <input
-                type="range"
+              <AdaptiveRangeSlider
                 min={2}
                 max={100}
                 value={Math.min(100, targetSizeMb)}
-                aria-label="Target size slider"
-                onChange={(e) => {
+                label=""
+                startIcon="none"
+                endIcon="none"
+                showValue={false}
+                onChange={(val) => {
                   setPresetId('custom');
-                  setTargetSizeMb(Number(e.target.value));
+                  setTargetSizeMb(Math.round(val));
                 }}
-                className="w-full accent-brand"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <label className="space-y-1 block">
+              <label className="space-y-1.5 block">
                 <span className="text-xs font-medium text-content-secondary">
                   {probedMedia?.durationSec ? 'Detected duration (s)' : 'Duration estimate (s)'}
                 </span>
@@ -253,17 +286,17 @@ export default function VideoCompressorPage() {
                   max={14400}
                   value={estDurationSec}
                   onChange={(e) => setEstDurationSec(Math.max(1, Number(e.target.value) || 30))}
-                  className="w-full px-3 py-2 rounded-xl border border-line bg-surface-elevated text-xs text-content font-mono"
+                  className="w-full px-3.5 py-2 rounded-[14px] border border-line bg-surface-elevated text-xs text-content font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 />
               </label>
 
-              <label className="space-y-1 block">
+              <label className="space-y-1.5 block">
                 <span className="text-xs font-medium text-content-secondary">Resolution cap</span>
                 <select
                   value={maxResolution}
                   disabled={isAudioOnly}
                   onChange={(e) => setMaxResolution(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-line bg-surface-elevated text-xs text-content disabled:opacity-50"
+                  className="w-full px-3.5 py-2 rounded-[14px] border border-line bg-surface-elevated text-xs text-content disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <option value="auto">Auto ({isAudioOnly ? 'Audio' : budget.effectiveRes})</option>
                   <option value="1080p">Max 1080p</option>

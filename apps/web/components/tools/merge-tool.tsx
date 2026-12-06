@@ -38,6 +38,9 @@ import { ResumableMultipartUploader, MultipartUploadStats } from '@/lib/multipar
 import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
 import type { FFmpegProgress, FFmpegTaskResult } from '@/lib/ffmpeg/types';
 import { normalizeMediaUrl, sanitizeSafeNavigationUrl, generateSecureId } from '@/lib/url-utils';
+import { downloadUrlAsArtifact, isNativeAppRuntime } from '@/lib/native-bridge';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 
 const SAFE_CHUNK_SIZE_BYTES = Math.floor(3.5 * 1024 * 1024);
 
@@ -50,6 +53,8 @@ function isBackendDisconnectedMessage(message: string): boolean {
 }
 
 export function MergeTool() {
+  const { artifact, setArtifactFromFile, setArtifactFromBlob } = useOpenedArtifact();
+  const dismissedArtifactIdRef = useRef<string | null>(null);
   // Video Source Track
   const [videoMode, setVideoMode] = useState<'url' | 'file'>('url');
   const [videoUrl, setVideoUrl] = useState<string>('');
@@ -163,17 +168,20 @@ export function MergeTool() {
   };
 
   // Video File Upload Handler
-  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const attachVideoTrackFile = (file: File, recordSession: boolean) => {
     videoUploaderRef.current?.cancel().catch(() => {});
     if (localResult?.url) URL.revokeObjectURL(localResult.url);
     setLocalResult(null);
+    setVideoMode('file');
     setVideoFile(file);
     setVideoAssetId(null);
     setVideoUploadStats(null);
     setErrorMessage(null);
     setBackendDisconnected(false);
+    if (recordSession) {
+      dismissedArtifactIdRef.current = null;
+      setArtifactFromFile(file, 'video', '/tools/audio-video-merger');
+    }
 
     const instance = new ResumableMultipartUploader(file, {
       apiBase: getApiBaseUrl(),
@@ -205,6 +213,12 @@ export function MergeTool() {
       });
   };
 
+  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    attachVideoTrackFile(file, true);
+  };
+
   const handleVideoPauseResume = async () => {
     const inst = videoUploaderRef.current;
     if (!inst) return;
@@ -229,17 +243,20 @@ export function MergeTool() {
   };
 
   // Audio File Upload Handler
-  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const attachAudioTrackFile = (file: File, recordSession: boolean) => {
     audioUploaderRef.current?.cancel().catch(() => {});
     if (localResult?.url) URL.revokeObjectURL(localResult.url);
     setLocalResult(null);
+    setAudioMode('file');
     setAudioFile(file);
     setAudioAssetId(null);
     setAudioUploadStats(null);
     setErrorMessage(null);
     setBackendDisconnected(false);
+    if (recordSession) {
+      dismissedArtifactIdRef.current = null;
+      setArtifactFromFile(file, 'audio', '/tools/audio-video-merger');
+    }
 
     const instance = new ResumableMultipartUploader(file, {
       apiBase: getApiBaseUrl(),
@@ -269,6 +286,23 @@ export function MergeTool() {
         }
         setIsAudioUploading(false);
       });
+  };
+
+  useEffect(() => {
+    if (!artifact?.file || dismissedArtifactIdRef.current === artifact.id) return;
+    if (artifact.domain === 'video' && !videoFile) {
+      dismissedArtifactIdRef.current = artifact.id;
+      attachVideoTrackFile(artifact.file, false);
+    } else if (artifact.domain === 'audio' && !audioFile) {
+      dismissedArtifactIdRef.current = artifact.id;
+      attachAudioTrackFile(artifact.file, false);
+    }
+  }, [artifact, videoFile, audioFile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    attachAudioTrackFile(file, true);
   };
 
   const handleAudioPauseResume = async () => {
@@ -319,6 +353,18 @@ export function MergeTool() {
         onProgress: (prog) => setLocalProgress(prog),
       });
       setLocalResult(result);
+      if (result.blob) {
+        setArtifactFromBlob(result.blob, result.fileName, 'video', '/tools/audio-video-merger');
+        void saveWorkspaceOutput({
+          fileName: result.fileName,
+          toolName: 'Audio Video Merger',
+          toolHref: '/tools/audio-video-merger',
+          domain: 'video',
+          mimeType: result.mimeType || result.blob.type || 'video/mp4',
+          sizeBytes: result.sizeBytes || result.blob.size,
+          blob: result.blob,
+        });
+      }
     } catch (err: any) {
       setErrorMessage(
         err?.message || 'Local FFmpeg WASM audio/video merge failed.'
@@ -453,6 +499,7 @@ export function MergeTool() {
   };
 
   const handleReset = () => {
+    dismissedArtifactIdRef.current = artifact?.id || null;
     jobStream.reset();
     videoUploaderRef.current?.cancel().catch(() => {});
     audioUploaderRef.current?.cancel().catch(() => {});
@@ -486,9 +533,9 @@ export function MergeTool() {
     : undefined;
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-8">
+    <div className="w-full max-w-4xl mx-auto space-y-6">
       {/* Header Bar */}
-      <div className="border-b border-[var(--muxaro-border)] pb-6">
+      <div className="muxaro-native-hide-website border-b border-[var(--muxaro-border)] pb-6">
         <div className="flex items-center gap-2 mb-1.5">
           <span className="p-1.5 rounded-lg bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
             <Layers className="w-5 h-5" />
@@ -507,7 +554,7 @@ export function MergeTool() {
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
             <div>
-              <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+              <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                 Local Browser Merge Complete
               </h3>
               <p className="text-xs text-[var(--muxaro-text-secondary)]">
@@ -519,6 +566,12 @@ export function MergeTool() {
             <a
               href={sanitizeSafeNavigationUrl(localResult.url) ?? '#'}
               download={localResult.fileName}
+              onClick={(e) => {
+                if (isNativeAppRuntime() && localResult.url.startsWith('blob:')) {
+                  e.preventDefault();
+                  void downloadUrlAsArtifact(localResult.url, localResult.fileName);
+                }
+              }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors duration-150"
             >
               <Download className="w-4 h-4" />
@@ -818,7 +871,7 @@ export function MergeTool() {
           {/* Sync Calibration & Output Settings */}
           <div className="muxaro-card p-6 bg-[var(--muxaro-bg-surface)] border border-[var(--muxaro-border)] rounded-2xl shadow-[var(--muxaro-shadow-card)] space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+              <h2 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                 Audio Synchronization & Calibration
               </h2>
               <div className="flex items-center gap-1.5">
@@ -827,7 +880,7 @@ export function MergeTool() {
                     key={fmt}
                     type="button"
                     onClick={() => setTargetFormat(fmt)}
-                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold uppercase transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
                       targetFormat === fmt
                         ? 'border-[var(--muxaro-indigo)] bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]'
                         : 'border-[var(--muxaro-border)] bg-[var(--muxaro-bg-base)] text-[var(--muxaro-text-secondary)]'
@@ -934,8 +987,10 @@ export function MergeTool() {
                   {Array.from({ length: 40 }).map((_, idx) => (
                     <span
                       key={idx}
-                      style={{ height: `${25 + ((idx * 19 + Math.abs(audioOffsetMs)) % 65)}%` }}
-                      className="flex-1 rounded-full bg-[var(--muxaro-indigo)]/55 transition-[height] duration-150"
+                      style={{
+                        transform: `scaleY(${(25 + ((idx * 19 + Math.abs(audioOffsetMs)) % 65)) / 100})`,
+                      }}
+                      className="flex-1 h-full origin-bottom rounded-full bg-[var(--muxaro-indigo)]/55 transition-transform duration-150"
                     />
                   ))}
                 </div>
@@ -1076,7 +1131,7 @@ export function MergeTool() {
                 <Layers className="w-6 h-6" />
               </span>
               <div>
-                <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+                <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                   Multiplexing Audio & Video (.{targetFormat.toUpperCase()})
                 </h3>
                 <p className="text-xs text-[var(--muxaro-text-secondary)] font-mono">
@@ -1086,7 +1141,7 @@ export function MergeTool() {
             </div>
 
             <span
-              className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+              className={`px-3 py-1 rounded-full text-xs font-bold ${
                 jobStream.status === 'READY'
                   ? 'bg-emerald-500/15 text-emerald-600'
                   : jobStream.status === 'FAILED'
@@ -1103,8 +1158,8 @@ export function MergeTool() {
               <span className="font-semibold text-[var(--muxaro-text-primary)]">
                 {jobStream.stageMessage}
               </span>
-              <span className="font-mono text-[var(--muxaro-text-secondary)]">
-                {jobStream.progress}% • Speed: {jobStream.speed} • ETA: {jobStream.etaSeconds}s
+              <span className="font-mono tabular-nums text-[var(--muxaro-text-secondary)]">
+                {jobStream.progress}% complete, speed {jobStream.speed}, ETA {jobStream.etaSeconds}s
               </span>
             </div>
 

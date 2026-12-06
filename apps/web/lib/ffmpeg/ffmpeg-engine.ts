@@ -5,7 +5,7 @@
  */
 
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { toBlobURL } from '@ffmpeg/util';
+import { fetchWithPersistentCache } from '../wasm-asset-cache.ts';
 import type {
   ContainerFormat,
   AudioFormat,
@@ -79,13 +79,21 @@ export class FFmpegEngine {
     const classWorkerURL = `${origin}/ffmpeg/esm/worker.js`;
     const localCore = config?.coreURL || `${origin}/ffmpeg/esm/ffmpeg-core.js`;
     const localWasm = config?.wasmURL || `${origin}/ffmpeg/ffmpeg-core.wasm`;
+    const cdnCoreUrls = [
+      localCore,
+      'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.js',
+      'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.js',
+    ];
+    const cdnWasmUrls = [
+      localWasm,
+      'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.wasm',
+      'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.wasm',
+    ];
 
     try {
-      // Use direct ESM worker.js URL so ./const.js and ./errors.js resolve relative to /ffmpeg/esm/,
-      // while coreURL and wasmURL use typed blob URLs for COEP compatibility.
       const [coreBlob, wasmBlob] = await Promise.all([
-        toBlobURL(localCore, 'text/javascript'),
-        toBlobURL(localWasm, 'application/wasm'),
+        fetchWithPersistentCache(cdnCoreUrls, 'text/javascript'),
+        fetchWithPersistentCache(cdnWasmUrls, 'application/wasm'),
       ]);
 
       await this.ffmpeg.load({
@@ -94,34 +102,16 @@ export class FFmpegEngine {
         wasmURL: wasmBlob,
       });
       this.isLoaded = true;
-      this.loadedFrom = 'local';
-      return 'local';
-    } catch (localErr) {
-      console.warn('[FFmpegEngine] Local ESM core load failed, attempting CDN fallback...', localErr);
-
-      // Fallback: keep local ESM classWorkerURL while pulling ESM core/wasm from unpkg CDN
-      try {
-        const [cdnCore, cdnWasm] = await Promise.all([
-          toBlobURL('https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.js', 'text/javascript'),
-          toBlobURL('https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm/ffmpeg-core.wasm', 'application/wasm'),
-        ]);
-        await this.ffmpeg.load({
-          classWorkerURL,
-          coreURL: cdnCore,
-          wasmURL: cdnWasm,
-        });
-        this.isLoaded = true;
-        this.loadedFrom = 'cdn';
-        return 'cdn';
-      } catch (cdnErr) {
-        this.isLoaded = false;
-        this.loadedFrom = null;
-        throw new Error(
-          `Failed to load ffmpeg.wasm from both local (/ffmpeg/) and CDN: ${
-            cdnErr instanceof Error ? cdnErr.message : String(cdnErr)
-          }`
-        );
-      }
+      this.loadedFrom = typeof window !== 'undefined' && config?.wasmURL ? 'local' : 'cdn';
+      return this.loadedFrom;
+    } catch (loadErr) {
+      this.isLoaded = false;
+      this.loadedFrom = null;
+      throw new Error(
+        `Failed to load ffmpeg.wasm from local cache and CDN mirrors: ${
+          loadErr instanceof Error ? loadErr.message : String(loadErr)
+        }`
+      );
     }
   }
 
@@ -378,7 +368,7 @@ export class FFmpegEngine {
         if (outputExt === 'mp3') {
           args = ['-i', preparedInput.inputPath, '-vn', '-c:a', 'libmp3lame', '-b:a', bitrate, outputName];
         } else if (outputExt === 'wav') {
-          args = ['-i', preparedInput.inputPath, '-vn', '-c:a', 'pcm_s16le', outputName];
+          args = ['-i', preparedInput.inputPath, '-vn', '-c:a', 'pcm_s24le', '-ar', '48000', outputName];
         } else if (outputExt === 'flac') {
           args = ['-i', preparedInput.inputPath, '-vn', '-c:a', 'flac', outputName];
         } else if (outputExt === 'aac' || outputExt === 'm4a') {
@@ -547,7 +537,11 @@ export class FFmpegEngine {
         await this.writeFile(input.name, input.data);
       }
 
-      await this.runCommand(options.args, options.onProgress, options.onLog, options.signal);
+      await this.runCommand(options.args, options.onProgress, options.onLog, options.signal, options.durationSec);
+
+      for (const input of options.inputFiles) {
+        await this.deleteFile(input.name);
+      }
 
       const outputBytes = await this.readFile(options.outputFileName);
       const ext = options.outputFileName.split('.').pop() || '';
@@ -580,23 +574,47 @@ export class FFmpegEngine {
     args: string[],
     onProgress?: (progress: FFmpegProgress) => void,
     onLog?: (message: string) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    expectedDurationSec?: number
   ): Promise<void> {
     if (!this.ffmpeg) throw new Error('FFmpeg not initialized.');
     if (signal?.aborted) throw new DOMException('Operation aborted.', 'AbortError');
 
-    const progressHandler = ({ progress, time }: { progress: number; time: number }) => {
-      const ratio = Math.max(0, Math.min(1, progress > 1 ? progress / 100 : progress));
-      const percent = Math.round(ratio * 100);
+    let targetDur = expectedDurationSec && expectedDurationSec > 0 ? expectedDurationSec : 0;
+    let maxEmittedPct = 8;
+
+    const emitPct = (pct: number, extra: Partial<FFmpegProgress> = {}) => {
+      const safePct = Math.max(maxEmittedPct, Math.min(96, Math.round(pct)));
+      maxEmittedPct = safePct;
       onProgress?.({
-        ratio,
-        percent,
-        timeSeconds: time / 1000000, // time in microseconds
+        ratio: safePct / 100,
+        percent: safePct,
+        ...extra,
       });
+    };
+
+    const progressHandler = ({ progress, time }: { progress: number; time: number }) => {
+      const timeSec = time ? time / 1000000 : undefined;
+      let computed = maxEmittedPct;
+      if (targetDur > 0 && timeSec && timeSec > 0) {
+        computed = (timeSec / targetDur) * 100;
+      } else if (progress > 0) {
+        const ratio = Math.max(0, Math.min(1, progress > 1 ? progress / 100 : progress));
+        computed = ratio * 100;
+      }
+      emitPct(computed, { timeSeconds: timeSec });
     };
 
     const logHandler = ({ message }: { message: string }) => {
       onLog?.(message);
+
+      if (targetDur <= 0) {
+        const durMatch = message.match(/Duration:\s*(\d{2}:\d{2}:\d{2}\.?\d*)/i);
+        if (durMatch) {
+          const parsedDur = parseTimeToSeconds(durMatch[1]);
+          if (parsedDur && parsedDur > 0) targetDur = parsedDur;
+        }
+      }
 
       // Parse speed and time from stderr line (e.g. speed= 45.2x time=00:01:23.45)
       const speedMatch = message.match(/speed=\s*([\d.]+x)/i);
@@ -609,9 +627,12 @@ export class FFmpegEngine {
         const speed = speedMatch ? speedMatch[1] : undefined;
         const fps = fpsMatch ? parseFloat(fpsMatch[1]) : undefined;
 
-        onProgress?.({
-          ratio: 0.5,
-          percent: 50,
+        const computed =
+          targetDur > 0 && typeof timeSeconds === 'number' && timeSeconds > 0
+            ? Math.max(maxEmittedPct, (timeSeconds / targetDur) * 100)
+            : Math.min(92, maxEmittedPct + 4);
+
+        emitPct(computed, {
           timeFormatted,
           timeSeconds,
           speed,

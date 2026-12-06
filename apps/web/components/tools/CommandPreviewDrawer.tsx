@@ -34,8 +34,8 @@ export default function CommandPreviewDrawer({
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface-elevated/70 overflow-hidden">
-      <div className="flex items-center justify-between px-3.5 py-2.5 gap-2">
+    <div className="ios-glass-card rounded-[18px] overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 gap-2">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -45,7 +45,7 @@ export default function CommandPreviewDrawer({
           <Terminal className="w-3.5 h-3.5 text-content" aria-hidden="true" />
           <span>{label}</span>
           {instantBadge && (
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px] font-mono">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px] font-mono">
               Instant copy
             </span>
           )}
@@ -59,7 +59,7 @@ export default function CommandPreviewDrawer({
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-lg border border-line bg-surface hover:bg-surface-elevated text-content-secondary hover:text-content transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-content"
+          className="ios-glass-pill inline-flex items-center gap-1.5 text-[11px] font-medium px-3 py-1 rounded-full text-content-secondary hover:text-content shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-content"
         >
           {copied ? (
             <>

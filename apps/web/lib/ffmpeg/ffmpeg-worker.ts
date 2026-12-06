@@ -147,10 +147,11 @@ self.onmessage = async (e: MessageEvent<WorkerRequestMessage>) => {
         args: msg.payload.args,
         inputFiles: msg.payload.inputFiles.map((f) => ({
           name: f.name,
-          data: f.buffer,
+          data: (f.data ?? f.buffer) ?? new ArrayBuffer(0),
         })),
         outputFileName: msg.payload.outputFileName,
         outputMimeType: msg.payload.outputMimeType,
+        durationSec: msg.payload.durationSec,
         onProgress,
         onLog,
       });

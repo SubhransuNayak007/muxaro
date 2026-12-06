@@ -219,7 +219,7 @@ export function normalizeVideoOptions(
           isStreamCopyCandidate: true,
           transcodeRequired: false,
           notes: `${vf.resolutionHeight}p stream`,
-          url: manifest?.sourceUrl,
+          url: undefined,
         });
         existingHeights.add(vf.resolutionHeight);
       }

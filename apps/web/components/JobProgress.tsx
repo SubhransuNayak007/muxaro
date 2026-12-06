@@ -15,6 +15,7 @@ import {
   mapFriendlyError,
 } from '@/lib/background-download';
 import { isDesktopApp, isNativeAppRuntime } from '@/lib/native-bridge';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
 import {
   CheckCircle2,
   Check,
@@ -197,10 +198,12 @@ export default function JobProgress({
   const [showPreview, setShowPreview] = useState<boolean>(false);
   const [serverlessRoutingDetected, setServerlessRoutingDetected] = useState<boolean>(false);
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(false);
+  const [clientMounted, setClientMounted] = useState<boolean>(false);
   const [isNativeApp, setIsNativeApp] = useState<boolean>(false);
   const [isDesktopExe, setIsDesktopExe] = useState<boolean>(false);
 
   useEffect(() => {
+    setClientMounted(true);
     setIsNativeApp(isNativeAppRuntime());
     setIsDesktopExe(isDesktopApp());
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
@@ -218,10 +221,13 @@ export default function JobProgress({
   }, []);
 
   const autoDownloadId = useId();
+  const { setArtifactFromBlob } = useOpenedArtifact();
   const jobRef = useRef<ExtendedProcessingJob>(job);
   const onJobUpdateRef = useRef(onJobUpdate);
   const autoDownloadedIdsRef = useRef<Set<string>>(new Set());
+  const sessionRecordedIdsRef = useRef<Set<string>>(new Set());
   const zeroHopTriggeredRef = useRef<Set<string>>(new Set());
+  const initiallyTerminalRef = useRef<boolean>(isTerminalState(initialJob.status));
   const startTimeRef = useRef<number>(Date.now());
 
   useEffect(() => {
@@ -229,12 +235,7 @@ export default function JobProgress({
   }, [onJobUpdate]);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem('muxaro-auto-download');
-      setAutoDownloadEnabled(stored === null ? true : stored === 'true');
-    } catch {
-      setAutoDownloadEnabled(true);
-    }
+    setAutoDownloadEnabled(getAutoDownloadPreference());
   }, []);
 
   useEffect(() => {
@@ -455,9 +456,10 @@ export default function JobProgress({
       : `${resolvedDownloadUrl}?inline=1`;
   }, [resolvedDownloadUrl]);
 
-  // Opt-in automatic download ONLY when user explicitly enabled it
+  // Opt-in automatic download ONLY when user explicitly enabled it AND job finished live (never on history restore)
   useEffect(() => {
     if (
+      !initiallyTerminalRef.current &&
       autoDownloadEnabled &&
       job.status === 'READY' &&
       job.id &&
@@ -493,9 +495,61 @@ export default function JobProgress({
     job.deliveryMode,
   ]);
 
-  // Zero-hop Client Handover: trigger instant browser download directly from origin CDN
+  // Share small completed local Desktop downloads (<= 28 MB) with Session File Shelf automatically
   useEffect(() => {
     if (
+      !isDesktopExe ||
+      job.status !== 'READY' ||
+      !job.id ||
+      !resolvedDownloadUrl ||
+      resolvedDownloadUrl.startsWith('#') ||
+      job.deliveryMode === 'zero-hop' ||
+      sessionRecordedIdsRef.current.has(job.id)
+    ) {
+      return;
+    }
+    const sizeEst = job.outputSizeBytes ?? job.artifact?.sizeBytes ?? job.fileSizeBytes ?? 0;
+    if (sizeEst > 28 * 1024 * 1024) return;
+    const isLocalUrl =
+      resolvedDownloadUrl.startsWith('/') ||
+      /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(resolvedDownloadUrl);
+    if (!isLocalUrl) return;
+
+    sessionRecordedIdsRef.current.add(job.id);
+    const ac = new AbortController();
+    fetch(resolvedDownloadUrl, { signal: ac.signal })
+      .then((resp) => (resp.ok ? resp.blob() : null))
+      .then((blob) => {
+        if (!blob || blob.size === 0 || blob.size > 28 * 1024 * 1024) return;
+        const name = job.outputFilename || job.artifact?.filename || `muxaro-${job.id}.${job.targetFormat || 'mp4'}`;
+        const audioOnly =
+          blob.type.startsWith('audio/') ||
+          ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(
+            String(job.targetFormat || '').toLowerCase()
+          );
+        setArtifactFromBlob(blob, name, audioOnly ? 'audio' : 'video', '/app');
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [
+    isDesktopExe,
+    job.status,
+    job.id,
+    job.outputFilename,
+    job.artifact?.filename,
+    job.artifact?.sizeBytes,
+    job.outputSizeBytes,
+    job.fileSizeBytes,
+    job.targetFormat,
+    job.deliveryMode,
+    resolvedDownloadUrl,
+    setArtifactFromBlob,
+  ]);
+
+  // Zero-hop Client Handover: only trigger live jobs, never historical jobs hydrated from storage
+  useEffect(() => {
+    if (
+      !initiallyTerminalRef.current &&
       job.deliveryMode === 'zero-hop' &&
       job.id &&
       typeof document !== 'undefined' &&
@@ -845,7 +899,7 @@ export default function JobProgress({
                 )}
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-semibold text-content truncate leading-tight">
+                <h3 className="text-sm sm:text-[1rem] sm:leading-6 font-semibold text-content truncate leading-tight">
                   {friendlyTitle}
                 </h3>
                 {shortDomain && (
@@ -981,7 +1035,7 @@ export default function JobProgress({
               <span>Direct browser streams process inside your active tab. Keep this page open until your download starts.</span>
             ) : (
               <span>
-                Safe to leave this page — server-processed files remain in{' '}
+                Safe to leave this page. Server-processed files remain in{' '}
                 <Link href="/downloads" className="text-content hover:underline font-medium">
                   My Downloads
                 </Link>{' '}
@@ -1002,7 +1056,7 @@ export default function JobProgress({
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-base font-semibold text-content truncate leading-tight">
+                  <h3 className="text-[1rem] leading-6 font-semibold text-content truncate leading-tight">
                     {readyHeading}
                   </h3>
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium">
@@ -1181,7 +1235,7 @@ export default function JobProgress({
               <span>Direct browser streams process inside your active tab. File saved directly to your device.</span>
             ) : (
               <span>
-                Safe to leave this page — server-processed files remain in{' '}
+                Safe to leave this page. Server-processed files remain in{' '}
                 <Link href="/downloads" className="text-content hover:underline font-medium">
                   My Downloads
                 </Link>{' '}
@@ -1215,7 +1269,7 @@ export default function JobProgress({
               <span>Direct browser stream was cancelled.</span>
             ) : (
               <span>
-                Safe to leave this page — server-processed files remain in{' '}
+                Safe to leave this page. Server-processed files remain in{' '}
                 <Link href="/downloads" className="text-content hover:underline font-medium">
                   My Downloads
                 </Link>{' '}
@@ -1236,7 +1290,7 @@ export default function JobProgress({
                   <AlertCircle className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm sm:text-base font-semibold text-content leading-tight">
+                  <h3 className="text-sm sm:text-[1rem] sm:leading-6 font-semibold text-content leading-tight">
                     Backend media server unavailable
                   </h3>
                   <p className="text-xs text-content-secondary mt-1 leading-relaxed">
@@ -1278,7 +1332,7 @@ export default function JobProgress({
                   <Zap className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100 leading-tight">
+                  <h3 className="text-sm sm:text-[1rem] sm:leading-6 font-bold text-zinc-900 dark:text-zinc-100 leading-tight">
                     {fallbackDirectStream ? 'Direct browser stream ready' : 'Host restriction detected'}
                   </h3>
                   <p className="text-xs text-zinc-700 dark:text-zinc-300 mt-1 leading-relaxed">
@@ -1359,7 +1413,7 @@ export default function JobProgress({
                 )}
               </div>
 
-              {!isNativeApp && (
+              {clientMounted && !isNativeApp && (
                 <TurnstileChallenge
                   title="Human verification"
                   subtitle="Complete the verification check below if prompted, then retry."
@@ -1373,7 +1427,7 @@ export default function JobProgress({
                   <AlertCircle className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm sm:text-base font-semibold text-content leading-tight">
+                  <h3 className="text-sm sm:text-[1rem] sm:leading-6 font-semibold text-content leading-tight">
                     Processing could not be completed
                   </h3>
                   <p className="text-xs text-content-secondary mt-1 leading-relaxed">

@@ -4,8 +4,6 @@
  * Bound by Supreme Constitution Law 1 & Law 2.
  */
 
-import { URL } from 'node:url';
-
 // Blocked private/internal IPv4/IPv6 CIDR ranges and metadata endpoints
 const PRIVATE_IP_PATTERNS = [
   /^127\./, // Loopback

@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import StudioToolShell from '@/components/tools/StudioToolShell';
-import { shiftSubtitlesLocal } from '@/lib/tier1-local';
+import { burnSubtitlesLocal, shiftSubtitlesLocal } from '@/lib/tier1-local';
 
 const SAMPLE_SRT = `1
 00:00:00,500 --> 00:00:03,200
@@ -53,8 +53,8 @@ export default function SubtitleBurnerPage() {
     <StudioToolShell
       title="Subtitle burner & timing shifter"
       description="Shift SRT/VTT caption sync instantly in your browser (0ms, zero upload) or burn high-legibility stylized captions permanently onto MP4 video."
-      badgeText={action === 'shift_only' ? 'Instant JS Shift' : 'Burn-In + Shifter'}
-      executionMode={action === 'shift_only' ? 'hybrid' : 'cloud'}
+      badgeText={action === 'shift_only' ? 'Instant JS Shift' : 'Local Canvas + FFmpeg Burn-In'}
+      executionMode="hybrid"
       requiresVideo={action === 'burn'}
       localOnlyWithoutFile={action === 'shift_only'}
       localRunner={
@@ -73,7 +73,15 @@ export default function SubtitleBurnerPage() {
                 command: `muxaro-subshift --offset-ms ${offsetMs} input.srt > ${filename}`,
               };
             }
-          : undefined
+          : async (file, onProgress, signal) => {
+              if (!file) return null;
+              return burnSubtitlesLocal(
+                file,
+                { subtitleText, offsetMs, fontSize, position, primaryColor, bold },
+                onProgress,
+                signal
+              );
+            }
       }
       submitLabel={action === 'shift_only' ? 'Export Shifted SRT Locally (Instant)' : 'Burn Subtitles onto Video'}
       previewCommand={previewCommand}

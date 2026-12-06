@@ -34,7 +34,7 @@ import {
 import { api, extractDisplayError, getApiBaseUrl } from '@/lib/api-client';
 import { planMediaConversion } from '@/lib/media/source-resolver';
 import TurnstileChallenge from '@/components/TurnstileChallenge';
-import { isNativeAppRuntime } from '@/lib/native-bridge';
+import { downloadUrlAsArtifact, isNativeAppRuntime } from '@/lib/native-bridge';
 import CommandPreviewDrawer from '@/components/tools/CommandPreviewDrawer';
 import { useEcoStore } from '@/lib/eco-store';
 import { useJobStream } from '@/hooks/use-job-stream';
@@ -42,6 +42,8 @@ import { ResumableMultipartUploader, MultipartUploadStats } from '@/lib/multipar
 import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
 import type { FFmpegProgress, FFmpegTaskResult } from '@/lib/ffmpeg/types';
 import { normalizeMediaUrl, sanitizeSafeNavigationUrl, generateSecureId } from '@/lib/url-utils';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 
 export type VideoContainer = string;
 export type VideoCodec = 'copy' | 'h264' | 'hevc' | 'vp9' | 'av1';
@@ -86,6 +88,8 @@ function isBackendDisconnectedMessage(message: string): boolean {
 
 export function ConvertTool() {
   const { settings: ecoSettings, toggleEco, recordSavedJob } = useEcoStore();
+  const { artifact, setArtifactFromFile, setArtifactFromBlob } = useOpenedArtifact();
+  const dismissedArtifactIdRef = useRef<string | null>(null);
 
   const [inputMode, setInputMode] = useState<'url' | 'file'>('url');
   const [urlInput, setUrlInput] = useState<string>('');
@@ -181,9 +185,13 @@ export function ConvertTool() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string>('');
   const [backendDisconnected, setBackendDisconnected] = useState<boolean>(false);
+  const [clientNativeChecked, setClientNativeChecked] = useState<boolean>(false);
+  const [isNativeApp, setIsNativeApp] = useState<boolean>(false);
 
   useEffect(() => {
+    setClientNativeChecked(true);
     if (isNativeAppRuntime()) {
+      setIsNativeApp(true);
       setCaptchaToken('native-local-verified');
     }
   }, []);
@@ -235,32 +243,57 @@ export function ConvertTool() {
   }, [ecoSettings.enabled, ecoSettings.preferStreamCopy, remuxFeasibility.feasible]);
 
   // Handle Local File Selection
+  const attachLocalConvertFile = useCallback(
+    (file: File, recordSession: boolean) => {
+      uploader?.cancel().catch(() => {});
+      if (localResult?.url) URL.revokeObjectURL(localResult.url);
+      setLocalResult(null);
+      setInputMode('file');
+      setSelectedFile(file);
+      setUploadedAssetId(null);
+      setUploadStats(null);
+      setErrorMessage(null);
+      setBackendDisconnected(false);
+      if (recordSession) {
+        dismissedArtifactIdRef.current = null;
+        const domain = file.type.startsWith('audio/') ? 'audio' : 'video';
+        setArtifactFromFile(file, domain, '/tools/media-converter');
+      }
+
+      const instance = new ResumableMultipartUploader(file, {
+        apiBase: getApiBaseUrl(),
+        chunkSize: SAFE_CHUNK_SIZE_BYTES,
+        onProgress: (stats) => {
+          setUploadStats(stats);
+        },
+        onError: (err) => {
+          const msg = err.message || 'File upload failed';
+          setErrorMessage(msg);
+          setBackendDisconnected(isBackendDisconnectedMessage(msg));
+          setIsUploading(false);
+        },
+      });
+      setUploader(instance);
+    },
+    [uploader, localResult?.url, setArtifactFromFile]
+  );
+
+  useEffect(() => {
+    if (
+      !selectedFile &&
+      artifact?.file &&
+      (artifact.domain === 'video' || artifact.domain === 'audio') &&
+      dismissedArtifactIdRef.current !== artifact.id
+    ) {
+      dismissedArtifactIdRef.current = artifact.id;
+      attachLocalConvertFile(artifact.file, false);
+    }
+  }, [artifact, selectedFile, attachLocalConvertFile]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    uploader?.cancel().catch(() => {});
-    if (localResult?.url) URL.revokeObjectURL(localResult.url);
-    setLocalResult(null);
-    setSelectedFile(file);
-    setUploadedAssetId(null);
-    setUploadStats(null);
-    setErrorMessage(null);
-    setBackendDisconnected(false);
-
-    const instance = new ResumableMultipartUploader(file, {
-      apiBase: getApiBaseUrl(),
-      chunkSize: SAFE_CHUNK_SIZE_BYTES,
-      onProgress: (stats) => {
-        setUploadStats(stats);
-      },
-      onError: (err) => {
-        const msg = err.message || 'File upload failed';
-        setErrorMessage(msg);
-        setBackendDisconnected(isBackendDisconnectedMessage(msg));
-        setIsUploading(false);
-      },
-    });
-    setUploader(instance);
+    attachLocalConvertFile(file, true);
   };
 
   const resolveUploadedId = (manifest: Record<string, any> | null | undefined): string => {
@@ -337,6 +370,19 @@ export function ConvertTool() {
         onProgress: (prog) => setLocalProgress(prog),
       });
       setLocalResult(result);
+      if (result.blob) {
+        const outDomain = selectedFormatSpec.type === 'audio' ? 'audio' : 'video';
+        setArtifactFromBlob(result.blob, result.fileName, outDomain, '/tools/media-converter');
+        void saveWorkspaceOutput({
+          fileName: result.fileName,
+          toolName: 'Convert Video',
+          toolHref: '/tools/media-converter',
+          domain: 'video',
+          mimeType: result.mimeType || result.blob.type || 'application/octet-stream',
+          sizeBytes: result.sizeBytes || result.blob.size,
+          blob: result.blob,
+        });
+      }
       if (result.isStreamCopy) recordSavedJob(120);
     } catch (err: any) {
       setErrorMessage(
@@ -404,6 +450,7 @@ export function ConvertTool() {
   };
 
   const handleReset = () => {
+    dismissedArtifactIdRef.current = artifact?.id || null;
     jobStream.reset();
     uploader?.cancel().catch(() => {});
     if (localResult?.url) URL.revokeObjectURL(localResult.url);
@@ -429,9 +476,9 @@ export function ConvertTool() {
     : undefined;
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-8">
+    <div className="w-full max-w-4xl mx-auto space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--muxaro-border)] pb-6">
+      <div className="muxaro-native-hide-website flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--muxaro-border)] pb-6">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <span className="p-1.5 rounded-lg bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
@@ -471,7 +518,7 @@ export function ConvertTool() {
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
             <div>
-              <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+              <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                 Local Browser Conversion Complete
               </h3>
               <p className="text-xs text-[var(--muxaro-text-secondary)]">
@@ -483,6 +530,12 @@ export function ConvertTool() {
             <a
               href={sanitizeSafeNavigationUrl(localResult.url) ?? '#'}
               download={localResult.fileName}
+              onClick={(e) => {
+                if (isNativeAppRuntime() && localResult.url.startsWith('blob:')) {
+                  e.preventDefault();
+                  void downloadUrlAsArtifact(localResult.url, localResult.fileName);
+                }
+              }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors duration-150"
             >
               <Download className="w-4 h-4" />
@@ -531,8 +584,8 @@ export function ConvertTool() {
 
             {inputMode === 'url' ? (
               <div className="space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--muxaro-text-secondary)]">
-                  Media Source URL
+                <label className="block text-xs font-semibold text-[var(--muxaro-text-secondary)]">
+                  Media source URL
                 </label>
                 <div className="relative">
                   <input
@@ -697,8 +750,8 @@ export function ConvertTool() {
                               ? `Uploading (${uploadStats.activeWorkers} workers)`
                               : uploadStats.state}
                           </span>
-                          <span>
-                            {uploadStats.percent}% • {uploadStats.mbps} MB/s • ETA: {uploadStats.etaSeconds}s
+                          <span className="tabular-nums">
+                            {uploadStats.percent}%, {uploadStats.mbps} MB/s, ETA {uploadStats.etaSeconds}s
                           </span>
                         </div>
                         <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
@@ -717,7 +770,7 @@ export function ConvertTool() {
 
           {/* Conversion Configuration & Remux Detection Banner */}
           <div className="muxaro-card p-6 bg-[var(--muxaro-bg-surface)] border border-[var(--muxaro-border)] rounded-2xl shadow-[var(--muxaro-shadow-card)] space-y-6">
-            <h2 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+            <h2 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
               Output Container & Quality
             </h2>
 
@@ -726,7 +779,7 @@ export function ConvertTool() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="block text-xs font-semibold text-[var(--muxaro-text-secondary)]">
                   Target format ({formatCatalog.length}+ supported formats) — Selected:{' '}
-                  <span className="font-mono text-[var(--muxaro-text-primary)] uppercase">
+                  <span className="font-mono text-[var(--muxaro-text-primary)]">
                     .{targetContainer}
                   </span>
                 </label>
@@ -774,7 +827,7 @@ export function ConvertTool() {
                         : 'border-[var(--muxaro-border)] bg-[var(--muxaro-bg-base)] text-[var(--muxaro-text-secondary)] hover:border-[var(--muxaro-border-focus)]'
                     }`}
                   >
-                    <div className="text-xs font-bold uppercase font-mono">.{fmt.ext}</div>
+                    <div className="text-xs font-bold font-mono">.{fmt.ext}</div>
                     <div className="text-[10px] opacity-75 truncate">{fmt.name}</div>
                   </button>
                 ))}
@@ -857,12 +910,12 @@ export function ConvertTool() {
                       className="w-full px-3 py-2 rounded-lg border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-base)] text-xs text-[var(--muxaro-text-primary)]"
                     >
                       <option value="source">Match Source</option>
-                      <option value="4320p">8K UHD (4320p) · Local Ultra HD</option>
-                      <option value="2160p">4K UHD (2160p) · Ultra HD</option>
-                      <option value="1440p">2K QHD (1440p) · Cloud & Local Ready</option>
-                      <option value="1080p">Full HD (1080p) · Cloud Ready</option>
-                      <option value="720p">HD (720p) · Cloud Ready</option>
-                      <option value="480p">SD (480p) · Cloud Ready</option>
+                      <option value="4320p">8K UHD (4320p, Local Ultra HD)</option>
+                      <option value="2160p">4K UHD (2160p, Ultra HD)</option>
+                      <option value="1440p">2K QHD (1440p, Cloud & Local Ready)</option>
+                      <option value="1080p">Full HD (1080p, Cloud Ready)</option>
+                      <option value="720p">HD (720p, Cloud Ready)</option>
+                      <option value="480p">SD (480p, Cloud Ready)</option>
                     </select>
                   </div>
 
@@ -970,15 +1023,17 @@ export function ConvertTool() {
             instantBadge={videoCodec === 'copy'}
           />
 
-          <TurnstileChallenge
-            onVerify={(tok) => {
-              setCaptchaToken(tok);
-              setErrorMessage((prev) =>
-                prev && /verification|captcha/i.test(prev) ? null : prev
-              );
-            }}
-            onReset={() => setCaptchaToken('')}
-          />
+          {clientNativeChecked && !isNativeApp && (
+            <TurnstileChallenge
+              onVerify={(tok) => {
+                setCaptchaToken(tok);
+                setErrorMessage((prev) =>
+                  prev && /verification|captcha/i.test(prev) ? null : prev
+                );
+              }}
+              onReset={() => setCaptchaToken('')}
+            />
+          )}
 
           {/* Submit Action Button */}
           <button
@@ -1010,7 +1065,7 @@ export function ConvertTool() {
                 <Film className="w-6 h-6" />
               </span>
               <div>
-                <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+                <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                   Converting to .{targetContainer.toUpperCase()}
                 </h3>
                 <p className="text-xs text-[var(--muxaro-text-secondary)]">

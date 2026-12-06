@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import StudioToolShell from '@/components/tools/StudioToolShell';
+import { runLocalStudioJobFallback } from '@/lib/tier1-local';
 
 export default function VideoToGifPage() {
   const [targetFormat, setTargetFormat] = useState<'gif' | 'webp'>('gif');
@@ -27,10 +28,30 @@ export default function VideoToGifPage() {
       title="Video to GIF & Animated WebP"
       description="Create crisp, band-free GIFs using per-frame palettegen color optimization or ultra-light Animated WebP loops with custom FPS and sizing."
       badgeText="PaletteGen Studio"
-      executionMode="cloud"
+      executionMode="hybrid"
       submitLabel={`Create Animated ${targetFormat.toUpperCase()}`}
       previewCommand={previewCommand}
       requiresVideo
+      localRunner={async (file, onProgress, signal) => {
+        if (!file) return null;
+        const s = Math.max(0, Number(startTime) || 0);
+        const e = endTime.trim() ? Math.max(s + 0.5, Number(endTime)) : undefined;
+        return runLocalStudioJobFallback(
+          file,
+          {
+            tool: 'video_to_gif',
+            targetFormat,
+            fps,
+            width,
+            dither,
+            loop: loop ? 0 : -1,
+            startTime: s,
+            durationSec: e ? e - s : 8,
+          },
+          onProgress,
+          signal
+        );
+      }}
       onBuildJobParams={() => ({
         tool: 'video_to_gif',
         operation: 'VIDEO_TO_GIF',
@@ -56,11 +77,11 @@ export default function VideoToGifPage() {
                   : 'border-line bg-surface-elevated hover:bg-surface text-content'
               }`}
             >
-              <div className="text-xs font-bold uppercase">{fmt === 'gif' ? 'High-Quality GIF' : 'Animated WebP'}</div>
+              <div className="text-xs font-bold">{fmt === 'gif' ? 'High-Quality GIF' : 'Animated WebP'}</div>
               <div className={`text-[11px] mt-0.5 ${targetFormat === fmt ? 'opacity-80' : 'text-content-secondary'}`}>
                 {fmt === 'gif'
-                  ? 'Two-pass palettegen · works everywhere'
-                  : 'Up to 70% smaller file size · 24-bit color'}
+                  ? 'Two-pass palettegen, works everywhere'
+                  : 'Up to 70% smaller file size, 24-bit color'}
               </div>
             </button>
           ))}

@@ -171,7 +171,8 @@ async function runYtDlpDump(targetUrl: string): Promise<any> {
       '--skip-download',
       '--retries', '0',
       '--fragment-retries', '0',
-      '--socket-timeout', '15',
+      '--socket-timeout', '5',
+      '--extractor-retries', '1',
       '--extractor-args', ytArg,
       ...(bgutilUrl ? ['--extractor-args', `youtubepot-bgutilhttp:base_url=${bgutilUrl}`] : []),
       ...(proxyUrl ? ['--proxy', proxyUrl] : []),
@@ -211,7 +212,7 @@ async function runYtDlpDump(targetUrl: string): Promise<any> {
       (timeoutErr as any).code = 'TIMEOUT';
       (timeoutErr as any).status = 504;
       reject(timeoutErr);
-    }, 12000);
+    }, 5800);
 
     let stdoutData = '';
     let stderrData = '';
@@ -326,58 +327,75 @@ export async function extractMediaMetadata(rawUrl: string): Promise<ExtractorRes
   }
 
   const platform = detectMediaPlatform(trimmedUrl);
-  let ytdlpData: any = null;
-  let ytdlpError: Error | null = null;
+  const isYouTube = platform === 'youtube' || /youtube\.com|youtu\.be/i.test(trimmedUrl);
+  const isVercelServerless =
+    Boolean(process.env.VERCEL || process.env.VERCEL_ENV) &&
+    !process.env.YTDLP_PROXY &&
+    !process.env.BGUTIL_BASE_URL;
 
-  try {
-    ytdlpData = await runYtDlpDump(trimmedUrl);
-  } catch (err: any) {
-    ytdlpError = err;
-    if (err?.code === 'HOST_BLOCKED' || isBotBlockMessage(err?.message || '')) {
-      console.warn('[Extractor] yt-dlp encountered host challenge or bot-check. Engaging resilient fallback chain...');
-    }
-    if (err?.code === 'TIMEOUT') {
-      const timeoutErr = new Error(err.message || 'Media extraction timed out');
-      (timeoutErr as any).code = 'TIMEOUT';
-      (timeoutErr as any).status = 504;
-      throw timeoutErr;
+  // 1. Ultra-fast <4.5s direct stream extraction first for social/direct links (X, Snapchat, TikTok, IG, FB, Reddit, Vimeo, Pinterest, MP4)
+  if (!isYouTube && !isVercelServerless) {
+    try {
+      const { extractPlatformMedia, buildExtractorResultFromPlatformMedia } = await import('./platform-extractors.ts');
+      const fastMedia = await extractPlatformMedia(trimmedUrl, { timeoutMs: 4200, skipHeadProbe: true });
+      if (fastMedia && (fastMedia.streamUrl || fastMedia.mediaUrl)) {
+        return buildExtractorResultFromPlatformMedia(fastMedia, trimmedUrl);
+      }
+    } catch (fastErr) {
+      console.warn('[Extractor] Fast social extraction fell through to yt-dlp:', fastErr);
     }
   }
 
-  // If yt-dlp successfully extracted media
+  let ytdlpData: any = null;
+  let ytdlpError: Error | null = null;
+
+  if (!isVercelServerless) {
+    try {
+      ytdlpData = await runYtDlpDump(trimmedUrl);
+    } catch (err: any) {
+      ytdlpError = err;
+      if (err?.code === 'HOST_BLOCKED' || isBotBlockMessage(err?.message || '')) {
+        console.warn('[Extractor] yt-dlp encountered host challenge or bot-check. Engaging resilient fallback chain...');
+      }
+    }
+  }
+
+  // 2. If yt-dlp successfully extracted media (up to 8K/12K)
   if (ytdlpData && typeof ytdlpData === 'object') {
     return transformYtDlpOutput(ytdlpData, trimmedUrl, platform);
   }
 
-  // If yt-dlp failed, attempt FFprobe fallback (especially for direct URLs and local samples)
+  // 3. Dedicated fast extractor fallback (skip redundant duplicate run on Vercel since /api/v1/probe races fastEdgeExtract in parallel)
+  if (!isVercelServerless) {
+    try {
+      const { extractPlatformMedia, buildExtractorResultFromPlatformMedia } = await import('./platform-extractors.ts');
+      const platformMedia = await extractPlatformMedia(trimmedUrl, { timeoutMs: 4200, skipHeadProbe: true });
+      if (platformMedia && (platformMedia.streamUrl || platformMedia.mediaUrl)) {
+        return buildExtractorResultFromPlatformMedia(platformMedia, trimmedUrl);
+      }
+    } catch (extractErr) {
+      console.warn('[Extractor] Dedicated platform extractor fallback:', extractErr);
+    }
+  }
+
+  // 4. Direct media extension resilient baseline
+  if (/\.(mp4|m4v|webm|mkv|mov|avi|flv|mp3|wav|flac|m4a|opus)($|\?)/i.test(trimmedUrl)) {
+    return createDirectMediaFallback(trimmedUrl, platform);
+  }
+
+  // 5. Resilient fallback for YouTube
+  if (isYouTube) {
+    return await createYouTubeFallback(trimmedUrl);
+  }
+
+  // 6. Last-resort FFprobe fallback
   try {
     const ffprobeData = await runFFprobeDump(trimmedUrl);
     if (ffprobeData && typeof ffprobeData === 'object') {
       return transformFFprobeOutput(ffprobeData, trimmedUrl, platform);
     }
   } catch {
-    // If ffprobe also fails, fallback to synthetic baseline for known direct media URLs
-  }
-
-  // If both failed, check if it's a direct media URL to return a resilient baseline
-  if (/\.(mp4|m4v|webm|mkv|mov|avi|flv|mp3|wav|flac|m4a|opus)($|\?)/i.test(trimmedUrl)) {
-    return createDirectMediaFallback(trimmedUrl, platform);
-  }
-
-  // Resilient fallback for YouTube (oEmbed + adaptive stream baseline)
-  if (platform === 'youtube' || /youtube\.com|youtu\.be/i.test(trimmedUrl)) {
-    return await createYouTubeFallback(trimmedUrl);
-  }
-
-  // Dedicated multi-platform direct stream extractors (Pinterest, Twitter/X, Reddit, TikTok, Vimeo, Facebook, Instagram)
-  try {
-    const { extractPlatformMedia, buildExtractorResultFromPlatformMedia } = await import('./platform-extractors.ts');
-    const platformMedia = await extractPlatformMedia(trimmedUrl);
-    if (platformMedia && (platformMedia.streamUrl || platformMedia.mediaUrl)) {
-      return buildExtractorResultFromPlatformMedia(platformMedia, trimmedUrl);
-    }
-  } catch (extractErr) {
-    console.warn('[Extractor] Dedicated platform extractor fallback:', extractErr);
+    // Ignored
   }
 
   if ((ytdlpError as any)?.code === 'HOST_BLOCKED' || isBotBlockMessage(ytdlpError?.message || '')) {
@@ -1107,7 +1125,7 @@ async function createYouTubeFallback(sourceUrl: string): Promise<ExtractorResult
 
   let rawYtdlFormats: any[] = [];
 
-  // 1. Try @distube/ytdl-core first for complete metadata, real duration & all formats
+  // 1. Try @distube/ytdl-core first (bounded to 3.2s so serverless hosts never hang past gateway limit)
   try {
     const { Ytdl, Client } = await import('@distube/ytdl-core');
     const ytCookie = process.env.YOUTUBE_COOKIE?.trim();
@@ -1115,7 +1133,10 @@ async function createYouTubeFallback(sourceUrl: string): Promise<ExtractorResult
       cookie: ytCookie || undefined,
       clients: [Client.Tv, Client.VisionOS, Client.WebEmbedded, Client.Mweb],
     });
-    const info = await ytdl.getInfo(sourceUrl);
+    const info = await Promise.race<any>([
+      ytdl.getInfo(sourceUrl),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('ytdl fallback timeout')), 3200)),
+    ]);
     if (info.videoDetails) {
       if (info.videoDetails.title) title = info.videoDetails.title;
       if (info.videoDetails.author?.name) uploader = info.videoDetails.author.name;

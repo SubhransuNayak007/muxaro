@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import StudioToolShell from '@/components/tools/StudioToolShell';
+import { runLocalStudioJobFallback } from '@/lib/tier1-local';
 
 const RATIOS = [
   { id: '9:16', label: '9:16 Vertical', size: '1080 × 1920', note: 'Reels and Shorts', w: 54, h: 96 },
@@ -44,10 +45,25 @@ export default function AspectRatioPadPage() {
       title="Aspect ratio and 9:16 smart pad"
       description="Turn widescreen landscape clips into 9:16 Reels, Shorts, or 4:5 portrait videos with blurred fill, center crop, or letterbox padding."
       badgeText="Smart Vertical Reframe"
-      executionMode="cloud"
+      executionMode="hybrid"
       submitLabel={`Export ${aspectRatio} (${fillMode})`}
       previewCommand={previewCommand}
       requiresVideo
+      localRunner={async (file, onProgress, signal) => {
+        if (!file) return null;
+        return runLocalStudioJobFallback(
+          file,
+          {
+            tool: 'aspect',
+            targetFormat: 'mp4',
+            aspectRatio,
+            fillMode,
+            blurStrength,
+          },
+          onProgress,
+          signal
+        );
+      }}
       onBuildJobParams={() => ({
         tool: 'aspect_ratio_pad',
         operation: 'ASPECT_RATIO_PAD',

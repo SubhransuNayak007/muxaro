@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -12,10 +12,18 @@ import {
   ShieldCheck,
   AlertCircle,
   RotateCcw,
+  Download,
+  UploadCloud,
+  Link2,
 } from 'lucide-react';
 import { api, getApiBaseUrl, readCsrfTokenFromCookie } from '@/lib/api-client';
 import { ProcessingJob } from '@/lib/types';
-import { normalizeMediaUrl } from '@/lib/url-utils';
+import { formatBytes } from '@/lib/formatters';
+import { normalizeMediaUrl, sanitizeSafeNavigationUrl } from '@/lib/url-utils';
+import { downloadUrlAsArtifact, isNativeAppRuntime } from '@/lib/native-bridge';
+import { runLocalVideoConcat, type LocalProcessResult } from '@/lib/tier1-local';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 import ActiveLinkIndicator from '@/components/ActiveLinkIndicator';
 
 const JobProgress = dynamic(() => import('@/components/JobProgress'), {
@@ -28,12 +36,28 @@ const JobProgress = dynamic(() => import('@/components/JobProgress'), {
 });
 
 export default function VideoMergerPage() {
+  const { artifact, sessionFiles, setArtifactFromBlob } = useOpenedArtifact();
+  const [mergeMode, setMergeMode] = useState<'local' | 'url'>('local');
+  const [localClips, setLocalClips] = useState<File[]>([]);
+  const [localProgress, setLocalProgress] = useState<number>(0);
+  const [localStage, setLocalStage] = useState<string>('');
+  const [localResult, setLocalResult] = useState<LocalProcessResult | null>(null);
   const [videoList, setVideoList] = useState<string[]>(['', '']);
-  const [outputFormat, setOutputFormat] = useState<string>('mp4');
+  const [outputFormat, setOutputFormat] = useState<'mp4' | 'mkv' | 'mov' | 'webm'>('mp4');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [activeJob, setActiveJob] = useState<ProcessingJob | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [backendDisconnected, setBackendDisconnected] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (artifact?.domain === 'video') {
+      setLocalClips((prev) =>
+        prev.some((f) => f.name === artifact.file.name && f.size === artifact.file.size)
+          ? prev
+          : [artifact.file, ...prev]
+      );
+    }
+  }, [artifact]);
 
   const validNormalizedList = videoList
     .map((v) => normalizeMediaUrl(v))
@@ -279,12 +303,46 @@ export default function VideoMergerPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mergeMode === 'local') {
+      if (localClips.length < 2) {
+        setErrorMsg('Pick at least 2 local video clips to join.');
+        return;
+      }
+      if (localResult?.url) URL.revokeObjectURL(localResult.url);
+      setLocalResult(null);
+      setErrorMsg(null);
+      setIsSubmitting(true);
+      setLocalProgress(5);
+      setLocalStage('Preparing local FFmpeg joiner…');
+      try {
+        const res = await runLocalVideoConcat(localClips, outputFormat, (pct, status) => {
+          setLocalProgress(pct);
+          if (status) setLocalStage(status);
+        });
+        setLocalResult(res);
+        setArtifactFromBlob(res.blob, res.filename, 'video', '/tools/video-merger');
+        void saveWorkspaceOutput({
+          fileName: res.filename,
+          toolName: 'Join Clips',
+          toolHref: '/tools/video-merger',
+          domain: 'video',
+          mimeType: res.mimeType,
+          sizeBytes: res.sizeBytes,
+          blob: res.blob,
+        });
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Could not concatenate selected video clips locally.');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
     await startJoin();
   };
 
   return (
     <div className="w-full">
-      <section className="muxaro-hero-surface border-b border-line">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
           <div className="flex flex-wrap items-center gap-4 mb-6 text-sm">
             <Link
@@ -310,7 +368,7 @@ export default function VideoMergerPage() {
             <h1 className="text-3xl sm:text-4xl font-extrabold text-content tracking-tight">
               Join multiple video clips into one file
             </h1>
-            <p className="text-base text-content-secondary mt-3 leading-relaxed">
+            <p className="text-[1rem] leading-6 text-content-secondary mt-3 leading-relaxed">
               Concatenate video segments with zero quality degradation via native stream concat demuxing.
             </p>
           </div>
@@ -320,10 +378,198 @@ export default function VideoMergerPage() {
       <section className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 muxaro-media-card p-6 sm:p-8">
+            <div className="flex flex-wrap items-center gap-2 mb-5 pb-4 border-b border-line">
+              <button
+                type="button"
+                onClick={() => {
+                  setMergeMode('local');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                  mergeMode === 'local'
+                    ? 'bg-content text-base border-content'
+                    : 'bg-surface border-line text-content-secondary hover:text-content'
+                }`}
+              >
+                <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Local Clips (Instant)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMergeMode('url');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                  mergeMode === 'url'
+                    ? 'bg-content text-base border-content'
+                    : 'bg-surface border-line text-content-secondary hover:text-content'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>URL Links (Desktop / Server)</span>
+              </button>
+            </div>
+
+            {localResult && (
+              <div className="mb-6 p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="text-sm font-bold text-content">{localResult.filename}</div>
+                    <div className="text-xs text-content-secondary">
+                      {formatBytes(localResult.sizeBytes)} ready and added to active workspace
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={sanitizeSafeNavigationUrl(localResult.url) ?? '#'}
+                      download={localResult.filename}
+                      onClick={(e) => {
+                        if (isNativeAppRuntime() && localResult.url.startsWith('blob:')) {
+                          e.preventDefault();
+                          void downloadUrlAsArtifact(localResult.url, localResult.filename);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Download</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setLocalResult(null)}
+                      className="px-3 py-2 rounded-xl border border-line bg-surface text-xs font-medium text-content-secondary hover:text-content"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-5">
+              {mergeMode === 'local' ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-content">
+                      Local clip queue ({localClips.length} selected)
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-line bg-surface hover:bg-surface-elevated text-xs font-semibold text-content cursor-pointer">
+                      <Plus className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                      <span>Add video files</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="video/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const picked = Array.from(e.target.files || []);
+                          if (picked.length > 0) {
+                            setLocalClips((prev) => [...prev, ...picked]);
+                            setErrorMsg(null);
+                          }
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {sessionFiles.filter((sf) => sf.domain === 'video').length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="text-content-secondary">From session:</span>
+                      {sessionFiles
+                        .filter((sf) => sf.domain === 'video')
+                        .map((sf) => (
+                          <button
+                            key={sf.id}
+                            type="button"
+                            onClick={() =>
+                              setLocalClips((prev) =>
+                                prev.some((c) => c.name === sf.file.name && c.size === sf.file.size)
+                                  ? prev
+                                  : [...prev, sf.file]
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated hover:border-line-hover text-content"
+                          >
+                            + {sf.file.name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
+
+                  {localClips.length === 0 ? (
+                    <div className="p-6 rounded-xl border border-dashed border-line bg-surface-elevated/40 text-center text-xs text-content-secondary">
+                      Add 2 or more MP4, MKV, MOV, or WebM clips to concatenate locally without uploading.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {localClips.map((clip, idx) => (
+                        <div
+                          key={`${clip.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-line bg-surface text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-surface-elevated border border-line font-semibold text-content flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="truncate font-medium text-content">{clip.name}</span>
+                            <span className="text-content-secondary font-mono shrink-0">
+                              {formatBytes(clip.size)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLocalClips((prev) => {
+                                    const copy = [...prev];
+                                    const tmp = copy[idx - 1];
+                                    copy[idx - 1] = copy[idx];
+                                    copy[idx] = tmp;
+                                    return copy;
+                                  })
+                                }
+                                className="px-2 py-1 rounded-lg border border-line text-[11px] hover:bg-surface-elevated"
+                              >
+                                Up
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setLocalClips((prev) => prev.filter((_, i) => i !== idx))}
+                              aria-label={`Remove local clip ${idx + 1}`}
+                              className="p-1.5 rounded-lg border border-line text-content-secondary hover:text-error"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {isSubmitting && localProgress > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs text-content-secondary">
+                        <span>{localStage}</span>
+                        <span className="font-mono">{localProgress}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-surface-elevated overflow-hidden">
+                        <div
+                          className="h-full bg-brand-violet"
+                          style={{ width: `${localProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+              <>
               <div className="flex items-center justify-between gap-4 pb-3 border-b border-line">
                 <span className="text-sm font-semibold text-content">
-                  Clip sequence ({videoList.length} slots &middot; {validNormalizedList.length} valid)
+                  Clip sequence ({videoList.length} slots, {validNormalizedList.length} valid)
                 </span>
                 <button
                   type="button"
@@ -384,6 +630,8 @@ export default function VideoMergerPage() {
                   );
                 })}
               </div>
+              </>
+              )}
 
               <div className="pt-4 border-t border-line max-w-xs">
                 <label
@@ -395,15 +643,16 @@ export default function VideoMergerPage() {
                 <select
                   id="video-merger-format"
                   value={outputFormat}
-                  onChange={(e) => setOutputFormat(e.target.value)}
+                  onChange={(e) => setOutputFormat(e.target.value as 'mp4' | 'mkv' | 'mov' | 'webm')}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-line text-content text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
                 >
                   <option value="mp4">MP4 (Default format)</option>
                   <option value="mkv">MKV (Container)</option>
+                  <option value="mov">MOV (QuickTime)</option>
                   <option value="webm">WebM (Web stream)</option>
                 </select>
                 <p className="text-[11px] text-content-secondary mt-2">
-                  Auto-Conform enabled: mixed resolutions, frame rates (60fps + 30fps), and audio channels are automatically normalized so audio stays in sync.
+                  Auto-Conform enabled: mixed resolutions, frame rates, and audio tracks are aligned cleanly so audio stays in sync.
                 </p>
               </div>
 
@@ -417,7 +666,7 @@ export default function VideoMergerPage() {
                     <span>{errorMsg}</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {backendDisconnected && (
+                    {backendDisconnected && mergeMode === 'url' && (
                       <Link
                         href="/settings?tab=instances"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-error bg-surface text-error text-xs font-semibold hover:bg-surface-elevated transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error"
@@ -425,15 +674,6 @@ export default function VideoMergerPage() {
                         Configure Backend
                       </Link>
                     )}
-                    <button
-                      type="button"
-                      onClick={startJoin}
-                      disabled={isSubmitting || validNormalizedList.length < 2}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-error bg-surface text-error text-xs font-semibold hover:bg-surface-elevated transition-colors active:opacity-90 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Retry</span>
-                    </button>
                   </div>
                 </div>
               )}
@@ -441,13 +681,20 @@ export default function VideoMergerPage() {
               <div className="flex flex-wrap items-center gap-4 pt-2">
                 <button
                   type="submit"
-                  disabled={isSubmitting || validNormalizedList.length < 2}
-                  className="px-6 py-3 rounded-full bg-brand-violet text-white text-sm font-semibold hover:bg-brand-violet/90 active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet focus-visible:ring-offset-2"
+                  disabled={
+                    isSubmitting ||
+                    (mergeMode === 'local' ? localClips.length < 2 : validNormalizedList.length < 2)
+                  }
+                  className="px-6 py-3 rounded-full bg-brand-violet text-white text-sm font-semibold hover:bg-brand-violet/90 motion-safe:active:scale-[0.98] motion-safe:transition-transform motion-reduce:transition-none shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet focus-visible:ring-offset-2"
                 >
-                  {isSubmitting ? 'Joining clips…' : `Join ${validNormalizedList.length || 2} clips`}
+                  {isSubmitting
+                    ? 'Joining clips…'
+                    : `Join ${mergeMode === 'local' ? localClips.length || 2 : validNormalizedList.length || 2} clips`}
                 </button>
                 <span className="text-xs text-content-secondary">
-                  Uses 1 of your 10 daily free media jobs
+                  {mergeMode === 'local'
+                    ? 'Runs locally in your browser with zero uploads'
+                    : 'Uses native FFmpeg concat demuxer on Desktop or Server'}
                 </span>
               </div>
             </form>

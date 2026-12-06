@@ -28,6 +28,7 @@ export interface FFmpegProgress {
 
 export interface BaseTaskOptions {
   fileName?: string;
+  durationSec?: number;
   signal?: AbortSignal;
   onProgress?: (progress: FFmpegProgress) => void;
   onLog?: (message: string) => void;
@@ -167,9 +168,10 @@ export type WorkerRequestMessage =
       type: 'exec';
       payload: {
         args: string[];
-        inputFiles: Array<{ name: string; buffer: ArrayBuffer }>;
+        inputFiles: Array<{ name: string; data?: Blob; buffer?: ArrayBuffer }>;
         outputFileName: string;
         outputMimeType?: string;
+        durationSec?: number;
       };
     }
   | {

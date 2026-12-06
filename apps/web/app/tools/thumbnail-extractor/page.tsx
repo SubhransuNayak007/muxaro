@@ -15,10 +15,28 @@ import {
   ExternalLink,
   ArrowRight,
 } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/api-client';
+import { api, getApiBaseUrl } from '@/lib/api-client';
 import { formatBytes } from '@/lib/formatters';
 import { normalizeMediaUrl } from '@/lib/url-utils';
 import { captureLocalVideoFrame } from '@/lib/tier1-local';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
+
+function extractYoutubeVideoId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtu.be') {
+      return u.pathname.replace(/^\/+/, '').split('/')[0] || null;
+    }
+    if (host.endsWith('youtube.com')) {
+      if (u.pathname === '/watch') return u.searchParams.get('v');
+      const m = u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);
+      if (m) return m[1];
+    }
+  } catch {}
+  return null;
+}
 
 interface ThumbnailVariant {
   id: string;
@@ -39,6 +57,7 @@ interface ThumbnailResult {
 }
 
 export default function ThumbnailExtractorPage() {
+  const { artifact, setArtifactFromFile } = useOpenedArtifact();
   const [urlInput, setUrlInput] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -50,6 +69,12 @@ export default function ThumbnailExtractorPage() {
   const [localVideoFile, setLocalVideoFile] = useState<File | null>(null);
   const [grabbingFrame, setGrabbingFrame] = useState<boolean>(false);
   const [grabbedFrame, setGrabbedFrame] = useState<{ dataUrl: string; filename: string; sizeBytes: number } | null>(null);
+
+  React.useEffect(() => {
+    if (!localVideoFile && artifact?.file && artifact.domain === 'video') {
+      setLocalVideoFile(artifact.file);
+    }
+  }, [artifact, localVideoFile]);
 
   const handlePaste = async () => {
     try {
@@ -76,11 +101,57 @@ export default function ThumbnailExtractorPage() {
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ url: normalized }),
       });
-      const json = await res.json();
-      if (!res.ok || !json?.success || !json?.data) {
-        throw new Error(json?.error?.message || 'Failed to extract thumbnails.');
+      const ct = res.headers.get('content-type') || '';
+      const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+      if (res.ok && json?.success && json?.data) {
+        setResult(json.data);
+        return;
       }
-      setResult(json.data);
+
+      const ytId = extractYoutubeVideoId(normalized);
+      let manifestTitle = 'Extracted Video Thumbnails';
+      let uploader: string | null = null;
+      let platform: string | null = ytId ? 'YouTube' : null;
+      let probedThumb: string | null = null;
+      try {
+        const manifest = await api.probeUrl(normalized);
+        manifestTitle = manifest.title || manifestTitle;
+        uploader = manifest.author || null;
+        platform = manifest.platform || platform;
+        probedThumb = manifest.thumbnailUrl || null;
+      } catch {
+        if (!ytId) {
+          throw new Error(json?.error?.message || 'Thumbnail extraction backend is unavailable; drop a local video below to grab HD frames.');
+        }
+      }
+
+      const variants: ThumbnailVariant[] = [];
+      if (ytId) {
+        variants.push(
+          { id: 'maxres', label: 'HD MaxRes (1280×720)', url: `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`, width: 1280, height: 720, ext: 'jpg' },
+          { id: 'sd', label: 'SD Wide (640×480)', url: `https://i.ytimg.com/vi/${ytId}/sddefault.jpg`, width: 640, height: 480, ext: 'jpg' },
+          { id: 'hq', label: 'High Quality (480×360)', url: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`, width: 480, height: 360, ext: 'jpg' }
+        );
+      } else if (probedThumb) {
+        variants.push({
+          id: 'primary',
+          label: 'Source Thumbnail',
+          url: probedThumb,
+          width: 1280,
+          height: 720,
+          ext: 'jpg',
+        });
+      }
+      if (variants.length === 0) {
+        throw new Error('No thumbnails returned for that URL. You can still pick a local video below to grab exact PNG frames.');
+      }
+      setResult({
+        title: manifestTitle,
+        uploader,
+        platform,
+        sourceUrl: normalized,
+        thumbnails: variants,
+      });
     } catch (err: any) {
       setErrorMessage(err?.message || 'Could not extract thumbnails from that URL.');
     } finally {
@@ -96,15 +167,57 @@ export default function ThumbnailExtractorPage() {
     } catch {}
   };
 
-  const buildDownloadHref = (variant: ThumbnailVariant) => {
-    const base = getApiBaseUrl().replace(/\/+$/, '');
+  const buildVariantFilename = (variant: ThumbnailVariant) => {
     const stem = (result?.title || 'thumbnail')
       .replace(/[^a-zA-Z0-9._-]+/g, '_')
       .slice(0, 60);
-    const filename = `${stem}_${variant.id}.${variant.ext || 'jpg'}`;
-    return `${base}/tools/thumbnails/download?url=${encodeURIComponent(
+    return `${stem}_${variant.id}.${variant.ext || 'jpg'}`;
+  };
+
+  const handleDownloadVariant = async (variant: ThumbnailVariant) => {
+    const filename = buildVariantFilename(variant);
+    const base = getApiBaseUrl().replace(/\/+$/, '');
+    const apiHref = `${base}/tools/thumbnails/download?url=${encodeURIComponent(
       variant.url
     )}&filename=${encodeURIComponent(filename)}`;
+
+    const triggerBlobDownload = (blob: Blob) => {
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+      void saveWorkspaceOutput({
+        fileName: filename,
+        toolName: 'Thumbnail Extractor',
+        toolHref: '/tools/thumbnail-extractor',
+        domain: 'video',
+        mimeType: blob.type || 'image/jpeg',
+        sizeBytes: blob.size,
+        blob,
+      });
+    };
+
+    try {
+      const proxyRes = await fetch(apiHref);
+      if (proxyRes.ok) {
+        triggerBlobDownload(await proxyRes.blob());
+        return;
+      }
+    } catch {}
+
+    try {
+      const directRes = await fetch(variant.url, { mode: 'cors' });
+      if (directRes.ok) {
+        triggerBlobDownload(await directRes.blob());
+        return;
+      }
+    } catch {}
+
+    window.open(variant.url, '_blank', 'noopener,noreferrer');
   };
 
   const handleGrabFrame = async (fileOverride?: File | null) => {
@@ -115,6 +228,20 @@ export default function ThumbnailExtractorPage() {
       try {
         const res = await captureLocalVideoFrame(fileToUse, frameTimeSec, frameFormat);
         setGrabbedFrame(res);
+        void fetch(res.dataUrl)
+          .then((r) => r.blob())
+          .then((blob) =>
+            saveWorkspaceOutput({
+              fileName: res.filename,
+              toolName: 'Thumbnail Extractor',
+              toolHref: '/tools/thumbnail-extractor',
+              domain: 'video',
+              mimeType: blob.type || (frameFormat === 'png' ? 'image/png' : 'image/jpeg'),
+              sizeBytes: res.sizeBytes || blob.size,
+              blob,
+            })
+          )
+          .catch(() => {});
       } catch (err: any) {
         setErrorMessage(err?.message || 'Could not capture local frame.');
       } finally {
@@ -134,11 +261,15 @@ export default function ThumbnailExtractorPage() {
       const base = getApiBaseUrl().replace(/\/+$/, '');
       const res = await fetch(`${base}/tools/frame-grab`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ url: normalized, timestampSec: frameTimeSec, format: frameFormat }),
       });
-      const json = await res.json();
+      const ct = res.headers.get('content-type') || '';
+      const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
       if (!res.ok || !json?.success || !json?.data) {
+        if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
+          throw new Error('Remote URL frame capture requires Desktop Local Worker or an FFmpeg backend. Pick a local video file below for instant offline frame capture.');
+        }
         throw new Error(json?.error?.message || 'Frame grab failed.');
       }
       setGrabbedFrame(json.data);
@@ -151,7 +282,7 @@ export default function ThumbnailExtractorPage() {
 
   return (
     <div className="w-full">
-      <section className="muxaro-hero-surface border-b border-line">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
           <div className="mb-5">
             <Link
@@ -171,7 +302,7 @@ export default function ThumbnailExtractorPage() {
             <h1 className="text-3xl sm:text-4xl font-extrabold text-content tracking-tight">
               Thumbnail extractor
             </h1>
-            <p className="text-base text-content-secondary mt-2.5 leading-relaxed">
+            <p className="text-[1rem] leading-6 text-content-secondary mt-2.5 leading-relaxed">
               Grab verified HD (1280×720), SD, and timeline frame thumbnails directly from YouTube and 1,000+ platforms with zero watermarks.
             </p>
           </div>
@@ -244,13 +375,13 @@ export default function ThumbnailExtractorPage() {
           <div className="max-w-5xl mx-auto space-y-5">
             <div className="muxaro-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-content truncate">
+                <h2 className="text-[1rem] leading-6 sm:text-lg font-bold text-content truncate">
                   {result.title}
                 </h2>
                 <p className="text-xs text-content-secondary mt-0.5">
                   {[result.uploader, result.platform, `${result.thumbnails.length} verified resolutions`]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .join(', ')}
                 </p>
               </div>
               <div className="inline-flex rounded-xl border border-line bg-surface-elevated p-1 text-xs shrink-0">
@@ -317,7 +448,10 @@ export default function ThumbnailExtractorPage() {
                       onChange={(e) => {
                         const f = e.target.files?.[0] || null;
                         setLocalVideoFile(f);
-                        if (f) void handleGrabFrame(f);
+                        if (f) {
+                          setArtifactFromFile(f, 'video', '/tools/thumbnail-extractor');
+                          void handleGrabFrame(f);
+                        }
                       }}
                     />
                     {localVideoFile ? `Local: ${localVideoFile.name.slice(0, 18)}` : 'Local video (0ms)'}
@@ -358,7 +492,7 @@ export default function ThumbnailExtractorPage() {
               {result.thumbnails[0] && (
                 <div
                   className={`rounded-2xl border border-line p-4 space-y-2.5 ${
-                    previewTheme === 'dark' ? 'bg-[#0F0F0F] text-white' : 'bg-white text-[#0F0F0F]'
+                    previewTheme === 'dark' ? 'bg-zinc-950 text-zinc-50' : 'bg-zinc-50 text-zinc-950'
                   }`}
                 >
                   <div className="text-[11px] font-semibold opacity-70">
@@ -400,9 +534,13 @@ export default function ThumbnailExtractorPage() {
                         {variant.label}
                       </div>
                       <div className="text-xs font-mono text-content-secondary tabular-nums mt-0.5">
-                        {variant.width > 0 ? `${variant.width}×${variant.height}` : 'Native'} ·{' '}
-                        {variant.ext.toUpperCase()}
-                        {variant.sizeBytes ? ` · ${formatBytes(variant.sizeBytes)}` : ''}
+                        {[
+                          variant.width > 0 ? `${variant.width}×${variant.height}` : 'Native',
+                          variant.ext.toUpperCase(),
+                          variant.sizeBytes ? formatBytes(variant.sizeBytes) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
                       </div>
                     </div>
 
@@ -435,14 +573,14 @@ export default function ThumbnailExtractorPage() {
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
 
-                      <a
-                        href={buildDownloadHref(variant)}
-                        download
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadVariant(variant)}
                         className="px-3.5 py-2 rounded-xl bg-content text-base text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Download</span>
-                      </a>
+                      </button>
                     </div>
                   </div>
                 </div>

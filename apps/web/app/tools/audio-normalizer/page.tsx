@@ -2,6 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import StudioToolShell from '@/components/tools/StudioToolShell';
+import { runLocalStudioJobFallback } from '@/lib/tier1-local';
+import { decodeAudioFile } from '@/lib/audio/audio-engine';
+import { encodePcmChannelsToWavBytes } from '@/lib/audio/signal-synth';
 
 const LOUDNESS_TARGETS = [
   { id: 'yt', lufs: -14, tp: -1.0, lra: 11, label: '-14 LUFS · YouTube & Spotify', note: 'Streaming standard' },
@@ -35,9 +38,65 @@ export default function AudioNormalizerPage() {
       title="Audio loudness normalizer"
       description="Fix uneven clip volume in 1 click using true 2-pass EBU R128 linear loudnorm while copying your original video frames untouched."
       badgeText="2-Pass EBU R128"
-      executionMode="cloud"
+      executionMode="hybrid"
       submitLabel={`Normalize to ${active.lufs} LUFS`}
       previewCommand={previewCommand}
+      localRunner={async (file, onProgress, signal) => {
+        if (!file) return null;
+        try {
+          return await runLocalStudioJobFallback(
+            file,
+            {
+              tool: 'normalizer',
+              targetFormat: targetFormat === 'source' ? 'mp4' : targetFormat,
+              targetLufs: active.lufs,
+              truePeak: active.tp,
+              lra: active.lra,
+            },
+            onProgress,
+            signal
+          );
+        } catch {
+          onProgress(35);
+          const decoded = await decodeAudioFile(file);
+          const targetRmsDb = active.lufs;
+          const ceilingLin = 10 ** (active.tp / 20);
+          let sumSq = 0;
+          let count = 0;
+          for (let c = 0; c < decoded.numberOfChannels; c += 1) {
+            const ch = decoded.getChannelData(c);
+            for (let i = 0; i < ch.length; i += 1) {
+              sumSq += ch[i] * ch[i];
+              count += 1;
+            }
+          }
+          const curRmsDb = 20 * Math.log10(Math.max(1e-6, Math.sqrt(sumSq / Math.max(1, count))));
+          const gainLin = Math.min(16, Math.max(0.05, 10 ** ((targetRmsDb - curRmsDb) / 20)));
+          const outChannels: Float32Array[] = [];
+          for (let c = 0; c < decoded.numberOfChannels; c += 1) {
+            const src = decoded.getChannelData(c);
+            const dst = new Float32Array(src.length);
+            for (let i = 0; i < src.length; i += 1) {
+              const boosted = src[i] * gainLin;
+              dst[i] = Math.abs(boosted) > ceilingLin ? ceilingLin * Math.tanh(boosted / ceilingLin) : boosted;
+            }
+            outChannels.push(dst);
+          }
+          const wavBytes = encodePcmChannelsToWavBytes(outChannels, decoded.sampleRate);
+          const copy = new Uint8Array(wavBytes.byteLength);
+          copy.set(wavBytes);
+          const blob = new Blob([copy.buffer], { type: 'audio/wav' });
+          onProgress(100);
+          return {
+            blob,
+            url: URL.createObjectURL(blob),
+            filename: `${file.name.replace(/\.[^.]+$/, '')}-normalized-${Math.abs(active.lufs)}lufs.wav`,
+            mimeType: 'audio/wav',
+            sizeBytes: blob.size,
+            command: `web-audio-loudnorm --target ${active.lufs} LUFS --tp ${active.tp} dBTP`,
+          };
+        }
+      }}
       onBuildJobParams={() => ({
         tool: 'audio_normalizer',
         operation: 'LOUDNORM_AUDIO',

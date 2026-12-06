@@ -570,7 +570,7 @@ export function BatchTool() {
             <div className="muxaro-card p-6 bg-[var(--muxaro-bg-surface)] border border-[var(--muxaro-border)] rounded-2xl shadow-[var(--muxaro-shadow-card)] space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--muxaro-border-subtle)] pb-4">
                 <div>
-                  <h2 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+                  <h2 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                     {playlistTitle || 'Queued Items'} ({items.length} total)
                   </h2>
                   <p className="text-xs text-[var(--muxaro-text-secondary)]">
@@ -642,7 +642,7 @@ export function BatchTool() {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
+                          <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
                             .{item.format}
                           </span>
                           <button
@@ -781,7 +781,7 @@ export function BatchTool() {
                 <span className="p-1.5 rounded-lg bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
                   <Archive className="w-5 h-5" />
                 </span>
-                <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+                <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
                   Batch Execution: {playlistTitle || 'Media Batch'}
                 </h3>
               </div>
@@ -791,7 +791,7 @@ export function BatchTool() {
             </div>
 
             <span
-              className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+              className={`px-3 py-1 rounded-full text-xs font-semibold ${
                 batchStatus === 'READY' || batchStatus === 'COMPLETED'
                   ? 'bg-emerald-500/15 text-emerald-600'
                   : batchStatus === 'FAILED' || batchStatus === 'PARTIAL_FAILURE'

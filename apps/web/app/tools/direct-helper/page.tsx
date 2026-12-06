@@ -460,7 +460,7 @@ function DirectHelperContent() {
         <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-content">
           MUXARO Direct
         </h1>
-        <p className="max-w-2xl mx-auto text-sm sm:text-base text-content-secondary leading-relaxed">
+        <p className="max-w-2xl mx-auto text-sm sm:text-[1rem] sm:leading-6 text-content-secondary leading-relaxed">
           Client-side browser streaming for direct, full-speed transfers of authorized, user-owned, and Creative Commons media without cloud rate limits.
         </p>
       </section>
@@ -538,7 +538,7 @@ function DirectHelperContent() {
                       ) : (
                         <FileVideo className="w-8 h-8" aria-hidden="true" />
                       )}
-                      <span className="text-[10px] text-content-muted uppercase tracking-wider font-semibold">
+                      <span className="text-[11px] text-content-muted font-semibold">
                         {platformInfo?.name || 'Media Stream'}
                       </span>
                     </div>
@@ -569,7 +569,7 @@ function DirectHelperContent() {
                     </span>
                   </div>
 
-                  <h3 className="text-sm sm:text-base font-bold text-content leading-snug line-clamp-2" title={manifest?.title || targetUrl}>
+                  <h3 className="text-sm sm:text-[1rem] sm:leading-6 font-bold text-content leading-snug line-clamp-2" title={manifest?.title || targetUrl}>
                     {manifest?.title || formatDisplayUrl(targetUrl, 50)}
                   </h3>
 
@@ -783,7 +783,7 @@ function DirectHelperContent() {
               type="button"
               disabled={downloadStatus === 'streaming'}
               onClick={handleStartStreamDownload}
-              className="muxaro-btn-primary flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm sm:text-base font-semibold shadow-sm active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-60 cursor-pointer text-center"
+              className="muxaro-btn-primary flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm sm:text-[1rem] sm:leading-6 font-semibold shadow-sm active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-60 cursor-pointer text-center"
             >
               <Zap className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
               <span>
@@ -813,7 +813,7 @@ function DirectHelperContent() {
                 href={targetUrl ? `/?url=${encodeURIComponent(targetUrl)}` : '/'}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-xl border border-line bg-surface text-xs font-semibold text-content hover:bg-surface-muted transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-center"
               >
-                <span>Connected — Open Downloader</span>
+                <span>Connected: Open Downloader</span>
                 <ArrowRight className="w-3.5 h-3.5 text-content-muted" aria-hidden="true" />
               </Link>
             ) : (
@@ -836,7 +836,7 @@ function DirectHelperContent() {
           className="p-6 rounded-2xl border border-line bg-surface shadow-sm space-y-4"
         >
           <div className="space-y-1">
-            <h2 className="text-base font-bold text-content">Enter Media Link for Direct Download</h2>
+            <h2 className="text-[1rem] leading-6 font-bold text-content">Enter Media Link for Direct Download</h2>
             <p className="text-xs text-content-secondary">
               Paste any YouTube, Vimeo, or direct media stream for client-side browser streaming.
             </p>
@@ -899,7 +899,7 @@ function DirectHelperContent() {
               aria-hidden="true"
             />
             <div>
-              <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+              <h2 className="text-[1rem] leading-6 font-bold text-zinc-900 dark:text-zinc-100">
                 {isMobile
                   ? 'Mobile Server-Side Download Ready'
                   : isCompanionActive
@@ -933,7 +933,7 @@ function DirectHelperContent() {
                 className="muxaro-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                <span>Connected — Open Downloader</span>
+                <span>Connected: Open Downloader</span>
               </Link>
             ) : (
               <a
@@ -1126,7 +1126,7 @@ function DirectHelperContent() {
       {/* Architecture Transparency Note */}
       <section className="text-center text-xs text-content-muted space-y-1">
         <p>MUXARO Hybrid Zero-Cost Engine &bull; Built with standard Web Extensions &amp; Userscript APIs</p>
-        <p>No analytics tracking &bull; No remote code execution &bull; 100% open source userscript</p>
+        <p>No analytics tracking, no remote code execution, 100% open source userscript.</p>
       </section>
     </div>
   );
