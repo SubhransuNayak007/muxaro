@@ -2,23 +2,25 @@
 
 <p>
   <a href="https://muxaro.vercel.app">
-    <img src="assets/branding/muxaro-logo.svg" alt="MUXARO Logo" width="460" />
+    <img src="assets/branding/muxaro-hero-v3.svg" alt="MUXARO v3.0 — 634 Local-First Studio Tools, ReAct Copilot & Multi-ATS Career Engine" width="880" />
   </a>
 </p>
 
-<h3>Private Offline AI, PDF &amp; 12K Media Workstation</h3>
-
 <p>
-  Chat, speak, redact personal info, run OCR, trim lossless 4K–12K video, and extract media locally on
-  <strong>Windows Desktop (.exe)</strong>, <strong>Android (.apk)</strong>, and <strong>Web</strong> — with zero mandatory cloud uploads.
+  <strong>Private, zero-upload workspace for files, media, career documents, and local AI.</strong>
+  <br />
+  Run <strong>634 client-side tools</strong>, audit resumes across <strong>6 ATS engines</strong>, execute <strong>Pyodide Python</strong> &amp; multi-turn Copilot workflows, or process 12K video/audio locally on <strong>Web</strong>, <strong>Windows (.exe)</strong>, and <strong>Android (.apk)</strong>.
 </p>
 
 <p>
   <a href="https://muxaro.vercel.app">
-    <img src="https://img.shields.io/badge/Production-muxaro.vercel.app-000000?style=flat-square&logo=vercel" alt="Live Production Vercel App" />
+    <img src="https://img.shields.io/badge/Live_App-muxaro.vercel.app-1A1612?style=for-the-badge&logo=vercel&logoColor=FCF9F2" alt="Live Production Web App" />
   </a>
-  <a href="https://github.com/SubhransuNayak007/muxaro/releases/tag/v2.0.0">
-    <img src="https://img.shields.io/badge/Release-v2.0.0-254EDB?style=flat-square" alt="MUXARO v2.0.0" />
+  <a href="https://github.com/SubhransuNayak007/muxaro/releases/tag/v3.0.0">
+    <img src="https://img.shields.io/badge/Release-v3.0.0-1E4ED0?style=for-the-badge" alt="MUXARO v3.0.0 Release" />
+  </a>
+  <a href="https://muxaro.vercel.app/tools">
+    <img src="https://img.shields.io/badge/Local_Tools-634_Utilities-047857?style=for-the-badge" alt="634 Local Tools" />
   </a>
   <a href="https://github.com/SubhransuNayak007/muxaro/actions/workflows/ci.yml">
     <img src="https://github.com/SubhransuNayak007/muxaro/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
@@ -29,241 +31,183 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-Apache_2.0-254EDB?style=flat-square" alt="Apache 2.0 License" />
   </a>
-  <img src="https://img.shields.io/badge/Platforms-Windows_%C2%B7_Android_%C2%B7_Web-1F2937?style=flat-square" alt="Platforms" />
-  <img src="https://img.shields.io/badge/Tools-52_Local_Utilities-15803D?style=flat-square" alt="52 Tools" />
 </p>
 
 <p>
-  <a href="https://muxaro.vercel.app"><strong>🚀 Live App (Vercel)</strong></a> ·
-  <a href="#preview">🎬 Video Walkthrough</a> ·
-  <a href="#how-to-use-muxaro">📖 How to Use</a> ·
-  <a href="#why-muxaro">Why MUXARO</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="LICENSE">License</a>
+  <a href="https://muxaro.vercel.app"><strong>🚀 Launch Web Studio</strong></a> ·
+  <a href="#-v30-product-film--walkthrough"><strong>🎬 Watch v3.0 Film</strong></a> ·
+  <a href="#-release-apps--downloads-v300"><strong>📦 Download Apps (.exe / .apk)</strong></a> ·
+  <a href="#-whats-new-in-v30"><strong>✨ What's New</strong></a> ·
+  <a href="#-interface-gallery"><strong>📸 Screenshots</strong></a> ·
+  <a href="#-634-tool-studio-matrix"><strong>🛠️ Tool Matrix</strong></a> ·
+  <a href="#-architecture"><strong>🏛️ Architecture</strong></a> ·
+  <a href="docs/README.md"><strong>📚 Docs Index</strong></a> ·
+  <a href="#-repository-visitors-clones--growth-history"><strong>📊 Traffic &amp; Clones</strong></a>
 </p>
 
 </div>
 
 ---
 
-## Preview
+## 🎬 v3.0 Product Film &amp; Walkthrough
 
 <div align="center">
 
-### 🎬 Full Product Walkthrough &amp; Showcase
-
 <p align="center">
-  <a href="https://raw.githubusercontent.com/SubhransuNayak007/muxaro/main/assets/animations/muxaro-showcase.mp4" title="Click to view full-resolution MP4 video">
-    <img src="assets/animations/muxaro-demo.gif" alt="MUXARO v2.0 Assistant, PDF Studio, 12K Media Studio, and Android Mobile walkthrough" width="880" />
+  <a href="https://raw.githubusercontent.com/SubhransuNayak007/muxaro/main/assets/animations/muxaro-v3-film.mp4" title="Watch full 1920x1080 60fps MUXARO v3.0 SaaS Product Film">
+    <img src="assets/animations/muxaro-v3-demo.gif" alt="MUXARO v3.0 Workbench, 634 Tools, Multi-ATS Resume Engine, ReAct Copilot & Adaptive Glass Demo" width="880" />
   </a>
 </p>
 
-<p align="center">
-  <a href="https://raw.githubusercontent.com/SubhransuNayak007/muxaro/main/assets/animations/muxaro-showcase.mp4"><strong>▶ Watch or Download Full 1280×800 60fps MP4 Showcase Video (535 KB)</strong></a>
-  <br />
-  <sub>Local Voice Orb · Instant &lt;20 ms Speech Barge-In · Multi-Step Self-Corrections · Permanent PII Burn-In · Lossless 12K Stream-Copy · Android Mobile Studio</sub>
-</p>
+| Release Media Asset | Resolution &amp; Frame Rate | Duration | Action |
+| :--- | :---: | :---: | :--- |
+| **MUXARO v3.0 Flagship SaaS Film** | `1920 × 1080` · `60 fps` | `20.0s` | [**▶ Watch / Download `muxaro-v3-film.mp4` (`5.51 MB`)**](https://github.com/SubhransuNayak007/muxaro/releases/download/v3.0.0/muxaro-v3-film.mp4) · [Raw Git](assets/animations/muxaro-v3-film.mp4) |
+| **MUXARO v3.0 Studio Promo Cut** | `1920 × 1080` · `60 fps` | `20.0s` | [**▶ Watch / Download `muxaro-v3-promo.mp4` (`4.58 MB`)**](https://github.com/SubhransuNayak007/muxaro/releases/download/v3.0.0/muxaro-v3-promo.mp4) · [Raw Git](assets/animations/muxaro-v3-promo.mp4) |
+
+<sub>Click the preview above or use the links to stream the uncompressed 1080p60 H.264 release films.</sub>
 
 </div>
 
 ---
 
-## Why MUXARO
+## ✨ What's New in v3.0
 
-- **Private &amp; Offline-First:** PDF processing, OCR, personal-info redaction, semantic intent routing, and local voice capture run directly on your hardware. External cloud keys (Gemini / OpenAI / Anthropic / OpenRouter) remain opt-in and automatically mask sensitive entities before leaving your device.
-- **Natural Conversational Control:** Instead of hunting across 52 disconnected buttons, drop files or speak naturally (*"trim 0:10 to 0:45 and shrink for WhatsApp"* or *"remove blank pages, redact my phone number, and compress"*). Ambiguous inputs trigger 1-tap preset chips rather than blind guesses.
-- **Cross-Platform Native Runtimes:** Ships a unified Next.js 16 UI packaged as a standalone **Windows portable `.exe`** (`Electron 35` + native `FFmpeg`/`yt-dlp`/`whisper.cpp`/`Piper`), an **Android `.apk`** (`Capacitor 7` + native Java media & on-device speech plugins), and an optional self-hostable **Fastify 5 REST/SSE API**.
-- **Clean-Room Apache-2.0 Boundary:** First-party TypeScript, React, Electron, and Android Java sources carry no copyleft dependencies; CLI engines (`FFmpeg`, `yt-dlp`, `whisper.cpp`, `Piper`) run strictly out-of-process.
+- **634 Unified Local-First Tools (`/tools`, `/all-tools`):** Expanded from 52 to **634 interactive utilities** running directly in browser WebAssembly &amp; WebGPU memory across PDF engineering, FFmpeg media processing, audio DAW mastering, image cutouts &amp; effects, JSON/CSV analytics, cryptography, Dev/Security scanners, 3D STL/G-code tools, calculators, and social formatters.
+- **Multi-ATS Resume Checker &amp; Studio (`/tools/ats-checker`, `/tools/resume-builder`):**
+  - Reverse-engineered parsing &amp; diagnostics inspired by modern ATS scoring workflows: **7 weighted rubrics**, bullet-impact auditing, and **6 live enterprise ATS simulators** (`Workday`, `Greenhouse`, `Lever`, `Oracle Taleo`, `iCIMS`, `SAP SuccessFactors`).
+  - Client-only PDF, DOCX, LaTeX, RenderCV YAML, JSON Resume, and Reactive Resume importers + selectable-text vector **PDF**, **DOCX**, **Markdown**, **YAML**, and **JSON** exporters.
+- **Multi-Turn ReAct Copilot v4 (`/ai`):** Plan/Verify/Reflexion agent harness (`agent-harness.ts`), structured PDF/DOCX/CSV ingestion (`document-ingestion.ts`), in-browser **Pyodide Python** chart &amp; data sandboxing, PII-masked BYOK/Ollama SSE streaming, and offline **Voice Orb** (`<20 ms` speech barge-in).
+- **3-Mode Adaptive Glass Engine (`/settings`):** Switch seamlessly between **Eco** (zero-blur maximum battery efficiency), **Frost** (hardware backdrop blur), and **Liquid Glass** (WebGL2 lens refraction physics) with independent intensity sliders.
+- **Interactive Bento Workbench (`/`):** Target-size Discord/WhatsApp/Email bitrate calculator, container stream-copy remuxing, Universal File Quick-Route dropzone, and real-time image payload savings preview.
+- **Updated Cross-Platform Native Apps:** Bundled with the full `v3.0` Next.js static export across **Windows Portable `.exe`** (`Electron 35`), **Android `.apk`** (`Capacitor 7` + dark Material styling), and **Chrome Extension** (`Manifest V3`).
 
 ---
 
-## How to Use MUXARO
+## 📦 Release Apps &amp; Downloads (`v3.0.0`)
 
-MUXARO combines an **intelligent conversational assistant** with **dedicated full-screen tool suites**. You can accomplish any document or media task using your voice, chat, or direct studio controls.
+Every release binary and checksum is published cleanly on [**GitHub Releases (`v3.0.0`)**](https://github.com/SubhransuNayak007/muxaro/releases/tag/v3.0.0):
+
+| Platform / Package | Runtime Stack | Highlight Capabilities | Download Asset |
+| :--- | :--- | :--- | :--- |
+| **Web Workspace** | Next.js `16.4` · WASM · WebGPU | Instant zero-install access to all 634 tools &amp; ATS Studio | [**Open Live App (`muxaro.vercel.app`)**](https://muxaro.vercel.app) |
+| **Windows Desktop** | Electron `35` · Portable `x64` | Out-of-process `FFmpeg` + `yt-dlp`, `whisper.cpp`, Piper TTS, LAN Mesh | [**`MUXARO-Studio-Windows-x64.exe`**](https://github.com/SubhransuNayak007/muxaro/releases/download/v3.0.0/MUXARO-Studio-Windows-x64.exe) |
+| **Android Mobile** | Capacitor `7.4` · Java SDK | Native `MuxaroAi` &amp; `MuxaroMedia` plugins, camera scan, offline speech | [**`MUXARO-Studio.apk`**](https://github.com/SubhransuNayak007/muxaro/releases/download/v3.0.0/MUXARO-Studio.apk) |
+| **Chrome Extension** | Manifest V3 · JS Bridge | Residential direct-bridge helper &amp; media handoff | [**`muxaro-chrome-extension-v3.0.0.zip`**](https://github.com/SubhransuNayak007/muxaro/releases/download/v3.0.0/muxaro-chrome-extension-v3.0.0.zip) |
+| **Self-Hosted Web &amp; API** | Next.js + Fastify `5` Tarballs | Production `.next` bundle, `media-worker`, SPDX SBOM &amp; `SHA256SUMS.txt` | [**Browse Release Assets**](https://github.com/SubhransuNayak007/muxaro/releases/tag/v3.0.0) |
+
+---
+
+## 📸 Interface Gallery
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Unified Local Workbench (<code>/</code>)</strong><br />
+      <img src="assets/screenshots/homepage.png" alt="MUXARO Unified Local Workbench Homepage" width="100%" /><br />
+      <sub>Instant URL/file router, zero-upload local dropzone, and clean Adaptive Glass navigation.</sub>
+    </td>
+    <td width="50%" align="center">
+      <strong>Interactive Studios Bento (<code>/</code>)</strong><br />
+      <img src="assets/screenshots/bento-workbench.png" alt="MUXARO Interactive Studios Bento Workbench" width="100%" /><br />
+      <sub>Live Discord/WhatsApp bitrate calculator, PDF pipeline, Quick-Route, and image compression preview.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>634-Tool Directory (<code>/tools</code>)</strong><br />
+      <img src="assets/screenshots/tools-suite.png" alt="MUXARO 634 Local Studio Tools Directory" width="100%" /><br />
+      <sub>Keyboard-first <code>⌘K</code> palette and instant category filtering across all 11 suites.</sub>
+    </td>
+    <td width="50%" align="center">
+      <strong>ReAct AI Copilot Workspace (<code>/ai</code>)</strong><br />
+      <img src="assets/screenshots/ai-copilot.png" alt="MUXARO Copilot Multi-Turn ReAct Workspace" width="100%" /><br />
+      <sub>Offline Harness + WebGPU local inference for PDF-to-Excel, Python charts, Zod schemas, and secret scans.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>ATS Resume Studio &amp; Live Sheet (<code>/tools/resume-builder</code>)</strong><br />
+      <img src="assets/screenshots/resume-builder.png" alt="MUXARO ATS Resume Studio Live Editable Paper" width="100%" /><br />
+      <sub>Live A4/Letter inline paper editing, ATS score pill, and clean vector PDF/DOCX/LaTeX export.</sub>
+    </td>
+    <td width="50%" align="center">
+      <strong>Multi-ATS Checker &amp; 6 Simulators (<code>/tools/ats-checker</code>)</strong><br />
+      <img src="assets/screenshots/ats-checker.png" alt="MUXARO Multi-ATS Resume Checker Scoreboard" width="100%" /><br />
+      <sub>Composite ATS score, 6 parser simulations, keyword gap list, bullet coach, and linear text extraction.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="assets/screenshots/about-page.png" alt="About MUXARO Architecture Pillars" width="520" />
+  <img src="assets/screenshots/mobile-studio.png" alt="MUXARO Android Mobile Studio" width="260" />
+  <br />
+  <sub><em>Engineering Philosophy (<code>/about</code>) and Android Mobile Studio (<code>/m</code> inside <code>MUXARO-Studio.apk</code>).</em></sub>
+</p>
+
+---
+
+## 🛠️ 634-Tool Studio Matrix
+
+Every tool slug in `ALL_STUDIO_TOOLS` is deduplicated, indexed in the sitemap, and runnable locally without mandatory server uploads:
+
+| Suite | Count | Flagship Capabilities | Entry Route |
+| :--- | :---: | :--- | :--- |
+| **Dev &amp; Security** | `110` | JWT sign/verify, AES-256-GCM crypto, API secret scanner, CIDR/IPv6 subnetting, SemVer, cURL snippets, Regex | [`/tools/dev`](https://muxaro.vercel.app/tools) |
+| **Images &amp; Cutout** | `93` | Background removal cutout, signature extraction, chroma key, 26+ GPU effects, SVG sanitizer, ASCII/GIF89a | [`/tools/image`](https://muxaro.vercel.app/tools/image) |
+| **PDF Engineering** | `87` | QPDF optimization, Tesseract OCR, permanent PII burn-in redaction, digital e-sign, table-to-Excel, bookmarks, ATS Resume Studio | [`/tools/pdf`](https://muxaro.vercel.app/tools/pdf) |
+| **Calculators** | `82` | Scientific parser, quadratic complex, loan/finance math, working-days, cheque-words, unit &amp; BMI converters | [`/tools/calculators`](https://muxaro.vercel.app/tools) |
+| **Text &amp; Markdown** | `69` | Diff viewer, LaTeX-to-HTML, Bionic reading, HTML sanitizer, TOC builder, duplicate &amp; PII scrubbers | [`/tools/text`](https://muxaro.vercel.app/tools) |
+| **Design &amp; 3D** | `66` | Binary 3D STL lithophane builder, G-code inspector, WCAG AA/AAA contrast, color-blindness simulator, Flexbox/Bento grid builder | [`/tools/design`](https://muxaro.vercel.app/tools) |
+| **Data &amp; Schemas** | `38` | RFC 4180 CSV SQL query engine, JSONPath, YAML ⇄ JSON ⇄ TypeScript, schema diffing, mock data &amp; visual graph | [`/tools/data`](https://muxaro.vercel.app/tools) |
+| **Audio DAW &amp; Voice** | `30` | Multi-track audio editor, EBU R128 loudness normalization, DSP pitch/tempo/reverse, tone synth, Speech Studio | [`/tools/audio-editor`](https://muxaro.vercel.app/tools/audio-editor) |
+| **Video &amp; Transcode** | `21` | Target-MB compressor, `-c copy` stream-copy trimmer, screen recorder, silence remover, crop/reframer, 3D Shotreel | [`/tools/video-editor`](https://muxaro.vercel.app/tools/video-editor) |
+| **Social &amp; Creators** | `19` | One-Link Bio builder (`/tools/one-link`), character-budget counters, OG cards, IG/X formatters, UTM builder | [`/tools/one-link`](https://muxaro.vercel.app/tools/one-link) |
+| **Workflows &amp; Career** | `19` | Typed DAG workflows, Batch Centre, Resume Builder (`/tools/resume-builder`), Multi-ATS Checker (`/tools/ats-checker`) | [`/tools/ats-checker`](https://muxaro.vercel.app/tools/ats-checker) |
+
+---
+
+## 🏛️ Architecture
+
+<p align="center">
+  <img src="assets/diagrams/architecture.svg" alt="MUXARO v3.0 Multi-Platform System Architecture" width="960" />
+</p>
 
 ```mermaid
 flowchart TD
-    START(["Drop File, Type, or Speak"]) --> ROUTE{"Intent Router"}
-    
-    ROUTE -->|"Voice / Natural Query"| VOICE["Voice Orb & Workspace Memory"]
-    ROUTE -->|"Document / PDF Intent"| PDF["Private PDF Studio (38 Tools)"]
-    ROUTE -->|"Video / Audio Intent"| MEDIA["12K Media Studio (14 Tools)"]
-    ROUTE -->|"Complex Workflow"| COMPOUND["Multi-Step Recipe Planner"]
+    INPUT(["Drop File, Paste Link, Type, or Speak"]) --> ROUTE{"Smart-Drop & ReAct Router"}
 
-    VOICE -->|"Self-Correction / Barge-in"| EXEC["Zero-Upload Client Execution"]
-    PDF -->|"OCR / Redact / Compress"| EXEC
-    MEDIA -->|"Stream-Copy / Target MB"| EXEC
-    COMPOUND -->|"Auto-Chained Pipeline"| EXEC
+    ROUTE -->|"Natural Prompt / File"| COPILOT["Copilot v4 (/ai) · Plan + Reflexion + Pyodide"]
+    ROUTE -->|"Resume PDF / DOCX / JD"| ATS["Multi-ATS Studio · 6 Simulators & Vector Export"]
+    ROUTE -->|"Document / Image / Data"| WASM["Browser WASM Core · pdf-lib · QPDF · Tesseract"]
+    ROUTE -->|"Video / Audio / URL"| MEDIA["FFmpeg.wasm or Native Out-of-Process Pipeline"]
 
-    EXEC --> OUT(["Downloadable Result + Interactive Chat Card"])
-```
-
-### 1. Conversational AI &amp; Local Voice Orb (`/app`)
-
-1. **Launch the Workspace:**
-   - On Web: Visit [muxaro.vercel.app/app](https://muxaro.vercel.app/app).
-   - On Windows Desktop: Run `MUXARO-Studio-Windows-x64.exe`.
-   - On Android: Open the MUXARO app and navigate to **Studio**.
-2. **Activate the Voice Orb:**
-   - Click or tap the iridescent **Voice Orb** at the center of the composer, or press `Ctrl + Space` on Windows.
-   - Speak naturally: *"Shrink this video for WhatsApp"* or *"Redact my Aadhaar number and compress this PDF"*.
-3. **Mid-Sentence Self-Corrections:**
-   - MUXARO's normalizer automatically cleans spoken fillers and catches intent pivots in real time:
-     - *"Make the file 25 MB no wait actually make it 10 MB for Discord"* &rarr; cleanly resolves to `target_mb: 10`.
-     - *"Extract audio as wav wait scratch that mp3"* &rarr; extracts as `MP3`.
-4. **Instant Barge-In (`<20 ms`):**
-   - If the AI is speaking synthesized audio and you begin talking, the engine cuts off speech playback immediately without queuing or echoes.
-5. **Multi-Turn Workspace Memory:**
-   - Attach multiple files once. Follow-up commands remember active assets:
-     - *"Now compress the second file"* &rarr; targets document 2 without re-uploading.
-
-### 2. Private PDF Studio (`/tools/pdf`) — 38 Utilities
-
-All PDF operations execute locally inside sandboxed WebAssembly and browser workers:
-
-- **Permanent PII Redaction &amp; Privacy Scrub:**
-  - Detects phone numbers, emails, credit cards, IBAN, SSN, and Indian Aadhaar/PAN numbers.
-  - Unlike cosmetic black boxes, MUXARO permanently burns out the underlying text stream from the PDF content dictionary so redacted text cannot be copied or extracted.
-- **Scanned Document OCR (Searchable PDF):**
-  - Image-only or camera-scanned documents automatically trigger the integrated multi-worker Tesseract WASM engine to generate a searchable text layer.
-- **Smart Document Generation:**
-  - Generate invoices, quotes, receipts, or structured study sheets from prompt outlines with professional typography and automatic pagination.
-- **Lossless Compression &amp; Optimization:**
-  - Uses QPDF WASM to linearize, deduplicate duplicate object streams, and downsample embedded imagery to 150 DPI or grayscale with zero data loss.
-- **Digital Signatures &amp; Form Fill:**
-  - Draw or upload signatures, fill AcroForm fields, flatten annotations, reorder pages, and apply Bates numbering.
-
-### 3. 12K Media &amp; Audio Studio (`/tools/media`) — 14 Utilities
-
-Built on an out-of-process stream-copy-first pipeline:
-
-- **Target-Size Compressor:**
-  - Select preset target sizes: **WhatsApp (16 MB)**, **Discord (10 MB)**, **Email (25 MB)**, or enter a custom megabyte limit. MUXARO computes the exact two-pass video and audio bitrates to hit the target file size without guesswork.
-- **Stream-Copy Lossless Trimming:**
-  - Inspects keyframe intervals with `ffprobe`. If trimming on I-frames, MUXARO remuxes with `-c copy` in milliseconds with zero generation loss and zero re-encoding artifacts.
-- **Reels, Shorts &amp; Social Reframer:**
-  - 1-click splitting into sequential 60-second clips for YouTube Shorts and Instagram Reels, with smart center-crop reframing to `9:16` vertical or `1:1` square.
-- **Broadcast Audio Mastering (`EBU R128`):**
-  - Measures integrated loudness and peak levels, normalizing audio tracks to `-16 LUFS` (podcasts) or `-14 LUFS` (YouTube) with true-peak limiting.
-- **Lossless Audio Extraction:**
-  - Extract tracks directly to `MP3`, `FLAC`, `WAV`, or `Opus` without transcoding overhead.
-
-### 4. Local AI &amp; Private Hardware Integration
-
-- **Local LLM Discovery:**
-  - Automatically checks for active local instances of `Ollama` (`http://localhost:11434`), `LM Studio` (`http://localhost:1234`), or `llama-server` (`http://localhost:8080`).
-  - Streams responses token-by-token over Server-Sent Events (SSE) with live token/sec telemetry.
-- **Encrypted Local Wi-Fi Mesh Sharing:**
-  - Connect your mobile phone (`apps/mobile`) to your desktop workstation's local LLM and GPU over your private home Wi-Fi using a 6-digit PIN handshake. No data ever crosses the public internet.
-
----
-
-## Features
-
-### Conversational AI &amp; 100% Offline Voice
-- **Hybrid Intent &amp; Dictation Engine:** Cleans spoken fillers, resolves mid-sentence self-corrections (*"make it 16 MB no wait 10 MB"*), handles Hinglish phrases, and maps requests across all 52 tools using exact rules + quantized on-device embeddings (`all-MiniLM-L6-v2`, `q8` WebGPU/WASM).
-- **Thread Workspace Memory:** Tracks multiple attached files and outputs so follow-ups like *"compress the second PDF"* or *"make it smaller"* adjust parameters cleanly without re-attaching files.
-- **Offline Speech-to-Text &amp; Neural TTS:**
-  - **Windows Desktop:** 16 kHz mono PCM + energy VAD into local `whisper.cpp` (`tiny`/`base` `q5_1`), with `Piper` neural speech synthesis and Windows SAPI fallback.
-  - **Android Mobile:** Native `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) with RMS amplitude telemetry and queued `TextToSpeech` playback.
-- **Voice Orb Mode:** Full-screen amplitude-reactive listening overlay with instant `<20 ms` speech **barge-in** interruption and confirmation handshakes before destructive edits.
-- **Local LLM Streaming:** Auto-discovers local `Ollama` (`:11434`), `LM Studio` (`:1234`), or `llama-server` (`:8080`) with live Server-Sent Events (SSE) streaming and tokens/sec telemetry, plus encrypted home LAN Wi-Fi sharing (`PIN` paired) for mobile phones.
-
-### Private PDF Studio (38 Tools)
-- **Create &amp; Scan:** Invoice/Quote/Receipt maker, prompt-to-PDF generator, validated camera/multi-image batch scanner (`lib/pdf/image-pipeline.ts`), and native Electron Screen-to-PDF capture.
-- **Edit &amp; Convert:** Merge, split, compress (QPDF WASM lossless, balanced, grayscale), rotate, reorder, watermark, Bates/page numbering, form fill, flatten, digital e-sign, and PDF-to-Word/JPG export.
-- **Intelligent Extraction &amp; Redaction:** Multi-worker Tesseract WASM OCR (auto-inserted when redacting or summarizing scanned PDFs), X/Y table-to-CSV/JSON extraction, permanent burn-in PII redaction (cards, IBAN, SSN, Aadhaar/PAN, phone, email, optional secrets), and page-cited local RAG answers.
-
-### 12K Media &amp; Audio Studio (14 Tools)
-- **Stream-Copy First Engine:** Inspects real container/codec metadata via `ffprobe` and uses lossless `-c copy` remuxing whenever containers permit.
-- **Creator Workflows:** Exact target-size compression (`10 MB Discord`, `16 MB WhatsApp`, `25 MB Email`), lossless timestamp cutting, 60-second Reels splitting, `9:16` / `16:9` / `1:1` reframing, `EBU R128` loudness normalization, `MP3`/`FLAC`/`WAV`/`Opus` audio extraction, metadata scrubbing, and cross-domain video/audio transcription to structured PDF notes.
-- **Native Multi-Platform URL Resolver:** Inspects highest-quality streams on Desktop (`yt-dlp`) and Android (`MuxaroMediaPlugin`) with safe fallback cards in offline browsers.
-
----
-
-## Screenshots
-
-| Assistant Workspace (`/app`) | Unified 52-Tool Suite (`/tools`) |
-| :---: | :---: |
-| ![MUXARO Assistant Home](assets/screenshots/assistant-home.png) | ![MUXARO All 52 Tools](assets/screenshots/tools-suite.png) |
-| *Clean conversational entry with on-device privacy toggle and Voice Orb trigger.* | *All 38 PDF and 14 Media utilities searchable in one place.* |
-
-| PDF Studio (`/tools/pdf`) | Target-Size Video Compressor |
-| :---: | :---: |
-| ![MUXARO Private PDF Studio](assets/screenshots/pdf-studio.png) | ![MUXARO Video Compressor](assets/screenshots/media-studio.png) |
-| *Zero-upload local PDF tools powered by QPDF, pdf-lib, pdfjs-dist, and Tesseract.* | *Exact bitrate/size calculator for Discord, WhatsApp, Email, and custom MB targets.* |
-
-<p align="center">
-  <img src="assets/screenshots/mobile-studio.png" alt="MUXARO Android Mobile Studio" width="320" />
-  <br />
-  <em>Android Mobile Studio (<code>/m</code>) packaged inside <code>MUXARO-Studio.apk</code>.</em>
-</p>
-
----
-
-## Architecture
-
-<p align="center">
-  <img src="assets/diagrams/architecture.svg" alt="MUXARO System Architecture Diagram" width="920" />
-</p>
-
-```mermaid
-flowchart LR
-    subgraph Clients["Clients (Shared Next.js 16 Studio)"]
-        WEB["Web App (apps/web)"]
-        WIN["Windows Desktop .exe (Electron 35)"]
-        APK["Android App .apk (Capacitor 7)"]
-    end
-
-    subgraph AI["On-Device AI & Voice Layer"]
-        NORM["Utterance Normalizer & Workspace Memory"]
-        SEM["Semantic Router (all-MiniLM-L6-v2 Q8 + RAG)"]
-        VOICE["Offline Voice (whisper.cpp / Piper / Android Speech)"]
-        SLM["Ollama / LM Studio / BYOK SSE Stream"]
-    end
-
-    subgraph Engines["Execution & Self-Hosted Backend"]
-        PDF["Browser PDF Engine (pdf-lib, pdfjs, QPDF, Tesseract)"]
-        NATIVE["Out-of-Process Native Binaries (FFmpeg, FFprobe, yt-dlp)"]
-        API["Self-Hosted API (apps/api Fastify 5 + SQLite/Postgres + apps/media-worker)"]
-    end
-
-    WEB --> PDF
-    WIN --> NORM --> SEM --> VOICE
-    APK --> NORM --> VOICE
-    SEM --> SLM
-    WIN --> NATIVE
-    APK --> API
-    WEB --> API
+    COPILOT --> OUTPUT(["Downloadable File · Vector Sheet · Cited Answer"])
+    ATS --> OUTPUT
+    WASM --> OUTPUT
+    MEDIA --> OUTPUT
 ```
 
 ---
 
-## Tech Stack
+## ⚡ Tech Stack
 
-| Layer | Technologies | Notes |
+| Layer | Technologies | Implementation Notes |
 | :--- | :--- | :--- |
-| **Web Workspace (`apps/web`)** | Next.js `16.4`, React `18`, TypeScript, Tailwind CSS `3.4` | Prerendered static export (`apps/web/out`) deployed on [Vercel](https://muxaro.vercel.app) and shared across Electron/Capacitor |
-| **Local AI &amp; RAG** | `@huggingface/transformers`, `Xenova/all-MiniLM-L6-v2` (`q8`), Ollama/llama-server SSE | Hybrid BM25 + vector RAG, typed intent routing, automatic PII masking on cloud fallback |
-| **Offline Speech** | Web Audio `16 kHz` PCM + VAD, `whisper.cpp` (`tiny`/`base` `q5_1`), `Piper` ONNX, Android `SpeechRecognizer` &amp; `TextToSpeech` | Zero cloud `webkitSpeechRecognition` lock-in; instant `<20 ms` TTS barge-in |
-| **PDF Engine** | `pdf-lib`, `pdfjs-dist`, `tesseract.js`, `qpdf-run`, `jspdf`, `jsqr`, `jszip` | 100% browser/on-device execution (`0` bytes uploaded) |
-| **Desktop (`apps/desktop`)** | Electron `35`, Node.js `24`, native `ffmpeg.exe`, `yt-dlp.exe` | Portable Windows x64 executable with local HTTP IPC and LAN Wi-Fi mesh sharing |
-| **Mobile (`apps/mobile`)** | Capacitor `7.4`, Android Java SDK (`MuxaroAiPlugin`, `MuxaroMediaPlugin`) | Native Android voice recognition, TTS queueing, hardware camera scanner, and media downloader |
-| **Self-Hosted Backend (`apps/api`, `apps/media-worker`)** | Fastify `5`, Zod, `node:sqlite` / PostgreSQL (`drizzle-orm`), Redis / BullMQ, S3 / R2 | Optional multi-user API control plane and isolated transcoding microservice |
+| **Web Studio (`apps/web`)** | Next.js `16.4`, React `19`, TypeScript `5.6`, Tailwind CSS `3.4` | Static-export compatible (`apps/web/out`), deployed on [Vercel](https://muxaro.vercel.app) with CSP &amp; COOP headers |
+| **AI &amp; Rag Harness** | `@huggingface/transformers`, `all-MiniLM-L6-v2`, Ollama / llama-server | Hybrid BM25 + vector RAG, ReAct tool dispatcher, context compaction, prompt-injection HITL gates |
+| **Career &amp; ATS Engine** | `pdf-lib`, `pdfjs-dist`, `jszip`, custom NLP rubrics | Zero-upload PDF/DOCX/YAML parser, 6 ATS simulators, vector PDF &amp; Word `.docx` exporters |
+| **Offline Speech** | Web Audio `16 kHz` PCM + VAD, `whisper.cpp`, `Piper` ONNX, Android Speech | `<20 ms` barge-in cancellation, hardware RMS amplitude telemetry |
+| **Desktop (`apps/desktop`)** | Electron `35`, Node.js `24`, `ffmpeg-static`, `yt-dlp` | Portable Windows x64 `.exe`, local IPC server, encrypted LAN Wi-Fi mesh sharing |
+| **Mobile (`apps/mobile`)** | Capacitor `7.4`, Android SDK (`MuxaroAiPlugin`, `MuxaroMediaPlugin`) | Native Android speech, TTS queueing, hardware camera document scanner, Night theme support |
+| **Backend (`apps/api`, `apps/media-worker`)** | Fastify `5`, Zod `4`, `drizzle-orm` (SQLite / Postgres), BullMQ | Optional self-hosted REST/SSE gateway, Copilot thread persistence, SSRF host guard, stateless tunnel |
 
 ---
 
-## Quick Start
+## 🚀 Quick Start &amp; Local Verification
 
-### 1. Web Workspace (`apps/web`)
+### 1. Run the Web Workbench (`apps/web`)
 
-Live on production: **[https://muxaro.vercel.app](https://muxaro.vercel.app)**
-
-To run locally:
 ```bash
 git clone https://github.com/SubhransuNayak007/muxaro.git
 cd muxaro
@@ -272,86 +216,119 @@ npm --prefix apps/web ci
 npm --prefix apps/web run dev
 ```
 
-Open `http://localhost:3000` (or `/app` for the full-screen Assistant workspace).
+Visit `http://localhost:3000` (or `/ai` for Copilot, `/tools` for all 634 utilities, `/tools/ats-checker` for Multi-ATS audits).
 
-### 2. Windows Desktop App (`apps/desktop`)
+### 2. Build Native Release Binaries
+
+<details>
+<summary>Expand Windows Portable (.exe) &amp; Android (.apk) build commands</summary>
 
 ```bash
-STATIC_EXPORT=1 npm --prefix apps/web run build
+# 1. Build shared Next.js static export
+cd apps/web
+STATIC_EXPORT=1 npm run build
+cd ../..
+
+# 2. Windows Portable .exe (outputs apps/desktop/release/MUXARO-Studio-Windows-x64.exe)
 npm --prefix apps/desktop ci
 npm --prefix apps/desktop run build
-```
 
-Outputs portable `MUXARO-Studio-Windows-x64.exe` under `apps/desktop/release/`. Place `ffmpeg.exe` and `yt-dlp.exe` in `apps/desktop/bin/` prior to packaging (`copy-web.mjs` automatically bundles `ffmpeg-static`).
-
-### 3. Android APK (`apps/mobile`)
-
-> Requires JDK 21 (e.g. Android Studio JBR) and Android SDK configured.
-
-```bash
-STATIC_EXPORT=1 npm --prefix apps/web run build
+# 3. Signed Android Release .apk (requires JDK 21 & Android SDK)
 npm --prefix apps/mobile ci
 npm --prefix apps/mobile run build:apk
 ```
 
-Outputs `app-debug.apk` under `apps/mobile/android/app/build/outputs/apk/debug/`.
+</details>
 
-### 4. Verification Checks
+### 3. Run Verification &amp; Test Suites
 
 ```bash
+# Web TypeScript check & static UI/portability lint
 npm --prefix apps/web run lint
-node --test apps/web/lib/ai/__tests__/intent-engine.test.mjs
-npm --prefix apps/desktop run build:ts
+
+# AI Harness, Document Ingestion, Intent & Evals
+npm --prefix apps/web run test:ai
+npm --prefix apps/web run test:ai-evals
+
+# Tool Engines, Resume/ATS Suite, Data, Dev, Design & SEO tests
+node --test apps/web/lib/__tests__/*.test.mjs
+
+# API Gateway, Security Guards & Chrome Extension specs
+npm --prefix apps/api run typecheck && npm --prefix apps/api test
+node --experimental-strip-types security/tests/ssrf.test.ts
+node packages/chrome-extension/test-manifest.js
 ```
 
 ---
 
-## Repository Layout
+## 📁 Repository Layout
 
 <details>
-<summary>Expand monorepo structure</summary>
+<summary>Expand organized monorepo structure</summary>
 
 ```text
 muxaro/
 ├── apps/
-│   ├── web/                # Next.js 16 UI, 52 PDF + Media tools, semantic AI & Voice Orb
-│   ├── desktop/            # Electron 35 Windows workstation, local Whisper/Piper/Ollama bridge
-│   ├── mobile/             # Capacitor 7 Android app + MuxaroAiPlugin / MuxaroMediaPlugin
-│   ├── api/                # Optional Fastify 5 REST/SSE API server
-│   └── media-worker/       # Optional standalone FFmpeg/FFprobe microservice
+│   ├── web/                # Next.js 16 studio, 634 local tools, Resume/ATS suite, ReAct Copilot
+│   ├── desktop/            # Electron 35 Windows x64 portable workstation & local AI bridge
+│   ├── mobile/             # Capacitor 7 Android APK + MuxaroAiPlugin / MuxaroMediaPlugin
+│   ├── api/                # Optional Fastify 5 REST/SSE API + Postgres/SQLite persistence
+│   └── media-worker/       # Standalone FFmpeg / FFprobe microservice
 ├── packages/
-│   ├── chrome-extension/   # Browser companion helper extension
-│   ├── config/             # Shared brand constants
+│   ├── chrome-extension/   # Manifest V3 Chrome direct-bridge extension
+│   ├── config/             # Shared brand & tier configuration
 │   ├── contracts/          # Shared TypeScript API/job contracts
-│   ├── db/                 # Drizzle schema & database definitions
+│   ├── db/                 # Drizzle ORM schema & SQL migrations (including 003_copilot_persistence.sql)
 │   ├── entitlements/       # Quota & credit ledger engine
-│   ├── network/            # Networking helpers
+│   ├── network/            # Hardened outbound networking helpers
 │   ├── shared/             # Common types & utilities
-│   └── source-adapters/    # Permitted media inspection adapters
-├── security/               # SSRF guard, FFmpeg arg sanitizer, token signer, rate limiter
-├── assets/                 # Branding SVGs, architecture diagram, screenshots, demo MP4/GIF
-├── scripts/                # Build and release helper scripts
+│   └── source-adapters/    # Compliant URL inspection adapters
+├── assets/
+│   ├── animations/         # muxaro-v3-film.mp4 (1080p60), muxaro-v3-promo.mp4, muxaro-v3-demo.gif
+│   ├── branding/           # muxaro-hero-v3.svg, muxaro-logo.svg, mark SVGs
+│   ├── diagrams/           # architecture.svg, database.svg, media-pipeline.svg
+│   └── screenshots/        # Fresh 1280x800 Studio UI captures across core tools & mobile
+├── docs/                   # Curated specs, architecture dossiers & redesign plans (see docs/README.md)
+├── security/               # SSRF guard, FFmpeg sanitizer, rate limiter & security tests
+├── scripts/                # IndexNow & monorepo automation scripts
+├── CHANGELOG.md            # Versioned release notes (v3.0.0 / v2.0.0 / v0.1.0)
 ├── LICENSE                 # Apache License 2.0
 ├── NOTICE                  # Copyright & out-of-process boundary notices
-└── THIRD_PARTY_NOTICES.md  # Verified dependency & binary attributions
+├── SECURITY.md             # Vulnerability disclosure policy & 48h triage SLA
+└── THIRD_PARTY_NOTICES.md  # Verified dependency & external binary attributions
 ```
 
 </details>
 
 ---
 
-## Security &amp; Privacy
+## 🔐 Security &amp; License
 
-MUXARO is engineered ground-up for zero unauthorized data egress:
-- **Client-Side WASM Boundaries:** PDF rendering, form fields, and OCR run directly inside your browser / Electron webview using memory-isolated WebAssembly workers.
-- **Hardened Subprocess Invocation:** All CLI binaries (`ffmpeg`, `ffprobe`, `yt-dlp`) execute strictly via sanitized argument vectors with `shell: false` and strict path whitelists.
-- **SSRF &amp; Host Guard:** Local API workers reject private RFC 1918 subnets, cloud metadata IPs (`169.254.169.254`), and loopback addresses.
-- **Security Policy:** For vulnerability reporting and our 48-hour triage SLA, review [`SECURITY.md`](SECURITY.md).
+- **Client-Isolated WASM Execution:** PDF manipulation, OCR, ATS resume parsing, image optimization, CSV/JSON transforms, and Python execution run strictly in local browser memory with zero mandatory server uploads.
+- **Hardened Native Pipelines:** Out-of-process binaries (`ffmpeg`, `ffprobe`, `yt-dlp`) execute via validated argument vectors (`shell: false`), strict path containment, and RFC-1918 / metadata SSRF IP filters. See [`SECURITY.md`](SECURITY.md).
+- **Clean-Room Apache License 2.0:** First-party source code across `apps/`, `packages/`, and `security/` is licensed under **[Apache License 2.0](LICENSE)**. External codecs and CLI tools are executed cleanly out-of-process or in isolated WASM workers with full attributions in [`NOTICE`](NOTICE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ---
 
-## License
+## 📊 Repository Visitors, Clones &amp; Growth History
 
-First-party MUXARO source code across the repository is licensed under the **[Apache License 2.0](LICENSE)** — chosen specifically for its explicit **patent grant &amp; retaliation clause**, **contributor IP protections**, and **trademark reservation** (`NOTICE` §3).
+<div align="center">
 
-External command-line binaries and WebAssembly codecs (`FFmpeg`, `yt-dlp`, `@ffmpeg/core`, optional user-downloaded `whisper.cpp` and `Piper`) operate strictly out-of-process or inside sandboxed browser Web Workers with full attribution in [`NOTICE`](NOTICE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+<p align="center">
+  <img src="assets/diagrams/traffic-history.svg" alt="MUXARO GitHub Repository Visitors and Clones 14-Day History Graph" width="920" />
+</p>
+
+| Metric | 14-Day Total (`Nov 22 – Dec 05`) | Unique Reach | Source |
+| :--- | :---: | :---: | :--- |
+| **Git Clones** | **`2,512`** | **`303` unique cloners** | GitHub Traffic Clones API |
+| **Repository Views** | **`45`** | **`6` unique visitors** | GitHub Traffic Views API |
+
+<p align="center">
+  <a href="https://star-history.com/#SubhransuNayak007/muxaro&Date">
+    <img src="https://api.star-history.com/svg?repos=SubhransuNayak007/muxaro&type=Date" alt="MUXARO Star History Chart" width="680" />
+  </a>
+</p>
+
+<sub>Refresh telemetry anytime locally with <code>node scripts/update-traffic-svg.mjs</code>.</sub>
+
+</div>

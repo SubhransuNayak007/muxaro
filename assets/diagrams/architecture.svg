@@ -1,94 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-label="MUXARO v2.0 Architecture Diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 460" role="img" aria-label="MUXARO v3.0 Architecture Diagram">
   <defs>
     <style>
-      .bg { fill: #0D0F14; }
-      .panel { fill: #141821; stroke: #272E3F; stroke-width: 1.5; rx: 14; }
-      .card { fill: #1A202C; stroke: #2F3950; stroke-width: 1.2; rx: 10; }
-      .accentCard { fill: #18233C; stroke: #254EDB; stroke-width: 1.5; rx: 10; }
-      .h1 { font: 700 15px 'Inter', system-ui, sans-serif; fill: #F4F6FA; letter-spacing: 0.4px; }
-      .title { font: 600 13px 'Inter', system-ui, sans-serif; fill: #EEF2FF; }
-      .sub { font: 400 11.5px 'Inter', system-ui, sans-serif; fill: #9BA5B7; }
-      .tag { font: 600 10.5px 'JetBrains Mono', monospace; fill: #60A5FA; }
-      .arrow { stroke: #4B5B7C; stroke-width: 1.8; fill: none; marker-end: url(#arr); }
-      .accentArrow { stroke: #3B82F6; stroke-width: 1.8; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrBlue); }
+      .bg { fill: #F6F1E7; stroke: #D9D0C0; stroke-width: 1.5; }
+      .panel { fill: #ECE5D8; stroke: #D6CCBA; stroke-width: 1.3; rx: 14; }
+      .card { fill: #FCF9F2; stroke: #DDD4C5; stroke-width: 1.2; rx: 10; }
+      .accentCard { fill: #FCF9F2; stroke: #1E4ED0; stroke-width: 1.6; rx: 10; }
+      .h1 { font: 700 12.5px 'Inter', system-ui, sans-serif; fill: #1A1612; letter-spacing: 0.5px; }
+      .title { font: 700 13px 'Inter', system-ui, sans-serif; fill: #1A1612; }
+      .sub { font: 400 11.2px 'Inter', system-ui, sans-serif; fill: #4D453B; }
+      .tag { font: 600 10.5px 'JetBrains Mono', ui-monospace, monospace; fill: #1E4ED0; }
+      .tagGreen { font: 600 10.5px 'JetBrains Mono', ui-monospace, monospace; fill: #047857; }
+      .arrow { stroke: #6C6255; stroke-width: 1.8; fill: none; marker-end: url(#arr); }
+      .accentArrow { stroke: #1E4ED0; stroke-width: 1.8; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrCobalt); }
     </style>
     <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-      <path d="M0,1 L7,4 L0,7 z" fill="#4B5B7C" />
+      <path d="M0,1 L7,4 L0,7 z" fill="#6C6255" />
     </marker>
-    <marker id="arrBlue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-      <path d="M0,1 L7,4 L0,7 z" fill="#3B82F6" />
+    <marker id="arrCobalt" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,1 L7,4 L0,7 z" fill="#1E4ED0" />
     </marker>
   </defs>
 
-  <rect width="960" height="440" class="bg" rx="16" />
+  <rect x="1" y="1" width="978" height="458" class="bg" rx="18" />
 
-  <!-- Column 1: Clients -->
-  <rect x="28" y="28" width="250" height="384" class="panel" />
-  <text x="46" y="56" class="h1">CLIENTS (SHARED STUDIO UI)</text>
+  <!-- Column 1: Multi-Platform Clients -->
+  <rect x="24" y="24" width="268" height="412" class="panel" />
+  <text x="42" y="52" class="h1">1. MULTI-PLATFORM CLIENTS</text>
 
-  <rect x="46" y="76" width="214" height="86" class="card" />
-  <text x="62" y="102" class="title">Web Studio (apps/web)</text>
-  <text x="62" y="122" class="sub">Next.js 16 Static Bundle</text>
-  <text x="62" y="142" class="tag">52 Tools · Browser WASM</text>
+  <rect x="42" y="70" width="232" height="90" class="card" />
+  <text x="58" y="95" class="title">Web Workbench (apps/web)</text>
+  <text x="58" y="114" class="sub">Next.js 16 Static &amp; SSR Bundle</text>
+  <text x="58" y="132" class="sub">Interactive Bento + Smart-Drop</text>
+  <text x="58" y="150" class="tag">634 Tools · 3-Mode Adaptive Glass</text>
 
-  <rect x="46" y="178" width="214" height="96" class="accentCard" />
-  <text x="62" y="204" class="title">Windows Desktop (.exe)</text>
-  <text x="62" y="224" class="sub">Electron 35 + Local Server</text>
-  <text x="62" y="244" class="tag">FFmpeg · yt-dlp · LAN Mesh</text>
+  <rect x="42" y="174" width="232" height="82" class="accentCard" />
+  <text x="58" y="198" class="title">Windows Desktop (.exe)</text>
+  <text x="58" y="217" class="sub">Electron 35 Portable x64 Bridge</text>
+  <text x="58" y="238" class="tag">FFmpeg · yt-dlp · LAN Wi-Fi Mesh</text>
 
-  <rect x="46" y="290" width="214" height="102" class="accentCard" />
-  <text x="62" y="316" class="title">Android APK (apps/mobile)</text>
-  <text x="62" y="336" class="sub">Capacitor 7 + Native Plugins</text>
-  <text x="62" y="356" class="tag">MuxaroAi · MuxaroMedia</text>
+  <rect x="42" y="270" width="232" height="78" class="accentCard" />
+  <text x="58" y="294" class="title">Android Studio (.apk)</text>
+  <text x="58" y="313" class="sub">Capacitor 7 + Java Native Plugins</text>
+  <text x="58" y="334" class="tag">MuxaroAi · MuxaroMedia · Camera</text>
 
-  <!-- Column 2: Intelligence & Voice -->
-  <rect x="336" y="28" width="286" height="384" class="panel" />
-  <text x="354" y="56" class="h1">AI AGENT &amp; OFFLINE VOICE</text>
+  <rect x="42" y="362" width="232" height="58" class="card" />
+  <text x="58" y="385" class="title">Chrome Extension (MV3)</text>
+  <text x="58" y="405" class="tagGreen">Direct Bridge · Cookie-Safe Handoff</text>
 
-  <rect x="354" y="76" width="250" height="72" class="card" />
-  <text x="370" y="100" class="title">Intent &amp; Workspace Memory</text>
-  <text x="370" y="120" class="sub">Dictation reversals, Hinglish, ordinals,</text>
-  <text x="370" y="136" class="sub">slot presets &amp; voice confirm gate</text>
+  <!-- Column 2: Agentic AI & Voice Layer -->
+  <rect x="342" y="24" width="294" height="412" class="panel" />
+  <text x="360" y="52" class="h1">2. COPILOT HARNESS &amp; VOICE</text>
 
-  <rect x="354" y="162" width="250" height="72" class="accentCard" />
-  <text x="370" y="186" class="title">Semantic Router + Hybrid RAG</text>
-  <text x="370" y="206" class="sub">all-MiniLM-L6-v2 Q8 (WebGPU/WASM)</text>
-  <text x="370" y="222" class="sub">BM25 + vector fusion, cited answers</text>
+  <rect x="360" y="70" width="258" height="80" class="accentCard" />
+  <text x="376" y="94" class="title">Multi-Turn ReAct Copilot (/ai)</text>
+  <text x="376" y="113" class="sub">Plan · Execute · Reflexion · HITL Gate</text>
+  <text x="376" y="133" class="tag">Pyodide Sandbox · PDF/DOCX RAG</text>
 
-  <rect x="354" y="248" width="250" height="72" class="card" />
-  <text x="370" y="272" class="title">100% Offline Voice &amp; Orb</text>
-  <text x="370" y="292" class="sub">whisper.cpp + Piper Neural TTS (Win)</text>
-  <text x="370" y="308" class="sub">On-Device SpeechRecognizer (Android)</text>
+  <rect x="360" y="164" width="258" height="78" class="card" />
+  <text x="376" y="188" class="title">Intent &amp; Workspace Memory</text>
+  <text x="376" y="207" class="sub">Self-corrections, Hinglish, ordinals,</text>
+  <text x="376" y="224" class="sub">Tool RAG bounded schemas</text>
 
-  <rect x="354" y="334" width="250" height="58" class="card" />
-  <text x="370" y="358" class="title">Local / Cloud LLM Stream</text>
-  <text x="370" y="376" class="sub">Ollama · LM Studio · PII-Masked BYOK SSE</text>
+  <rect x="360" y="256" width="258" height="80" class="card" />
+  <text x="376" y="280" class="title">Semantic Router + Offline Voice</text>
+  <text x="376" y="299" class="sub">all-MiniLM-L6-v2 Q8 (WebGPU/WASM)</text>
+  <text x="376" y="318" class="tagGreen">whisper.cpp · Piper · &lt;20ms Barge-In</text>
 
-  <!-- Column 3: Execution Engines -->
-  <rect x="680" y="28" width="252" height="384" class="panel" />
-  <text x="698" y="56" class="h1">EXECUTION BACKENDS</text>
+  <rect x="360" y="350" width="258" height="70" class="card" />
+  <text x="376" y="374" class="title">Local &amp; BYOK LLM Streaming</text>
+  <text x="376" y="393" class="sub">Ollama · LM Studio · PII-Masked SSE</text>
+  <text x="376" y="410" class="tagGreen">0 Bytes Unmasked Egress</text>
 
-  <rect x="698" y="76" width="216" height="92" class="card" />
-  <text x="714" y="102" class="title">In-Memory PDF Engine</text>
-  <text x="714" y="122" class="sub">pdf-lib · pdfjs-dist · QPDF WASM</text>
-  <text x="714" y="142" class="tag">Tesseract OCR · PII Burn-In</text>
+  <!-- Column 3: Execution & Career Engines -->
+  <rect x="686" y="24" width="270" height="412" class="panel" />
+  <text x="704" y="52" class="h1">3. LOCAL &amp; API ENGINES</text>
 
-  <rect x="698" y="184" width="216" height="96" class="accentCard" />
-  <text x="714" y="210" class="title">Native Media Pipeline</text>
-  <text x="714" y="230" class="sub">Out-of-process FFmpeg &amp; yt-dlp</text>
-  <text x="714" y="250" class="tag">4K–12K · -c copy · 2-Pass MB</text>
+  <rect x="704" y="70" width="234" height="84" class="card" />
+  <text x="720" y="94" class="title">PDF &amp; Image WASM Core (180)</text>
+  <text x="720" y="113" class="sub">pdf-lib · pdfjs · QPDF · Tesseract OCR</text>
+  <text x="720" y="133" class="tag">PII Burn-In · Cutouts · Signatures</text>
 
-  <rect x="698" y="296" width="216" height="96" class="card" />
-  <text x="714" y="322" class="title">Self-Hosted API (Optional)</text>
-  <text x="714" y="342" class="sub">apps/api Fastify 5 + media-worker</text>
-  <text x="714" y="362" class="tag">SQLite WAL / Postgres · SSE</text>
+  <rect x="704" y="168" width="234" height="84" class="accentCard" />
+  <text x="720" y="192" class="title">Multi-ATS Career Studio</text>
+  <text x="720" y="211" class="sub">6 ATS Simulators · 7 Scoring Rubrics</text>
+  <text x="720" y="231" class="tag">Vector PDF · DOCX · LaTeX · YAML</text>
+
+  <rect x="704" y="266" width="234" height="80" class="card" />
+  <text x="720" y="290" class="title">Media, Audio &amp; Utility Suites</text>
+  <text x="720" y="309" class="sub">FFmpeg.wasm + Native Out-of-Process</text>
+  <text x="720" y="328" class="tagGreen">Data · Dev · Crypto · 3D STL · Calc</text>
+
+  <rect x="704" y="360" width="234" height="60" class="card" />
+  <text x="720" y="384" class="title">Self-Hosted Fastify 5 API</text>
+  <text x="720" y="403" class="tag">apps/api + media-worker + SQLite/PG</text>
 
   <!-- Connectors -->
-  <path d="M278 120 L336 120" class="arrow" />
-  <path d="M278 226 L336 226" class="accentArrow" />
-  <path d="M278 340 L336 300" class="accentArrow" />
+  <path d="M292 115 L342 115" class="arrow" />
+  <path d="M292 215 L342 296" class="accentArrow" />
+  <path d="M292 309 L342 296" class="accentArrow" />
+  <path d="M292 391 L342 385" class="arrow" />
 
-  <path d="M622 122 L680 122" class="arrow" />
-  <path d="M622 284 L680 232" class="accentArrow" />
-  <path d="M622 362 L680 344" class="arrow" />
+  <path d="M636 112 L686 112" class="arrow" />
+  <path d="M636 204 L686 210" class="accentArrow" />
+  <path d="M636 296 L686 306" class="accentArrow" />
+  <path d="M636 385 L686 390" class="arrow" />
 </svg>

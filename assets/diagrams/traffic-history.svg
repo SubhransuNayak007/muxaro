@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 410" width="920" height="410" fill="none" role="img" aria-label="MUXARO GitHub Clones and Visitors Traffic History">
+  <title>MUXARO GitHub Visitors &amp; Clones History (Nov 22 – Dec 5, 2026 (14-Day GitHub API))</title>
+  <defs>
+    <linearGradient id="clonesArea" x1="0" y1="132" x2="0" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E4ED0" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1E4ED0" stop-opacity="0.01"/>
+    </linearGradient>
+    <linearGradient id="viewsArea" x1="0" y1="132" x2="0" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#047857" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#047857" stop-opacity="0.01"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Warm Cotton Paper Canvas matching MUXARO web theme -->
+  <rect x="2" y="2" width="916" height="406" rx="20" fill="#F6F1E7" stroke="#D9D0C0" stroke-width="1.5"/>
+
+  <!-- Header Bar -->
+  <text x="28" y="40" fill="#1A1612" font-family="'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="18" font-weight="800" letter-spacing="-0.3">Repository Visitors &amp; Clones History</text>
+  <text x="28" y="60" fill="#4D453B" font-family="'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">Telemetry window: Nov 22 – Dec 5, 2026 (14-Day GitHub API)</text>
+
+  <!-- Summary KPI Pills -->
+  <rect x="572" y="26" width="152" height="32" rx="16" fill="#FCF9F2" stroke="#D8CFC0"/>
+  <circle cx="589" cy="42" r="4" fill="#1E4ED0"/>
+  <text x="654" y="46" text-anchor="middle" fill="#1A1612" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="700">2,512 Clones (303 uniq)</text>
+
+  <rect x="734" y="26" width="158" height="32" rx="16" fill="#FCF9F2" stroke="#D8CFC0"/>
+  <circle cx="751" cy="42" r="4" fill="#047857"/>
+  <text x="818" y="46" text-anchor="middle" fill="#1A1612" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="700">45 Views (6 uniq)</text>
+
+  <!-- Left Card: Git Clones -->
+  <rect x="28" y="88" width="416" height="266" rx="14" fill="#FCF9F2" stroke="#DDD4C5" stroke-width="1.25"/>
+  <text x="46" y="112" fill="#1A1612" font-family="'Inter', system-ui, sans-serif" font-size="13.5" font-weight="700">Git Clones per Day</text>
+  <rect x="286" y="98" width="64" height="18" rx="9" fill="#ECE5D8"/>
+  <text x="318" y="110.5" text-anchor="middle" fill="#1E4ED0" font-family="'Inter', system-ui, sans-serif" font-size="10" font-weight="700">Clones</text>
+  <rect x="356" y="98" width="72" height="18" rx="9" fill="#ECE5D8"/>
+  <text x="392" y="110.5" text-anchor="middle" fill="#0978B4" font-family="'Inter', system-ui, sans-serif" font-size="10" font-weight="700">Unique</text>
+
+  <g>
+      <line x1="76" y1="306.0" x2="424" y2="306.0" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="68" y="309.5" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">0</text>
+      <line x1="76" y1="262.5" x2="424" y2="262.5" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="68" y="266.0" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">100</text>
+      <line x1="76" y1="219.0" x2="424" y2="219.0" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="68" y="222.5" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">200</text>
+      <line x1="76" y1="175.5" x2="424" y2="175.5" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="68" y="179.0" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">300</text>
+      <line x1="76" y1="132.0" x2="424" y2="132.0" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="68" y="135.5" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">400</text>
+      <text x="76.0" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Nov 22</text>
+      <text x="183.1" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Nov 26</text>
+      <text x="316.9" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Dec 1</text>
+      <text x="424.0" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Dec 5</text>
+      <path d="M 76.0,306 L 76.0,154.6 L 102.8,146.4 L 129.5,147.2 L 156.3,229.0 L 183.1,188.1 L 209.8,202.9 L 236.6,157.7 L 263.4,269.0 L 290.2,182.9 L 316.9,301.2 L 343.7,303.8 L 370.5,300.8 L 397.2,304.3 L 424.0,303.4 L 424.0,306 Z" fill="url(#clonesArea)"/>
+      <polyline points="76.0,154.6 102.8,146.4 129.5,147.2 156.3,229.0 183.1,188.1 209.8,202.9 236.6,157.7 263.4,269.0 290.2,182.9 316.9,301.2 343.7,303.8 370.5,300.8 397.2,304.3 424.0,303.4" fill="none" stroke="#1E4ED0" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      <polyline points="76.0,294.7 102.8,282.5 129.5,273.8 156.3,303.0 183.1,285.6 209.8,297.3 236.6,283.8 263.4,293.8 290.2,288.2 316.9,303.0 343.7,303.8 370.5,303.8 397.2,304.3 424.0,304.7" fill="none" stroke="#0978B4" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="76.0" cy="154.6" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="102.8" cy="146.4" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="129.5" cy="147.2" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="156.3" cy="229.0" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="183.1" cy="188.1" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="209.8" cy="202.9" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="236.6" cy="157.7" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="263.4" cy="269.0" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="290.2" cy="182.9" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="316.9" cy="301.2" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="343.7" cy="303.8" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="370.5" cy="300.8" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="397.2" cy="304.3" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+      <circle cx="424.0" cy="303.4" r="3.2" fill="#FCF9F2" stroke="#1E4ED0" stroke-width="1.8"/>
+  </g>
+
+  <!-- Right Card: Repo Views -->
+  <rect x="476" y="88" width="416" height="266" rx="14" fill="#FCF9F2" stroke="#DDD4C5" stroke-width="1.25"/>
+  <text x="494" y="112" fill="#1A1612" font-family="'Inter', system-ui, sans-serif" font-size="13.5" font-weight="700">Page Views &amp; Visitors per Day</text>
+  <rect x="734" y="98" width="64" height="18" rx="9" fill="#ECE5D8"/>
+  <text x="766" y="110.5" text-anchor="middle" fill="#047857" font-family="'Inter', system-ui, sans-serif" font-size="10" font-weight="700">Views</text>
+  <rect x="804" y="98" width="72" height="18" rx="9" fill="#ECE5D8"/>
+  <text x="840" y="110.5" text-anchor="middle" fill="#0F766E" font-family="'Inter', system-ui, sans-serif" font-size="10" font-weight="700">Visitors</text>
+
+  <g>
+      <line x1="524" y1="306.0" x2="872" y2="306.0" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="516" y="309.5" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">0</text>
+      <line x1="524" y1="262.5" x2="872" y2="262.5" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="516" y="266.0" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">4</text>
+      <line x1="524" y1="219.0" x2="872" y2="219.0" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="516" y="222.5" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">8</text>
+      <line x1="524" y1="175.5" x2="872" y2="175.5" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="516" y="179.0" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">11</text>
+      <line x1="524" y1="132.0" x2="872" y2="132.0" stroke="#E6DEC8" stroke-width="1"/>
+      <text x="516" y="135.5" text-anchor="end" fill="#6C6255" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">15</text>
+      <text x="524.0" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Nov 22</text>
+      <text x="631.1" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Nov 26</text>
+      <text x="764.9" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Dec 1</text>
+      <text x="872.0" y="324" text-anchor="middle" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="10">Dec 5</text>
+      <path d="M 524.0,306 L 524.0,248.0 L 550.8,306.0 L 577.5,271.2 L 604.3,259.6 L 631.1,259.6 L 657.8,143.6 L 684.6,236.4 L 711.4,282.8 L 738.2,282.8 L 764.9,306.0 L 791.7,282.8 L 818.5,306.0 L 845.2,306.0 L 872.0,271.2 L 872.0,306 Z" fill="url(#viewsArea)"/>
+      <polyline points="524.0,248.0 550.8,306.0 577.5,271.2 604.3,259.6 631.1,259.6 657.8,143.6 684.6,236.4 711.4,282.8 738.2,282.8 764.9,306.0 791.7,282.8 818.5,306.0 845.2,306.0 872.0,271.2" fill="none" stroke="#047857" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      <polyline points="524.0,294.4 550.8,306.0 577.5,294.4 604.3,294.4 631.1,294.4 657.8,294.4 684.6,259.6 711.4,294.4 738.2,294.4 764.9,306.0 791.7,282.8 818.5,306.0 845.2,306.0 872.0,294.4" fill="none" stroke="#0F766E" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="524.0" cy="248.0" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="550.8" cy="306.0" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="577.5" cy="271.2" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="604.3" cy="259.6" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="631.1" cy="259.6" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="657.8" cy="143.6" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="684.6" cy="236.4" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="711.4" cy="282.8" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="738.2" cy="282.8" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="764.9" cy="306.0" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="791.7" cy="282.8" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="818.5" cy="306.0" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="845.2" cy="306.0" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+      <circle cx="872.0" cy="271.2" r="3.2" fill="#FCF9F2" stroke="#047857" stroke-width="1.8"/>
+  </g>
+
+  <!-- Footer Attribution -->
+  <text x="28" y="386" fill="#6C6255" font-family="'Inter', system-ui, sans-serif" font-size="11">Generated directly from GitHub Insights Traffic API via scripts/update-traffic-svg.mjs · github.com/SubhransuNayak007/muxaro</text>
+</svg>
