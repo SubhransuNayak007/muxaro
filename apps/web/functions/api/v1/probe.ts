@@ -11,8 +11,31 @@ import {
   optionsResponse,
   tryProxyUpstream,
 } from './_utils';
+import {
+  extractPlatformMedia,
+  buildExtractorResultFromPlatformMedia,
+} from '../../../lib/platform-extractors';
 
 export const onRequestOptions: PagesFunction = async (context) => optionsResponse(context.request);
+
+export const onRequestGet: PagesFunction = async (context) => {
+  const reqUrl = new URL(context.request.url);
+  const queryUrl = String(reqUrl.searchParams.get('url') || '').trim();
+  if (!queryUrl) {
+    return jsonResponse(
+      { ok: true, success: true, endpoint: '/api/v1/probe', edge: true },
+      200,
+      {},
+      context.request
+    );
+  }
+  const syntheticReq = new Request(context.request.url, {
+    method: 'POST',
+    headers: context.request.headers,
+    body: JSON.stringify({ url: queryUrl }),
+  });
+  return onRequestPost({ ...context, request: syntheticReq });
+};
 
 export const onRequestPost: PagesFunction = async (context) => {
   const upstream = await tryProxyUpstream(context.request, context.env, 'probe');
@@ -95,7 +118,31 @@ export const onRequestPost: PagesFunction = async (context) => {
     );
   }
 
-  // Verified direct media file URL (safe HEAD probe without following unsafe redirects)
+  // Fast <4.8s multi-platform Edge extraction (YouTube up to 8K, X/Twitter, Snapchat, TikTok, Instagram, Facebook, Reddit, Vimeo, Pinterest, Dailymotion, Direct)
+  try {
+    const extracted = await extractPlatformMedia(parsed.toString(), {
+      timeoutMs: 4500,
+      skipHeadProbe: true,
+    });
+    if (extracted && (extracted.streamUrl || extracted.mediaUrl)) {
+      const manifest = buildExtractorResultFromPlatformMedia(extracted, parsed.toString());
+      return jsonResponse(
+        {
+          ok: true,
+          success: true,
+          data: manifest,
+          requestId: reqId,
+        },
+        200,
+        {},
+        context.request
+      );
+    }
+  } catch {
+    // Fall through cleanly
+  }
+
+  // Verified direct media file URL (safe HEAD probe fallback)
   const isDirectMedia = /\.(mp4|mkv|webm|mov|mp3|m4a|wav|flac|opus|aac)($|\?)/i.test(parsed.pathname);
   if (isDirectMedia) {
     try {

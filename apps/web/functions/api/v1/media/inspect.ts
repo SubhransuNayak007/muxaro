@@ -11,8 +11,31 @@ import {
   optionsResponse,
   tryProxyUpstream,
 } from '../_utils';
+import {
+  extractPlatformMedia,
+  buildExtractorResultFromPlatformMedia,
+} from '../../../../lib/platform-extractors';
 
 export const onRequestOptions: PagesFunction = async (context) => optionsResponse(context.request);
+
+export const onRequestGet: PagesFunction = async (context) => {
+  const reqUrl = new URL(context.request.url);
+  const queryUrl = String(reqUrl.searchParams.get('url') || '').trim();
+  if (!queryUrl) {
+    return jsonResponse(
+      { ok: true, success: true, endpoint: '/api/v1/media/inspect', edge: true },
+      200,
+      {},
+      context.request
+    );
+  }
+  const syntheticReq = new Request(context.request.url, {
+    method: 'POST',
+    headers: context.request.headers,
+    body: JSON.stringify({ url: queryUrl }),
+  });
+  return onRequestPost({ ...context, request: syntheticReq });
+};
 
 export const onRequestPost: PagesFunction = async (context) => {
   const upstream = await tryProxyUpstream(context.request, context.env, 'media/inspect');
@@ -72,6 +95,25 @@ export const onRequestPost: PagesFunction = async (context) => {
 
   try {
     const parsed = new URL(rawUrl);
+
+    const extracted = await extractPlatformMedia(parsed.toString(), {
+      timeoutMs: 4500,
+      skipHeadProbe: true,
+    });
+    if (extracted && (extracted.streamUrl || extracted.mediaUrl)) {
+      const manifest = buildExtractorResultFromPlatformMedia(extracted, parsed.toString());
+      return jsonResponse(
+        {
+          success: true,
+          data: manifest,
+          requestId: reqId,
+        },
+        200,
+        {},
+        context.request
+      );
+    }
+
     const isDirectMedia = /\.(mp4|mkv|webm|mov|mp3|m4a|wav|flac|opus|aac)($|\?)/i.test(parsed.pathname);
     if (isDirectMedia) {
       const headRes = await fetch(rawUrl, { method: 'HEAD', redirect: 'manual' });

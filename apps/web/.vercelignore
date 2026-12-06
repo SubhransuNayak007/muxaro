@@ -5,6 +5,11 @@ node_modules
 storage
 storage/**
 .turbo
+playwright-report
+test-results
+tests
+**/__tests__
+*.tsbuildinfo
 *.mp4
 *.mkv
 *.webm
@@ -13,3 +18,9 @@ storage/**
 *.part
 *.ytdl
 *.log
+# Offload 50+ MB immutable WASM & Tesseract blobs from Vercel deploy storage (cached cleanly via CDN + browser CacheStorage)
+public/ffmpeg/*.wasm
+public/vendor/tesseract/core
+public/vendor/tesseract/lang
+public/brand/muxaro-brand-master.png
+public/brand/social-preview.png

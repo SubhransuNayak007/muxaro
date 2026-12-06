@@ -62,11 +62,11 @@ The foundational privacy principle of MUXARO is **data minimization and ephemera
 ```
 
 ### Core Privacy Guarantees:
-1. **100% Browser-Local PDF & Tier-1 Media Execution:** All 38 [PDF Studio](/tools/pdf) tools and Tier-1 video/audio tools (`<= 350 MB`) run inside your browser via WebAssembly (QPDF, PDF.js, Tesseract, FFmpeg WASM) with **0 bytes uploaded** to any server.
-2. **60-Minute Automatic Purge for Cloud Workers:** When using Cloud FFmpeg workers for heavy encodes or remote URLs, temporary outputs carry a hard **60-minute TTL** and are permanently purged afterward.
-3. **Zero Persistent Media Storage:** Neither incoming video URLs nor uploaded source binaries are ever archived, indexed, or stored permanently.
-4. **No Training on Creator Content:** User files are **never** utilized to train machine learning models or marketing datasets.
-5. **Automated URL & PII Redaction:** Operational logs strip query parameters, authentication headers, and source URLs prior to output.
+1. **100% Offline WebAssembly Suites (PDF, Image, Audio DAW, Dev & Data):** Client-side WASM engines (QPDF, PDF.js, Tesseract, Image canvas, Web Crypto, Pyodide) execute strictly inside your browser tab memory.
+2. **Transparent Network Actions (Stream Extractors & BYO API Keys):** Remote media URL probing and optional bring-your-own API keys in Copilot connect externally ONLY when you invoke them. Worker artifacts carry a hard **60-minute TTL** and purge automatically.
+3. **Zero Persistent Media Storage:** Neither incoming video URLs nor source binaries are archived or indexed permanently.
+4. **No Training on User Content:** User files are **never** used to train models or datasets.
+5. **Automated URL & PII Redaction:** Operational worker logs strip query strings and authentication headers.
 
 ---
 
@@ -121,13 +121,27 @@ When evaluating media processing options, creators and teams must weigh security
 
 ---
 
-## 6. Responsible Disclosure & Security Contacts
+## 6. Content Security Policy (CSP), Network Behavior & Honest Limitations
 
-We welcome responsible security research. If you believe you have discovered a vulnerability in MUXARO:
+### 6.1 CSP & Zero-Tracker Network Posture
+- **Zero Ad or Telemetry Trackers:** Muxaro loads zero third-party ad networks, behavioral pixels, or profiling SDKs.
+- **Explicit External Endpoints Only:** When using offline WASM tools, zero document payloads leave the browser. External requests occur solely when fetching remote media URLs, loading optional client-cached WebGPU/WASM assets, connecting to `localhost` Ollama/LM Studio, or calling your explicitly configured BYO API provider (`generativelanguage.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `openrouter.ai`, `api.groq.com`).
+- **Hardened Frame & Object Policy:** Disallows legacy `<object>` embeds (`object-src 'none'`), enforces strict HTTPS transport, and sandboxes untrusted URL inspection behind SSRF CIDR guards.
+
+### 6.2 Honest Engineering Limitations & Trade-offs
+- **Browser Heap Ceiling (~2 GB RAM):** WebAssembly tabs cannot safely process huge raw 4K/8K timelines (>500 MB) without exhausting tab memory. Use the companion Windows x64 or Android builds for oversized workloads.
+- **Cold-Start WASM & Model Downloads:** Heavy client engines (FFmpeg.wasm ~28 MB, Pyodide Python ~12 MB, OCR language packs, WebGPU quantized weights) download once into browser cache before running offline.
+- **Browser WebGPU Availability:** Local WebGPU LLMs require a modern GPU-enabled browser context (`navigator.gpu`). Unsupported browsers automatically fall back cleanly to offline structured planning, local Ollama/LM Studio, or BYO API keys.
+
+---
+
+## 7. Responsible Disclosure & Release Verification
+
+We welcome responsible security research and open binary verification:
 
 - **Private Security Portal:** Submit details via [GitHub Security Advisories](https://github.com/SubhransuNayak007/muxaro/security/advisories/new).
+- **Public Releases & Checksums:** Inspect release tags and SHA-256 checksums via [GitHub Releases](https://github.com/SubhransuNayak007/muxaro/releases) or verify downloaded installers locally on [Downloads](/downloads).
 - **Target Response Window:** Acknowledgement within **72 hours**; high-priority triage for authentication, SSRF, or data integrity concerns.
-- **Responsible Disclosure Policy:** We commit to timely remediation and will credit contributing researchers in our release changelogs.
 
 ---
 *Published by the MUXARO Engineering & Governance Board. For legal inquiries, consult our [Terms of Service](/terms) and [Privacy Policy](/privacy).*

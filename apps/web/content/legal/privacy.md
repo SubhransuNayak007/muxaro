@@ -23,8 +23,8 @@ We believe that high-utility developer tools and media converters do not need to
 ## 1. Core Privacy Commitments
 
 1. **Zero Tracking Cookies:** We do not use third-party advertising cookies, retargeting pixels, or behavioral tracking beacons.
-2. **100% Browser-Local PDF & Tier-1 Media Processing:** All 38 PDF tools and Tier-1 video/audio tools run inside your browser tab via WebAssembly. Your PDFs and local documents never leave your device (`0 bytes uploaded`), and optional recent history is stored strictly in your own browser's IndexedDB.
-3. **Zero Persistent Server Storage:** When using Cloud FFmpeg workers, uploaded source streams and converted outputs exist solely on ephemeral scratch volumes and are destroyed within 60 minutes of completion.
+2. **100% Offline WebAssembly Suites:** All PDF Studio tools, Image Studio, Audio DAW, Dev/Data utilities, and local Copilot document/Excel tools execute inside your browser tab via WebAssembly. Your local documents never leave your device, and optional history stays strictly in browser storage.
+3. **Explicit Network Operations & Zero Persistent Storage:** Only remote URL extractors and optional BYO API keys contact external servers when you trigger them. Cloud worker streams exist solely on ephemeral scratch volumes and purge automatically within 60 minutes.
 4. **Zero AI Training on User Media:** We **never** inspect, transcribe, fingerprint, or train machine learning models on your files.
 5. **Zero Data Monetization:** We never sell, rent, lease, or share user data or files with data brokers, advertisers, or third parties.
 

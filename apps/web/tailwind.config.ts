@@ -32,8 +32,7 @@ const config: Config = {
           surface: "var(--muxaro-bg-surface)",
         },
 
-        // Core Semantic Surfaces (Light-first consumer workspace)
-        base: "var(--muxaro-bg-base)",
+        // Core Semantic Surfaces (Light-first consumer workspace; keep `base` out of colors so `.text-base` stays font-size only)
         main: "var(--muxaro-bg-base)",
         surface: {
           DEFAULT: "var(--muxaro-bg-surface)",
@@ -51,6 +50,7 @@ const config: Config = {
         content: {
           DEFAULT: "var(--muxaro-text-primary)",
           secondary: "var(--muxaro-text-secondary)",
+          tertiary: "var(--muxaro-text-tertiary)",
           muted: "var(--muxaro-text-tertiary)",
         },
         
@@ -94,10 +94,10 @@ const config: Config = {
         indigo: "var(--muxaro-indigo)",
       },
       fontFamily: {
-        sans: ["var(--font-body)", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-        serif: ["var(--font-display)", "Georgia", "serif"],
-        display: ["var(--font-display)", "Georgia", "serif"],
-        mono: ["var(--font-outlier)", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["var(--font-body)", "Geist", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        serif: ["var(--font-display)", "Geist", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "Geist", "system-ui", "sans-serif"],
+        mono: ["var(--font-outlier)", "Geist Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       borderRadius: {
         sm: "6px",
@@ -129,6 +129,17 @@ const config: Config = {
       },
       maxWidth: {
         sheet: "1312px",
+      },
+      backgroundColor: {
+        base: "var(--muxaro-bg-base)",
+      },
+      borderColor: {
+        base: "var(--muxaro-bg-base)",
+      },
+      opacity: {
+        8: "0.08",
+        12: "0.12",
+        45: "0.45",
       },
     },
   },

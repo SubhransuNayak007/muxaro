@@ -12,23 +12,23 @@
   --motion-duration-hairline: 600ms;
   --motion-duration-tab: 220ms;
 
-  /* Hallmark-Compliant Segmented Indicator Tokens */
-  --motion-indicator-bg-light: #faf9f7;
-  --motion-indicator-bg-dark: #161619;
-  --motion-indicator-border-light: rgba(9, 9, 11, 0.08);
-  --motion-indicator-border-dark: rgba(255, 255, 255, 0.08);
-  --motion-indicator-shadow-light: 0 1px 3px rgba(16, 24, 40, 0.08);
-  --motion-indicator-shadow-dark: 0 1px 3px rgba(0, 0, 0, 0.5);
+  /* Hallmark-Compliant Warm Segmented Indicator Tokens */
+  --motion-indicator-bg-light: var(--muxaro-bg-surface);
+  --motion-indicator-bg-dark: var(--dark-bg-surface);
+  --motion-indicator-border-light: var(--muxaro-border);
+  --motion-indicator-border-dark: var(--dark-border);
+  --motion-indicator-shadow-light: var(--muxaro-shadow-sm);
+  --motion-indicator-shadow-dark: var(--dark-shadow-sm);
 
-  --motion-tab-group-bg-light: #f2f4f7;
-  --motion-tab-group-bg-dark: #111113;
-  --motion-tab-group-border-light: rgba(9, 9, 11, 0.08);
-  --motion-tab-group-border-dark: rgba(255, 255, 255, 0.08);
+  --motion-tab-group-bg-light: var(--muxaro-bg-elevated);
+  --motion-tab-group-bg-dark: var(--dark-bg-elevated);
+  --motion-tab-group-border-light: var(--muxaro-border);
+  --motion-tab-group-border-dark: var(--dark-border);
 
-  --motion-tab-text-light: #475569;
-  --motion-tab-text-dark: #8e8e93;
-  --motion-tab-text-active-light: #0b0b0d;
-  --motion-tab-text-active-dark: #f5f5f7;
+  --motion-tab-text-light: var(--muxaro-text-secondary);
+  --motion-tab-text-dark: var(--dark-text-secondary);
+  --motion-tab-text-active-light: var(--muxaro-text-primary);
+  --motion-tab-text-active-dark: var(--dark-text-primary);
 }
 
 /* -------------------------------------------------------------------------- */

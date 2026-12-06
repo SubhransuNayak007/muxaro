@@ -88,13 +88,38 @@ function assertSafeAssetUrl(rawUrl) {
   throw new Error(`Blocked untrusted worker asset origin: ${parsed.origin}`);
 }
 
+const WORKER_WASM_CACHE = 'muxaro-wasm-runtime-v1';
+
 async function toTypedBlobUrl(url, mimeType) {
   const safeUrl = assertSafeAssetUrl(url);
-  const res = await fetch(safeUrl);
+  if (safeUrl.startsWith('blob:')) return safeUrl;
+
+  let cache = null;
+  if (typeof caches !== 'undefined') {
+    try {
+      cache = await caches.open(WORKER_WASM_CACHE);
+      const cached = await cache.match(safeUrl);
+      if (cached && cached.ok) {
+        const cachedBuf = await cached.arrayBuffer();
+        if (cachedBuf.byteLength > 0) {
+          return URL.createObjectURL(new Blob([cachedBuf], { type: mimeType }));
+        }
+      }
+    } catch {
+      cache = null;
+    }
+  }
+
+  const res = await fetch(safeUrl, { mode: 'cors', credentials: 'omit' });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} fetching ${safeUrl}`);
   }
   const buf = await res.arrayBuffer();
+  if (cache && buf.byteLength > 0) {
+    try {
+      await cache.put(safeUrl, new Response(buf.slice(0), { status: 200, headers: { 'Content-Type': mimeType } }));
+    } catch {}
+  }
   return URL.createObjectURL(new Blob([buf], { type: mimeType }));
 }
 
@@ -227,15 +252,25 @@ async function initFFmpeg(config) {
     cachedCoreSource = null;
     try {
       return await instantiateCoreFromUrls(
-        'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
-        'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
+        'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
+        'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
         'cdn'
       );
-    } catch (cdnErr) {
-      isLoaded = false;
-      ffmpeg = null;
-      coreInstance = null;
-      throw new Error(`Failed to initialize ffmpeg core: ${cdnErr.message || cdnErr}`);
+    } catch (jsdelivrErr) {
+      try {
+        return await instantiateCoreFromUrls(
+          'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
+          'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
+          'cdn'
+        );
+      } catch (cdnErr) {
+        isLoaded = false;
+        ffmpeg = null;
+        coreInstance = null;
+        throw new Error(
+          `Failed to initialize ffmpeg core: ${(cdnErr && cdnErr.message) || cdnErr || (jsdelivrErr && jsdelivrErr.message) || jsdelivrErr}`
+        );
+      }
     }
   }
 }
@@ -361,18 +396,36 @@ async function prepareInputFile(name, source) {
 // Command Execution with Event Dispatch
 // ---------------------------------------------------------------------------
 
-async function runFFmpegArgs(msgId, args) {
-  const onProgress = ({ progress, time }) => {
-    const ratio = Math.max(0, Math.min(1, progress > 1 ? progress / 100 : progress));
+async function runFFmpegArgs(msgId, args, expectedDurationSec = 0) {
+  let targetDur = Number.isFinite(expectedDurationSec) && expectedDurationSec > 0 ? expectedDurationSec : 0;
+  let maxEmittedPct = 8;
+
+  const postProgress = (pct, extra = {}) => {
+    const safePct = Math.max(maxEmittedPct, Math.min(96, Math.round(pct)));
+    maxEmittedPct = safePct;
     self.postMessage({
       id: msgId,
       type: 'progress',
       progress: {
-        ratio,
-        percent: Math.round(ratio * 100),
-        timeSeconds: time ? time / 1000000 : undefined,
+        ratio: safePct / 100,
+        percent: safePct,
+        ...extra,
       },
     });
+  };
+
+  postProgress(maxEmittedPct, { message: 'Starting FFmpeg WebAssembly pass…' });
+
+  const onProgress = ({ progress, time }) => {
+    const timeSec = time ? time / 1000000 : undefined;
+    let computed = maxEmittedPct;
+    if (targetDur > 0 && timeSec && timeSec > 0) {
+      computed = (timeSec / targetDur) * 100;
+    } else if (progress > 0) {
+      const ratio = Math.max(0, Math.min(1, progress > 1 ? progress / 100 : progress));
+      computed = ratio * 100;
+    }
+    postProgress(computed, { timeSeconds: timeSec });
   };
 
   const onLog = ({ message }) => {
@@ -381,6 +434,14 @@ async function runFFmpegArgs(msgId, args) {
       type: 'log',
       message,
     });
+
+    if (targetDur <= 0) {
+      const durMatch = message.match(/Duration:\s*(\d{2}:\d{2}:\d{2}\.?\d*)/i);
+      if (durMatch) {
+        const parsedDur = parseTimeToSec(durMatch[1]);
+        if (parsedDur && parsedDur > 0) targetDur = parsedDur;
+      }
+    }
 
     const speedMatch = message.match(/speed=\s*([\d.]+x)/i);
     const timeMatch = message.match(/time=\s*(\d{2}:\d{2}:\d{2}\.?\d*)/i);
@@ -392,18 +453,17 @@ async function runFFmpegArgs(msgId, args) {
       const speed = speedMatch ? speedMatch[1] : undefined;
       const fps = fpsMatch ? parseFloat(fpsMatch[1]) : undefined;
 
-      self.postMessage({
-        id: msgId,
-        type: 'progress',
-        progress: {
-          ratio: 0.5,
-          percent: 50,
-          timeFormatted,
-          timeSeconds,
-          speed,
-          fps,
-          message,
-        },
+      const computed =
+        targetDur > 0 && typeof timeSeconds === 'number' && timeSeconds > 0
+          ? Math.max(maxEmittedPct, (timeSeconds / targetDur) * 100)
+          : Math.min(92, maxEmittedPct + 4);
+
+      postProgress(computed, {
+        timeFormatted,
+        timeSeconds,
+        speed,
+        fps,
+        message,
       });
     }
   };
@@ -741,15 +801,30 @@ self.onmessage = async (e) => {
     return;
   }
 
-  // 4. EXEC (Arbitrary command line arguments)
+  // 4. EXEC (Arbitrary command line arguments with zero-copy WORKERFS + free-before-read cleanup)
   if (type === 'exec') {
-    const { args, inputFiles, outputFileName, outputMimeType } = payload;
+    const { args, inputFiles, outputFileName, outputMimeType, durationSec } = payload;
+    const preparedInputs = [];
+    const inputPathMap = new Map();
+    const cleanupInputs = async () => {
+      while (preparedInputs.length > 0) {
+        const p = preparedInputs.pop();
+        if (p) await p.cleanup();
+      }
+    };
     try {
       for (const input of inputFiles) {
-        await writeVirtualFile(input.name, input.buffer);
+        const sourceData = input.data ?? input.buffer;
+        const prepared = await prepareInputFile(input.name, sourceData);
+        preparedInputs.push(prepared);
+        inputPathMap.set(input.name, prepared.inputPath);
       }
 
-      await runFFmpegArgs(id, args);
+      const remappedArgs = args.map((arg) => (inputPathMap.has(arg) ? inputPathMap.get(arg) : arg));
+      await runFFmpegArgs(id, remappedArgs, durationSec || 0);
+
+      // Free MEMFS/WORKERFS inputs BEFORE allocating output buffer in JS heap
+      await cleanupInputs();
 
       const outBytes = await readVirtualFile(outputFileName);
       const ext = outputFileName.split('.').pop() || '';
@@ -766,7 +841,7 @@ self.onmessage = async (e) => {
             mimeType: mime,
             sizeBytes: outBytes.byteLength,
             elapsedMs,
-            isStreamCopy: args.includes('copy'),
+            isStreamCopy: remappedArgs.includes('copy'),
           },
         },
         [outBytes.buffer]
@@ -774,9 +849,7 @@ self.onmessage = async (e) => {
     } catch (err) {
       self.postMessage({ id, type: 'error', error: err.message || String(err) });
     } finally {
-      for (const input of inputFiles) {
-        await deleteVirtualFile(input.name);
-      }
+      await cleanupInputs();
       await deleteVirtualFile(outputFileName);
     }
     return;

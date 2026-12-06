@@ -6,8 +6,24 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ['@distube/ytdl-core'],
+  outputFileTracingExcludes: {
+    '*': [
+      'node_modules/onnxruntime-node/**',
+      'node_modules/@huggingface/transformers/**',
+      'node_modules/@mlc-ai/web-llm/**',
+      'node_modules/@ffmpeg/**',
+      'node_modules/tesseract.js/**',
+      'node_modules/@tesseract.js-data/**',
+      'public/ffmpeg/**',
+      'public/vendor/**',
+      '**/*.wasm',
+      '**/*.traineddata',
+      '**/*.map',
+    ],
+  },
   experimental: {
     externalDir: true,
+    optimizePackageImports: ['lucide-react', '@ui-sdk/react', '@ui-sdk/core', 'zod'],
   },
   webpack: (config, { isServer }) => {
     if (!isServer) {
@@ -67,6 +83,15 @@ const nextConfig = {
           {
             key: 'Referrer-Policy',
             value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'Cross-Origin-Opener-Policy',
+            value: 'same-origin',
+          },
+          {
+            key: 'Content-Security-Policy',
+            value:
+              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.ytimg.com https://*.youtube.com https://*.googlevideo.com https://i.ytimg.com; media-src 'self' blob: data: https://*.googlevideo.com https://*.youtube.com; connect-src 'self' https://*.pages.dev https://*.vercel.app https://*.googlevideo.com https://*.youtube.com https://*.ytimg.com https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.groq.com https://huggingface.co https://*.hf.co https://cdn-lfs.huggingface.co https://cdn.jsdelivr.net https://unpkg.com https://tessdata.projectnaptha.com blob: data: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';",
           },
         ],
       },
@@ -132,6 +157,15 @@ const nextConfig = {
           {
             key: 'Cache-Control',
             value: 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000',
+          },
+        ],
+      },
+      {
+        source: '/vendor/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=604800, s-maxage=2592000, stale-while-revalidate=2592000',
           },
         ],
       },

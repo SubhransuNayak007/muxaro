@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { getSiteUrl } from '@/lib/seo';
 
-const CANONICAL_HOST = 'muxaro.app';
+const CANONICAL_HOST = new URL(getSiteUrl()).host;
 
 export function middleware(request: NextRequest) {
   const url = request.nextUrl.clone();
@@ -68,6 +69,6 @@ export const config = {
      * - _next/image (image optimization files)
      * - favicon.ico, brand assets, etc.
      */
-    '/((?!_next/static|_next/image|favicon.ico|brand/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|brand/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|html|txt|xml|webmanifest)$).*)',
   ],
 };

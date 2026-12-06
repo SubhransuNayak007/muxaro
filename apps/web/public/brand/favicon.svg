@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- MUXARO Blueprint Favicon -->
-  <rect width="64" height="64" fill="#1b2a47"/>
-  <path d="M12 50V16L24 33L32 24L40 33L52 16V50" stroke="#f2f4f8" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
-  <line x1="12" y1="52" x2="52" y2="52" stroke="#f2f4f8" stroke-width="3"/>
-  <rect x="29" y="49" width="6" height="6" fill="#f2f4f8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="8" fill="#0B0D14"/>
+  <path d="M6.5 24.5V8.1C6.5 7.45 7.28 7.12 7.74 7.58L14.65 14.49V19.95L10.05 15.35V24.5H6.5Z" fill="#FFFFFF"/>
+  <path d="M25.5 24.5V8.1C25.5 7.45 24.72 7.12 24.26 7.58L16 15.84V21.3L21.95 15.35V24.5H25.5Z" fill="#A1A9B8"/>
 </svg>
