@@ -2,11 +2,13 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ShieldCheck, History } from 'lucide-react';
 import { constructMetadata, buildBreadcrumbsJsonLd } from '@/lib/seo';
-import { PDF_TOOLS_CATALOG } from '@/lib/tools-catalog';
+import { PDF_EXTRA_CATALOG, PDF_TOOLS_CATALOG } from '@/lib/tools-catalog';
 import ToolsCatalogGrid from '@/components/ToolsCatalogGrid';
 
+const TOTAL_PDF = PDF_TOOLS_CATALOG.length + PDF_EXTRA_CATALOG.length;
+
 export const metadata = constructMetadata({
-  title: `${PDF_TOOLS_CATALOG.length} Private Browser PDF Tools | MUXARO`,
+  title: `${TOTAL_PDF} Private Browser PDF Tools | MUXARO`,
   description:
     'Process PDFs 100% locally in your browser with zero server uploads: merge, split, compress, edit, sign, OCR searchable PDF, make fillable forms, protect, and compare.',
   path: '/tools/pdf',
@@ -33,42 +35,44 @@ export default function PdfStudioIndexPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-      <section className="muxaro-hero-surface border-b border-line">
-        <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               href="/tools"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-content-secondary hover:text-content transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-content-secondary hover:text-content transition-colors"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>All Studio Tools</span>
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>All tools</span>
             </Link>
 
-            <Link
-              href="/tools/pdf/recent"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-content hover:bg-surface-elevated"
-            >
-              <History className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Local PDF History</span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-success-bg border border-success/25 text-xs font-medium text-success">
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>0 bytes uploaded</span>
+              </span>
+              <Link
+                href="/tools/pdf/recent"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-line bg-surface text-xs font-medium text-content hover:border-line-hover transition-colors"
+              >
+                <History className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>History</span>
+              </Link>
+            </div>
           </div>
 
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated border border-line text-xs font-medium text-content-secondary mb-4">
-              <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-              <span>{PDF_TOOLS_CATALOG.length} Browser-Local PDF Utilities (0 bytes uploaded)</span>
-            </div>
-            <h1 className="text-3xl sm:text-5xl font-display font-medium text-content tracking-[-0.025em]">
+          <div className="space-y-1.5 max-w-2xl">
+            <h1 className="text-3xl sm:text-4xl font-display font-semibold text-content tracking-[-0.03em]">
               Private PDF Studio
             </h1>
-            <p className="text-base text-content-secondary mt-3 leading-relaxed">
-              Create invoices, edit and sign documents, compress with QPDF WASM, run multi-worker OCR into searchable PDFs, verify PKCS#7 signatures, or batch-process files. Every byte stays on your device.
+            <p className="text-sm text-content-secondary">
+              {TOTAL_PDF} browser-local PDF utilities running inside memory via WASM.
             </p>
           </div>
         </div>
       </section>
 
-      <section className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <section className="muxaro-native-compact-tool max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <ToolsCatalogGrid initialSection="pdf" />
       </section>
     </div>

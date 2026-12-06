@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   ZoomIn,
@@ -31,8 +32,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import PdfToolShell from './PdfToolShell';
-import MuxaroCopilotPanel from '@/components/ai/MuxaroCopilotPanel';
-import type { NormalizedRect } from '@/lib/ai';
+import type { NormalizedRect } from '@/lib/ai/types';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 import { saveOrShareArtifact } from '@/lib/native-bridge';
 import {
@@ -43,6 +43,10 @@ import {
   rotatePdfPages,
   type PdfMetadataValues,
 } from '@/lib/pdf';
+
+const MuxaroCopilotPanel = dynamic(() => import('@/components/ai/MuxaroCopilotPanel'), {
+  ssr: false,
+});
 
 type ReadingTheme = 'day' | 'sepia' | 'night' | 'contrast';
 type SidebarTab = 'thumbs' | 'outline' | 'info';
@@ -88,7 +92,14 @@ export default function PdfCanvasViewer() {
   const [basePageDims, setBasePageDims] = useState<{ w: number; h: number } | null>(null);
   const [readingTheme, setReadingTheme] = useState<ReadingTheme>('day');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('thumbs');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setSidebarOpen(false);
+    }
+  }, []);
 
   const [meta, setMeta] = useState<PdfMetadataValues | null>(null);
   const [thumbs, setThumbs] = useState<Array<{ pageNumber: number; dataUrl: string }>>([]);
@@ -339,229 +350,258 @@ export default function PdfCanvasViewer() {
     >
       {file && (
         <div className="space-y-3.5">
-          {/* Primary Action & Handoff Toolbar (PDF Expert + PDFgear style) */}
-          <div className="p-3 rounded-2xl border border-line bg-surface flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen((v) => !v)}
-                aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                className="p-1.5 rounded-xl border border-line bg-surface-elevated text-content-secondary hover:text-content"
-              >
-                {sidebarOpen ? (
-                  <PanelLeftClose className="w-4 h-4" />
-                ) : (
-                  <PanelLeftOpen className="w-4 h-4" />
-                )}
-              </button>
-
-              <span className="text-[11px] font-semibold text-content-secondary px-1">
-                {isDirtyBuffer ? 'Modified buffer:' : 'Tools:'}
-              </span>
-
-              {READER_ACTION_BAR.map(({ href, label, Icon }) => (
+          {/* Primary Action & Handoff Toolbar (Mobile-First Compact + Expandable Tools Drawer) */}
+          <div className="p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-line bg-surface space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <button
-                  key={href}
                   type="button"
-                  onClick={() => handoffTo(href)}
-                  className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-elevated hover:bg-brand hover:text-white hover:border-brand text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  onClick={() => setSidebarOpen((v) => !v)}
+                  aria-label={sidebarOpen ? 'Hide pages drawer' : 'Show pages drawer'}
+                  className={`min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
+                    sidebarOpen
+                      ? 'border-brand/40 bg-brand/10 text-brand'
+                      : 'border-line bg-surface-elevated text-content-secondary hover:text-content'
+                  }`}
                 >
-                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{label}</span>
+                  {sidebarOpen ? (
+                    <PanelLeftClose className="w-4 h-4" />
+                  ) : (
+                    <PanelLeftOpen className="w-4 h-4" />
+                  )}
+                  <span className="sm:hidden">Pages</span>
                 </button>
-              ))}
 
-              <button
-                type="button"
-                onClick={handleQuickRotatePage}
-                disabled={rendering}
-                title="Rotate current page 90° clockwise"
-                className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-elevated hover:bg-surface-interactive text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
-              >
-                <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Rotate</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen((v) => !v)}
+                  aria-expanded={mobileToolsOpen}
+                  className={`md:hidden min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                    mobileToolsOpen
+                      ? 'border-brand bg-brand/10 text-brand'
+                      : 'border-line bg-surface-elevated text-content'
+                  }`}
+                >
+                  <span>Tools &amp; Modes</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void saveOrShareArtifact(file, file.name, file.name)}
-                className="px-2.5 py-1.5 rounded-xl bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Save Copy</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void saveOrShareArtifact(file, file.name, file.name)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg sm:rounded-xl bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Save</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setCopilotOpen((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  copilotOpen
-                    ? 'border-brand/40 bg-brand/10 text-brand'
-                    : 'border-line bg-surface-elevated text-content hover:border-line-hover'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                <span>Assistant</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setCopilotOpen((v) => !v)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg sm:rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    copilotOpen
+                      ? 'border-brand/40 bg-brand/10 text-brand'
+                      : 'border-line bg-surface-elevated text-content hover:border-line-hover'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                  <span>Assistant</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Page Jump */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={pageNumber <= 1}
+                    onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+                    className="p-1.5 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const n = Math.max(1, Math.min(numPages || 1, Number(pageInput) || 1));
+                      setPageNumber(n);
+                    }}
+                    className="flex items-center gap-1 text-xs font-mono"
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={pageInput}
+                      onChange={(e) => setPageInput(e.target.value)}
+                      aria-label="Page number"
+                      className="w-10 text-center py-1 rounded-md border border-line bg-surface-elevated text-xs text-content"
+                    />
+                    <span className="text-content-secondary tabular-nums">/{numPages || '—'}</span>
+                  </form>
+                  <button
+                    type="button"
+                    disabled={pageNumber >= numPages}
+                    onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
+                    className="p-1.5 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
+                    aria-label="Next page"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Fit & Zoom */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleFitWidth}
+                    title="Fit width"
+                    className="p-1.5 rounded-lg border border-line bg-surface-elevated text-content-secondary hover:text-content"
+                    aria-label="Fit width"
+                  >
+                    <MoveHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFitPage}
+                    title="Fit page"
+                    className="hidden sm:inline-flex p-1.5 rounded-lg border border-line bg-surface-elevated text-content-secondary hover:text-content"
+                    aria-label="Fit page"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.2).toFixed(2))))}
+                    className="p-1.5 rounded-lg border border-line bg-surface-elevated"
+                    aria-label="Zoom out"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-mono px-1 tabular-nums">{Math.round(zoom * 100)}%</span>
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))))}
+                    className="p-1.5 rounded-lg border border-line bg-surface-elevated"
+                    aria-label="Zoom in"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {/* Reading Modes, Search, Pagination & Fit/Zoom */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Reading Theme Switcher (Day / Sepia / Night / High Contrast) */}
-              <div
-                className="inline-flex items-center rounded-xl border border-line bg-surface-elevated p-0.5 gap-0.5"
-                role="group"
-                aria-label="Reading theme"
-              >
-                {(
-                  [
-                    { id: 'day', label: 'Day', icon: Sun },
-                    { id: 'sepia', label: 'Sepia', icon: BookOpen },
-                    { id: 'night', label: 'Night', icon: Moon },
-                    { id: 'contrast', label: 'Contrast', icon: Contrast },
-                  ] as const
-                ).map(({ id, label, icon: Icon }) => (
+            {/* Expandable Tools, Reading Modes & Text Search Row (always visible on md+) */}
+            <div
+              className={`${
+                mobileToolsOpen ? 'flex' : 'hidden md:flex'
+              } flex-wrap items-center justify-between gap-2 pt-2 border-t border-line`}
+            >
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="text-[11px] font-semibold text-content-secondary px-1">
+                  {isDirtyBuffer ? 'Modified buffer:' : 'Tools:'}
+                </span>
+
+                {READER_ACTION_BAR.map(({ href, label, Icon }) => (
                   <button
-                    key={id}
+                    key={href}
                     type="button"
-                    onClick={() => setReadingTheme(id)}
-                    title={`${label} reading mode`}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ${
-                      readingTheme === id
-                        ? 'bg-brand text-white'
-                        : 'text-content-secondary hover:text-content'
-                    }`}
+                    onClick={() => handoffTo(href)}
+                    className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated hover:bg-brand hover:text-white hover:border-brand text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                   >
-                    <Icon className="w-3 h-3" aria-hidden="true" />
-                    <span className="hidden xl:inline">{label}</span>
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{label}</span>
                   </button>
                 ))}
-              </div>
 
-              {/* Text Search */}
-              <div className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleSearch();
-                    }
-                  }}
-                  placeholder="Find text…"
-                  className="px-2.5 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs text-content w-32"
-                />
                 <button
                   type="button"
-                  onClick={handleSearch}
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated"
-                  aria-label="Search text"
+                  onClick={handleQuickRotatePage}
+                  disabled={rendering}
+                  title="Rotate current page 90° clockwise"
+                  className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated hover:bg-surface-interactive text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
                 >
-                  <Search className="w-3.5 h-3.5" />
+                  <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Rotate</span>
                 </button>
-                {matchingPages.length > 0 && (
-                  <div className="inline-flex items-center gap-1 text-[11px] text-brand font-medium">
-                    <span>
-                      {matchCursor + 1}/{matchingPages.length}
-                    </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div
+                  className="inline-flex items-center rounded-xl border border-line bg-surface-elevated p-0.5 gap-0.5"
+                  role="group"
+                  aria-label="Reading theme"
+                >
+                  {(
+                    [
+                      { id: 'day', label: 'Day', icon: Sun },
+                      { id: 'sepia', label: 'Sepia', icon: BookOpen },
+                      { id: 'night', label: 'Night', icon: Moon },
+                      { id: 'contrast', label: 'Contrast', icon: Contrast },
+                    ] as const
+                  ).map(({ id, label, icon: Icon }) => (
                     <button
+                      key={id}
                       type="button"
-                      onClick={() => jumpMatch(1)}
-                      className="px-1.5 py-0.5 rounded bg-brand/10 hover:bg-brand/20"
+                      onClick={() => setReadingTheme(id)}
+                      title={`${label} reading mode`}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ${
+                        readingTheme === id
+                          ? 'bg-brand text-white'
+                          : 'text-content-secondary hover:text-content'
+                      }`}
                     >
-                      Next
+                      <Icon className="w-3 h-3" aria-hidden="true" />
+                      <span className="hidden xl:inline">{label}</span>
                     </button>
-                  </div>
-                )}
-              </div>
+                  ))}
+                </div>
 
-              {/* Page Jump */}
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={pageNumber <= 1}
-                  onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const n = Math.max(1, Math.min(numPages || 1, Number(pageInput) || 1));
-                    setPageNumber(n);
-                  }}
-                  className="flex items-center gap-1 text-xs font-mono"
-                >
+                {/* Text Search */}
+                <div className="flex items-center gap-1 flex-1 sm:flex-none min-w-0">
                   <input
                     type="text"
-                    inputMode="numeric"
-                    value={pageInput}
-                    onChange={(e) => setPageInput(e.target.value)}
-                    aria-label="Page number"
-                    className="w-10 text-center py-1 rounded-md border border-line bg-surface-elevated text-xs text-content"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSearch();
+                      }
+                    }}
+                    placeholder="Find text…"
+                    className="px-2.5 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs text-content flex-1 min-w-[96px] sm:w-32 sm:flex-none"
                   />
-                  <span className="text-content-secondary">/{numPages || '—'}</span>
-                </form>
-                <button
-                  type="button"
-                  disabled={pageNumber >= numPages}
-                  onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Fit & Zoom */}
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleFitWidth}
-                  title="Fit width"
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated text-content-secondary hover:text-content"
-                  aria-label="Fit width"
-                >
-                  <MoveHorizontal className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFitPage}
-                  title="Fit page"
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated text-content-secondary hover:text-content"
-                  aria-label="Fit page"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.2).toFixed(2))))}
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated"
-                  aria-label="Zoom out"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <span className="text-xs font-mono px-1 tabular-nums">{Math.round(zoom * 100)}%</span>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))))}
-                  className="p-1.5 rounded-lg border border-line bg-surface-elevated"
-                  aria-label="Zoom in"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleSearch}
+                    className="p-1.5 rounded-lg border border-line bg-surface-elevated shrink-0"
+                    aria-label="Search text"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                  </button>
+                  {matchingPages.length > 0 && (
+                    <div className="inline-flex items-center gap-1 text-[11px] text-brand font-medium shrink-0">
+                      <span>
+                        {matchCursor + 1}/{matchingPages.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => jumpMatch(1)}
+                        className="px-1.5 py-0.5 rounded bg-brand/10 hover:bg-brand/20"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Sidebar Rail: Pages / Outline / Info */}
+            {/* Sidebar Rail: Pages / Outline / Info (Drawer on Mobile, Sticky Rail on Desktop) */}
             {sidebarOpen && (
-              <aside className="hidden lg:flex lg:col-span-2 flex-col gap-2.5 max-h-[700px] overflow-y-auto p-2.5 rounded-2xl border border-line bg-surface">
+              <aside className="flex lg:col-span-2 flex-col gap-2.5 max-h-[280px] lg:max-h-[700px] overflow-y-auto p-2.5 rounded-xl sm:rounded-2xl border border-line bg-surface min-w-0">
                 <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-elevated border border-line">
                   {(
                     [
@@ -588,27 +628,34 @@ export default function PdfCanvasViewer() {
                     <div className="text-[11px] font-semibold text-content-secondary px-1">
                       {numPages} pages
                     </div>
-                    {thumbs.map((t) => (
-                      <button
-                        key={t.pageNumber}
-                        type="button"
-                        onClick={() => setPageNumber(t.pageNumber)}
-                        className={`w-full p-1.5 rounded-xl border text-center transition-colors ${
-                          pageNumber === t.pageNumber
-                            ? 'border-brand ring-2 ring-brand/25 bg-brand/5'
-                            : 'border-line bg-surface-elevated hover:border-line-hover'
-                        }`}
-                      >
-                        <img
-                          src={t.dataUrl}
-                          alt={`Page ${t.pageNumber}`}
-                          className="w-full rounded bg-white"
-                        />
-                        <span className="text-[10px] font-mono text-content-secondary block mt-1">
-                          {t.pageNumber}
-                        </span>
-                      </button>
-                    ))}
+                    <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-1 gap-2">
+                      {thumbs.map((t) => (
+                        <button
+                          key={t.pageNumber}
+                          type="button"
+                          onClick={() => {
+                            setPageNumber(t.pageNumber);
+                            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                              setSidebarOpen(false);
+                            }
+                          }}
+                          className={`w-full p-1.5 rounded-xl border text-center transition-colors ${
+                            pageNumber === t.pageNumber
+                              ? 'border-brand ring-2 ring-brand/25 bg-brand/5'
+                              : 'border-line bg-surface-elevated hover:border-line-hover'
+                          }`}
+                        >
+                          <img
+                            src={t.dataUrl}
+                            alt={`Page ${t.pageNumber}`}
+                            className="w-full rounded bg-white"
+                          />
+                          <span className="text-[10px] font-mono text-content-secondary block mt-1">
+                            {t.pageNumber}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -625,7 +672,12 @@ export default function PdfCanvasViewer() {
                           type="button"
                           disabled={!item.pageNumber}
                           onClick={() => {
-                            if (item.pageNumber) setPageNumber(item.pageNumber);
+                            if (item.pageNumber) {
+                              setPageNumber(item.pageNumber);
+                              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                                setSidebarOpen(false);
+                              }
+                            }
                           }}
                           style={{ paddingLeft: `${8 + item.level * 12}px` }}
                           className="w-full text-left py-1.5 pr-2 rounded-lg text-xs text-content-secondary hover:text-content hover:bg-surface-elevated flex items-center justify-between gap-2 disabled:opacity-50"
@@ -688,7 +740,7 @@ export default function PdfCanvasViewer() {
                     : copilotOpen
                       ? 'lg:col-span-8'
                       : 'lg:col-span-12'
-              } p-4 rounded-2xl border border-line bg-surface-elevated overflow-auto flex flex-col items-center min-h-[520px]`}
+              } p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-line bg-surface-elevated overflow-auto flex flex-col items-center min-h-[320px] sm:min-h-[520px] min-w-0 w-full`}
             >
               {viewerError && (
                 <div className="w-full mb-3 p-3 rounded-xl bg-error-bg border border-error text-error text-xs font-medium">
@@ -701,6 +753,7 @@ export default function PdfCanvasViewer() {
                 )}
                 <canvas
                   ref={canvasRef}
+                  aria-label="Rendered PDF page"
                   style={{ filter: THEME_FILTER[readingTheme] }}
                   className="rounded-lg shadow-md bg-white max-w-full h-auto"
                 />
@@ -724,7 +777,7 @@ export default function PdfCanvasViewer() {
 
             {/* Docked Split-Pane Assistant (never overlaps canvas) */}
             {copilotOpen && (
-              <div className="lg:col-span-4 h-[680px]">
+              <div className="lg:col-span-4 h-[520px] sm:h-[600px] lg:h-[680px] min-w-0">
                 <MuxaroCopilotPanel
                   open={copilotOpen}
                   onClose={() => setCopilotOpen(false)}
@@ -738,6 +791,7 @@ export default function PdfCanvasViewer() {
                     setFile(updated);
                     setIsDirtyBuffer(true);
                     setCitationHighlight(null);
+                    setArtifactFromFile(updated, 'pdf', '/tools/pdf/view');
                   }}
                 />
               </div>

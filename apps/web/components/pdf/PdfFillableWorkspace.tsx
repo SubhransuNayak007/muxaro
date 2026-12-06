@@ -272,7 +272,7 @@ export default function PdfFillableWorkspace() {
                   );
                 }}
               >
-                <canvas ref={canvasRef} className="block max-w-full h-auto" />
+                <canvas ref={canvasRef} aria-label="Fillable PDF form canvas" className="block max-w-full h-auto" />
                 {pageFields.map((fld) => (
                   <div
                     key={fld.id}

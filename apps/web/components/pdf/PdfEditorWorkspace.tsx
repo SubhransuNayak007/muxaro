@@ -610,10 +610,10 @@ export default function PdfEditorWorkspace() {
             </div>
           )}
           {/* Primary Toolbar */}
-          <div className="p-3 rounded-2xl border border-line bg-surface flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-line bg-surface flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
               {[
-                { kind: 'edit-text' as const, label: 'Edit Existing Text', Icon: MousePointerClick },
+                { kind: 'edit-text' as const, label: 'Edit Text', Icon: MousePointerClick },
                 { kind: 'text' as const, label: 'Add Text', Icon: Type },
                 { kind: 'whiteout' as const, label: 'Whiteout', Icon: Eraser },
                 { kind: 'redact' as const, label: 'Blackout', Icon: Square },
@@ -630,19 +630,19 @@ export default function PdfEditorWorkspace() {
                     setActiveTool(kind);
                     if (kind !== 'edit-text') setEditingSpan(null);
                   }}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border ${
+                  className={`px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 border ${
                     activeTool === kind
                       ? 'bg-brand text-white border-brand'
                       : 'bg-surface-elevated text-content border-line hover:bg-surface-muted'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               ))}
 
-              <label className="px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border border-line bg-surface-elevated text-content cursor-pointer hover:bg-surface-muted">
-                <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+              <label className="px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 border border-line bg-surface-elevated text-content cursor-pointer hover:bg-surface-muted">
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Image</span>
                 <input
                   type="file"
@@ -653,11 +653,11 @@ export default function PdfEditorWorkspace() {
               </label>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto justify-between sm:justify-end">
               <select
                 value={fontFamily}
                 onChange={(e) => setFontFamily(e.target.value as PdfStandardFontChoice)}
-                className="px-2 py-1 rounded-lg border border-line bg-surface-elevated text-xs text-content"
+                className="px-2 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs text-content min-w-0 max-w-[140px]"
                 aria-label="Font family"
               >
                 <option value="helvetica">Helvetica / Sans</option>
@@ -669,14 +669,14 @@ export default function PdfEditorWorkspace() {
                 value={drawColor}
                 onChange={(e) => setDrawColor(e.target.value)}
                 aria-label="Color"
-                className="w-8 h-8 rounded-lg border border-line cursor-pointer"
+                className="w-8 h-8 rounded-lg border border-line cursor-pointer shrink-0"
               />
               <button
                 type="button"
                 onClick={() => setShowEditHighlights((v) => !v)}
                 aria-pressed={showEditHighlights}
                 title="Highlight edited regions"
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${
+                className={`px-2 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 ${
                   showEditHighlights
                     ? 'bg-brand text-white border-brand'
                     : 'bg-surface-elevated text-content-secondary border-line hover:text-content'
@@ -687,29 +687,31 @@ export default function PdfEditorWorkspace() {
                 ) : (
                   <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-                <span>Show edits</span>
+                <span className="hidden sm:inline">Show edits</span>
               </button>
 
-              <button
-                type="button"
-                disabled={history.length === 0}
-                onClick={undo}
-                aria-label="Undo"
-                className="p-2 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                disabled={redoStack.length === 0}
-                onClick={redo}
-                aria-label="Redo"
-                className="p-2 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={history.length === 0}
+                  onClick={undo}
+                  aria-label="Undo"
+                  className="p-1.5 sm:p-2 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
+                >
+                  <Undo2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={redoStack.length === 0}
+                  onClick={redo}
+                  aria-label="Redo"
+                  className="p-1.5 sm:p-2 rounded-lg border border-line bg-surface-elevated disabled:opacity-40"
+                >
+                  <Redo2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                </button>
+              </div>
 
-              <div className="flex items-center gap-1 ml-1">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   disabled={pageNumber <= 1}
@@ -723,7 +725,7 @@ export default function PdfEditorWorkspace() {
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-mono px-1.5">
+                <span className="text-xs font-mono px-1.5 tabular-nums">
                   {pageNumber}/{numPages || 1}
                 </span>
                 <button
@@ -744,7 +746,7 @@ export default function PdfEditorWorkspace() {
           </div>
 
           {/* Sejda-style Find & Replace Bar */}
-          <div className="p-3 rounded-2xl border border-line bg-surface flex flex-wrap items-center gap-2">
+          <div className="p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-line bg-surface flex flex-wrap items-center gap-2">
             <SearchCode className="w-4 h-4 text-content-secondary shrink-0" aria-hidden="true" />
             <input
               type="text"
@@ -754,7 +756,7 @@ export default function PdfEditorWorkspace() {
                 setFindText(e.target.value);
                 setReplaceNotice(null);
               }}
-              className="px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-xs text-content w-44"
+              className="flex-1 min-w-[120px] sm:flex-none sm:w-44 px-3 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs text-content"
             />
             <button
               type="button"
@@ -774,7 +776,7 @@ export default function PdfEditorWorkspace() {
               placeholder="Replace with…"
               value={replaceText}
               onChange={(e) => setReplaceText(e.target.value)}
-              className="px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-xs text-content w-44"
+              className="flex-1 min-w-[120px] sm:flex-none sm:w-44 px-3 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs text-content"
             />
 
             {findText.trim() && (
@@ -846,7 +848,11 @@ export default function PdfEditorWorkspace() {
                   );
                 }}
               >
-                <canvas ref={canvasRef} className="block max-w-full h-auto" />
+                <canvas
+                  ref={canvasRef}
+                  aria-label="Editable PDF page canvas"
+                  className="block max-w-full h-auto"
+                />
 
                 {/* Existing Detected Text Spans (WYSIWYG Inline Editing) */}
                 {activeTool === 'edit-text' &&
@@ -909,7 +915,7 @@ export default function PdfEditorWorkspace() {
                               fontWeight: weightVal,
                               fontStyle: editingSpan.italic ? 'italic' : 'normal',
                               color: editingSpan.color,
-                              backgroundColor: editingSpan.bgColor || '#ffffff',
+                              ...(editingSpan.bgColor ? { backgroundColor: editingSpan.bgColor } : {}),
                               ...(editingSpan.bgSliceDataUrl
                                 ? {
                                     backgroundImage: `url("${editingSpan.bgSliceDataUrl}")`,
@@ -921,12 +927,14 @@ export default function PdfEditorWorkspace() {
                               padding: 0,
                               margin: 0,
                             }}
-                            className="w-full h-full border-0 outline-1 outline-dashed outline-brand bg-transparent"
+                            className={`w-full h-full border-0 outline-1 outline-dashed outline-brand ${
+                              editingSpan.bgColor ? 'bg-transparent' : 'bg-white'
+                            }`}
                           />
                           {/* Compact inline quick-action bar */}
                           <div
                             data-inline-toolbar="true"
-                            className="absolute left-0 top-full mt-1 z-40 flex items-center gap-1 px-1.5 py-1 rounded-lg border border-line bg-surface shadow-lg text-xs whitespace-nowrap"
+                            className="absolute left-0 top-full mt-1 z-40 flex flex-wrap items-center gap-1 px-1.5 py-1 rounded-lg border border-line bg-surface shadow-lg text-xs max-w-[calc(100vw-3rem)]"
                           >
                             <button
                               type="button"
@@ -1015,7 +1023,7 @@ export default function PdfEditorWorkspace() {
                           boxShadow: 'none',
                           ...(activeEdit
                             ? {
-                                backgroundColor: activeEdit.bgColor || '#ffffff',
+                                ...(activeEdit.bgColor ? { backgroundColor: activeEdit.bgColor } : {}),
                                 ...(activeEdit.bgSliceDataUrl
                                   ? {
                                       backgroundImage: `url("${activeEdit.bgSliceDataUrl}")`,
@@ -1037,7 +1045,7 @@ export default function PdfEditorWorkspace() {
                         }}
                         className={`absolute text-left leading-none flex items-center ${
                           activeEdit
-                            ? `whitespace-nowrap ${
+                            ? `whitespace-nowrap ${activeEdit.bgColor ? '' : 'bg-white'} ${
                                 showEditHighlights
                                   ? 'outline-1 outline-dashed outline-brand/85'
                                   : 'hover:outline-1 hover:outline-dashed hover:outline-brand/60'
@@ -1069,7 +1077,7 @@ export default function PdfEditorWorkspace() {
                         minWidth: `${ed.width * 100}%`,
                         width: 'max-content',
                         height: `${ed.height * 100}%`,
-                        backgroundColor: ed.bgColor || '#ffffff',
+                        ...(ed.bgColor ? { backgroundColor: ed.bgColor } : {}),
                         ...(ed.bgSliceDataUrl
                           ? {
                               backgroundImage: `url("${ed.bgSliceDataUrl}")`,
@@ -1087,6 +1095,8 @@ export default function PdfEditorWorkspace() {
                         border: 'none',
                       }}
                       className={`absolute whitespace-nowrap pointer-events-none flex items-center ${
+                        ed.bgColor ? '' : 'bg-white'
+                      } ${
                         showEditHighlights ? 'outline-1 outline-dashed outline-brand/70' : ''
                       }`}
                     >
@@ -1196,9 +1206,9 @@ export default function PdfEditorWorkspace() {
                       top: `${el.y * 100}%`,
                       width: `${el.width * 100}%`,
                       height: `${el.height * 100}%`,
-                      borderColor: el.id === selectedId ? '#5562F0' : el.color || '#5562F0',
+                      ...(el.id !== selectedId && el.color ? { borderColor: el.color } : {}),
                     }}
-                    className={`absolute z-20 flex items-center justify-center cursor-pointer ${
+                    className={`absolute z-20 flex items-center justify-center cursor-pointer border-brand ${
                       el.id === selectedId ? 'ring-2 ring-brand' : ''
                     } ${el.kind === 'redact' ? 'bg-black' : ''} ${
                       el.kind === 'whiteout' ? 'bg-white border border-dashed border-gray-400' : ''
@@ -1209,11 +1219,11 @@ export default function PdfEditorWorkspace() {
                     {(el.kind === 'text' || el.kind === 'link') && (
                       <span
                         style={{
-                          color: el.color || '#000',
+                          ...(el.color ? { color: el.color } : {}),
                           fontSize: `${proportionalPx(el.fontSize || 13)}px`,
                           fontFamily: cssFontForEdit(el.fontFamily || 'helvetica'),
                         }}
-                        className={`w-full h-full px-1 leading-tight overflow-hidden bg-white/85 border border-dashed border-black/20 ${
+                        className={`w-full h-full px-1 leading-tight overflow-hidden bg-white/85 border border-dashed border-black/20 text-black ${
                           el.kind === 'link' ? 'underline text-blue-600' : ''
                         }`}
                       >
@@ -1229,8 +1239,8 @@ export default function PdfEditorWorkspace() {
                     )}
                     {(el.kind === 'line' || el.kind === 'arrow') && (
                       <div
-                        style={{ backgroundColor: el.color || '#5562F0' }}
-                        className="w-full h-0.5"
+                        style={el.color ? { backgroundColor: el.color } : undefined}
+                        className="w-full h-0.5 bg-brand"
                       />
                     )}
                   </div>
@@ -1614,10 +1624,11 @@ export default function PdfEditorWorkspace() {
                       ? 'Hover & click any text on the PDF to edit it inline.'
                       : `Click anywhere on the page to place a ${activeTool}.`}
                   </div>
-                  <p>
-                    {inlineEdits.length} inline text edit(s) · {elements.length} overlay(s) ·{' '}
-                    {existingLinkEdits.length} link edit(s)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>{inlineEdits.length} inline text edit(s)</span>
+                    <span>{elements.length} overlay(s)</span>
+                    <span>{existingLinkEdits.length} link edit(s)</span>
+                  </div>
 
                   {pageLinks.length > 0 && (
                     <div className="pt-2 border-t border-line space-y-1.5">

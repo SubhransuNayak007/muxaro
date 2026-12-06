@@ -27,7 +27,6 @@ import {
   Redo2,
   ShieldAlert,
 } from 'lucide-react';
-import { PDFDocument } from 'pdf-lib';
 import PdfToolShell from './PdfToolShell';
 import PdfPageGrid from './PdfPageGrid';
 import { formatBytes } from '@/lib/formatters';
@@ -839,8 +838,8 @@ export function PdfSplitTool() {
                     <span className="truncate text-content font-medium">
                       {b.title || `Chapter ${idx + 1}`}
                     </span>
-                    <span className="font-mono text-[11px] text-content-secondary shrink-0">
-                      p.{b.startPage}–{b.endPage}
+                    <span className="font-mono tabular-nums text-[11px] text-content-secondary shrink-0">
+                      p.{b.startPage} to {b.endPage}
                     </span>
                   </div>
                 ))}
@@ -1211,6 +1210,7 @@ export function PdfReorderPagesTool() {
     const widthPt = refSlot?.widthPt || 595.28;
     const heightPt = refSlot?.heightPt || 841.89;
 
+    const { PDFDocument } = await import('pdf-lib');
     const blankDoc = await PDFDocument.create();
     blankDoc.addPage([widthPt, heightPt]);
     const bytes = await blankDoc.save();
@@ -2090,15 +2090,16 @@ export function PdfCropTool() {
             onPointerLeave={() => setDragEdge(null)}
             className="relative inline-block shadow-lg bg-white select-none"
           >
-            <canvas ref={canvasRef} className="block max-w-full h-auto" />
+            <canvas ref={canvasRef} aria-label="PDF page crop preview" className="block max-w-full h-auto" />
             <div
               style={{
                 top: `${activeMargins.top}%`,
                 right: `${activeMargins.right}%`,
                 bottom: `${activeMargins.bottom}%`,
                 left: `${activeMargins.left}%`,
+                boxShadow: '0 0 0 9999px var(--muxaro-scrim-overlay)',
               }}
-              className="absolute border-2 border-dashed border-brand bg-brand/5 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+              className="absolute border-2 border-dashed border-brand bg-brand/5"
             >
               <button
                 type="button"

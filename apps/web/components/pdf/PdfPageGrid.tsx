@@ -241,7 +241,7 @@ export default function PdfPageGrid({
                     <span className="w-8 h-8 rounded-full bg-error text-white flex items-center justify-center shadow">
                       <X className="w-4 h-4" aria-hidden="true" />
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-error text-white text-[10px] font-bold tracking-wide uppercase">
+                    <span className="px-2 py-0.5 rounded bg-error text-white text-[11px] font-semibold">
                       Delete
                     </span>
                   </span>

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  UploadCloud,
+  FolderOpen,
   AlertCircle,
   Loader2,
   X,
@@ -20,6 +20,7 @@ import {
 } from '@/lib/pdf';
 import UnifiedToolWorkspace from '@/components/studio/UnifiedToolWorkspace';
 import WorkspaceResultCard from '@/components/studio/WorkspaceResultCard';
+import { DooFolderIcon } from '@/components/icons/DooIcons';
 
 const PDF_CHAIN_TARGETS = [
   { href: '/tools/pdf/compress', label: 'Compress' },
@@ -52,6 +53,17 @@ export interface PdfToolShellProps {
   children: React.ReactNode;
 }
 
+function doesArtifactMatchPdfAccept(art: OpenedArtifact, acceptAttr: string): boolean {
+  const acc = acceptAttr.toLowerCase();
+  if (!acc || acc.includes('*/*')) return true;
+  if (art.domain === 'pdf' && acc.includes('pdf')) return true;
+  if (art.domain === 'image' && (acc.includes('image') || /\.(png|jpe?g|webp|bmp|gif)/i.test(acc))) {
+    return true;
+  }
+  const ext = `.${art.file.name.split('.').pop()?.toLowerCase() || ''}`;
+  return ext.length > 1 && acc.includes(ext);
+}
+
 /**
  * Unified Browser-Local PDF Studio Shell backed by UnifiedToolWorkspace:
  * - Persistent Session File Shelf + 1-click OpenedArtifact handoff
@@ -82,7 +94,9 @@ export default function PdfToolShell({
   const { artifact, setArtifactFromBlob, setArtifactFromFile } = useOpenedArtifact();
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const consumedHandoffRef = useRef(false);
+  const dismissedArtifactIdRef = useRef<string | null>(null);
+  const recordedResultUrlRef = useRef<string | null>(null);
+  const prevSelectedLenRef = useRef<number>(selectedFiles.length);
 
   const [dragActive, setDragActive] = useState(false);
   const [running, setRunning] = useState(false);
@@ -99,16 +113,56 @@ export default function PdfToolShell({
 
   const activeResult = externalResult ?? internalResult;
 
-  // Auto-consume handoff when navigated with ?handoff=1
+  const recordCompletedOutput = (res: PdfProcessResult) => {
+    if (!res?.blob || !res.url || recordedResultUrlRef.current === res.url) return;
+    recordedResultUrlRef.current = res.url;
+    const outDomain: OpenedArtifact['domain'] | null = res.mimeType?.startsWith('image/')
+      ? 'image'
+      : res.mimeType === 'application/pdf' || /\.pdf$/i.test(res.fileName)
+        ? 'pdf'
+        : null;
+    if (outDomain) {
+      setArtifactFromBlob(res.blob, res.fileName, outDomain, currentHref);
+    }
+    if (!res.skippedCompression) {
+      void saveWorkspaceOutput({
+        fileName: res.fileName,
+        toolName: title,
+        toolHref: currentHref,
+        domain: 'pdf',
+        mimeType: res.mimeType,
+        sizeBytes: res.sizeBytes,
+        blob: res.blob,
+      });
+    }
+  };
+
   useEffect(() => {
-    if (consumedHandoffRef.current) return;
-    if (typeof window === 'undefined' || !onFilesSelected) return;
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.get('handoff') === '1' && artifact?.file && artifact.domain === 'pdf') {
-      consumedHandoffRef.current = true;
+    if (externalResult) {
+      recordCompletedOutput(externalResult);
+    }
+  }, [externalResult]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Track user-cleared selection per tool and auto-hydrate compatible active session artifacts
+  useEffect(() => {
+    if (selectedFiles.length > 0) {
+      dismissedArtifactIdRef.current = null;
+      prevSelectedLenRef.current = selectedFiles.length;
+      return;
+    }
+    if (prevSelectedLenRef.current > 0 && selectedFiles.length === 0 && artifact?.id) {
+      dismissedArtifactIdRef.current = artifact.id;
+    }
+    prevSelectedLenRef.current = 0;
+
+    if (!onFilesSelected || !artifact?.file) return;
+    const isHandoff = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('handoff') === '1';
+    if (!isHandoff && dismissedArtifactIdRef.current === artifact.id) return;
+    if (doesArtifactMatchPdfAccept(artifact, accept)) {
+      dismissedArtifactIdRef.current = artifact.id;
       onFilesSelected([artifact.file]);
     }
-  }, [artifact, onFilesSelected]);
+  }, [artifact, selectedFiles.length, accept, onFilesSelected]);
 
   const prevInternalUrlRef = useRef<string | null>(null);
 
@@ -132,6 +186,7 @@ export default function PdfToolShell({
 
   const acceptFiles = (list: FileList | null) => {
     if (!list || list.length === 0 || !onFilesSelected) return;
+    dismissedArtifactIdRef.current = null;
     setErrorMsg(null);
     setInternalResult(null);
     onClearExternalResult?.();
@@ -147,6 +202,7 @@ export default function PdfToolShell({
   const handleUseArtifact = (targetArtifact?: OpenedArtifact) => {
     const item = targetArtifact ?? artifact;
     if (!item?.file || !onFilesSelected) return;
+    dismissedArtifactIdRef.current = null;
     setErrorMsg(null);
     setInternalResult(null);
     onClearExternalResult?.();
@@ -178,17 +234,7 @@ export default function PdfToolShell({
 
       if (res) {
         setInternalResult(res);
-        if (!res.skippedCompression) {
-          void saveWorkspaceOutput({
-            fileName: res.fileName,
-            toolName: title,
-            toolHref: currentHref,
-            domain: 'pdf',
-            mimeType: res.mimeType,
-            sizeBytes: res.sizeBytes,
-            blob: res.blob,
-          });
-        }
+        recordCompletedOutput(res);
       }
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
@@ -210,6 +256,40 @@ export default function PdfToolShell({
     return targetName.endsWith(ext) && !/[<>:"/\\|?*\x00-\x1f]/.test(targetName)
       ? targetName
       : `${safeStem}${ext}`;
+  };
+
+  const handleLoadSamplePdf = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!onFilesSelected) return;
+    try {
+      const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+      const pdfDoc = await PDFDocument.create();
+      const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      for (let p = 1; p <= 2; p += 1) {
+        const page = pdfDoc.addPage([612, 792]);
+        page.drawText(`MUXARO Local Studio — Sample PDF (Page ${p} of 2)`, {
+          x: 48,
+          y: 720,
+          size: 16,
+          font: bold,
+          color: rgb(0.08, 0.1, 0.16),
+        });
+        page.drawText(
+          'Processed 100% inside your browser tab via WebAssembly. Try compressing, rotating, merging, or redacting.',
+          { x: 48, y: 684, size: 10.5, font: regular, color: rgb(0.25, 0.3, 0.4) }
+        );
+      }
+      const bytes = await pdfDoc.save();
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const sampleFile = new File([copy], 'muxaro-sample-document.pdf', { type: 'application/pdf' });
+      setErrorMsg(null);
+      setInternalResult(null);
+      onClearExternalResult?.();
+      setArtifactFromFile(sampleFile, 'pdf', currentHref);
+      onFilesSelected(multiple ? [...selectedFiles, sampleFile] : [sampleFile]);
+    } catch {}
   };
 
   const handleDownload = async (requestedName: string) => {
@@ -261,9 +341,10 @@ export default function PdfToolShell({
   const isPdfResult = activeResult?.mimeType === 'application/pdf';
   const showHandoffBanner =
     Boolean(onFilesSelected) &&
-    artifact?.domain === 'pdf' &&
+    Boolean(artifact) &&
+    doesArtifactMatchPdfAccept(artifact!, accept) &&
     selectedFiles.length === 0 &&
-    artifact.sourceToolHref !== currentHref;
+    artifact!.sourceToolHref !== currentHref;
 
   return (
     <UnifiedToolWorkspace
@@ -275,7 +356,7 @@ export default function PdfToolShell({
       backLabel="All PDF Tools"
       historyHref="/tools/pdf/recent"
       historyLabel="Local History"
-      statusLabel={isNativeApp ? 'On-Device Local Engine · 100% Offline' : 'Browser Local, 0 bytes uploaded'}
+      statusLabel={isNativeApp ? 'On-Device Local Engine (100% Offline)' : '100% Offline (WASM)'}
       statusTone="local"
       activeLoadedNames={selectedFiles.map((f) => f.name)}
       onSelectSessionArtifact={
@@ -346,10 +427,8 @@ export default function PdfToolShell({
               setDragActive(false);
               acceptFiles(e.dataTransfer.files);
             }}
-            className={`rounded-2xl border-2 border-dashed transition-colors p-5 sm:p-6 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-              dragActive
-                ? 'border-brand bg-brand/5'
-                : 'border-line bg-surface hover:border-line-hover'
+            className={`ios-dropzone rounded-[22px] p-5 sm:p-6 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+              dragActive ? 'ios-dropzone-active' : ''
             }`}
           >
             <input
@@ -366,8 +445,8 @@ export default function PdfToolShell({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-surface-elevated border border-line flex items-center justify-center shrink-0 text-content-secondary">
-                  <UploadCloud className="w-5 h-5" aria-hidden="true" />
+                <div className="ios-glass-pill w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 text-brand group-hover:scale-105 transition-transform">
+                  <DooFolderIcon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-content">
@@ -388,6 +467,15 @@ export default function PdfToolShell({
               </div>
 
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {selectedFiles.length === 0 && accept.includes('pdf') && (
+                  <button
+                    type="button"
+                    onClick={(ev) => void handleLoadSamplePdf(ev)}
+                    className="ios-glass-pill px-3.5 py-2 rounded-full text-xs font-semibold text-brand whitespace-nowrap hover:border-brand/40"
+                  >
+                    Try sample PDF
+                  </button>
+                )}
                 {isNativeApp && (
                   <button
                     type="button"
@@ -395,12 +483,12 @@ export default function PdfToolShell({
                       e.stopPropagation();
                       setDriveOpen(true);
                     }}
-                    className="px-3 py-2 rounded-xl border border-brand/30 bg-brand/10 text-brand text-xs font-semibold whitespace-nowrap hover:bg-brand/15"
+                    className="px-3.5 py-2 rounded-full border border-brand/30 bg-brand/10 text-brand text-xs font-semibold whitespace-nowrap hover:bg-brand/15"
                   >
                     Google Drive
                   </button>
                 )}
-                <span className="px-4 py-2 rounded-xl border border-line bg-surface-elevated text-xs sm:text-sm font-semibold text-content whitespace-nowrap">
+                <span className="ios-glass-pill px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-content whitespace-nowrap">
                   {selectedFiles.length > 0 ? (multiple ? '+ Add files' : 'Replace file') : 'Choose file'}
                 </span>
               </div>
@@ -490,6 +578,14 @@ export default function PdfToolShell({
           onChainTo={handleChainTo}
         />
       )}
+      {/* Persistent subtle local execution bar (inspired by jellykit.site) */}
+      <div className="mt-6 pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-[11px] text-content-tertiary">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          <span>Runs in this browser · 0 server uploads</span>
+        </span>
+        <span className="font-mono">PDF-Lib · PDF.js · QPDF WASM</span>
+      </div>
     </UnifiedToolWorkspace>
   );
 }

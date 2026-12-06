@@ -287,9 +287,9 @@ export default function PdfSignWorkspace() {
       canSubmit={placements.length > 0}
       onRun={(onProgress) => applyEditsAndSignaturesToPdf(file!, placements, {}, onProgress)}
     >
-      <div className="p-5 rounded-2xl border border-line bg-surface space-y-4">
+      <div className="p-3.5 sm:p-5 rounded-2xl border border-line bg-surface space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'draw' as const, label: 'Draw', Icon: PenTool },
               { id: 'type' as const, label: 'Type', Icon: Type },
@@ -353,6 +353,7 @@ export default function PdfSignWorkspace() {
             ref={padRef}
             width={560}
             height={150}
+            aria-label="Draw signature pad"
             onPointerDown={startDraw}
             onPointerMove={moveDraw}
             onPointerUp={endDraw}
@@ -371,7 +372,7 @@ export default function PdfSignWorkspace() {
                 renderTypedSignature(e.target.value, penColor, typeStyle);
               }}
               placeholder="Type your signature…"
-              className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-sm text-content w-64"
+              className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-sm text-content w-full sm:w-64 min-w-0"
             />
             <select
               value={typeStyle}
@@ -470,7 +471,7 @@ export default function PdfSignWorkspace() {
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl border border-line bg-surface-elevated overflow-auto flex justify-center">
+          <div className="p-2.5 sm:p-4 rounded-2xl border border-line bg-surface-elevated overflow-auto flex justify-center">
             <div
               className="relative inline-block bg-white shadow-lg cursor-crosshair select-none"
               onPointerMove={handleDragMove}
@@ -484,7 +485,11 @@ export default function PdfSignWorkspace() {
                 );
               }}
             >
-              <canvas ref={pageCanvasRef} className="block max-w-full h-auto" />
+              <canvas
+                ref={pageCanvasRef}
+                aria-label="PDF page signature placement canvas"
+                className="block max-w-full h-auto"
+              />
               {pagePlacements.map((p) => (
                 <div
                   key={p.id}
@@ -501,7 +506,7 @@ export default function PdfSignWorkspace() {
                   className="absolute border border-dashed border-brand bg-brand/5 cursor-grab active:cursor-grabbing"
                 >
                   {p.kind === 'text' ? (
-                    <span className="text-xs font-mono px-1" style={{ color: p.color || '#0b0b0d' }}>
+                    <span className="text-xs font-mono px-1 text-content" style={p.color ? { color: p.color } : undefined}>
                       {p.text}
                     </span>
                   ) : (

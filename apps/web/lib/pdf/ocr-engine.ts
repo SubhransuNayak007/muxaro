@@ -143,9 +143,22 @@ export async function runPdfOcr(
     }
   }
 
-  // OCR Mode: Bounded Tesseract.js worker pool with local /vendor/tesseract assets
+  // OCR Mode: Bounded Tesseract.js worker pool (prefers local /vendor/tesseract assets, falls back cleanly to CORS CDN when pruned on Vercel)
   const { createWorker, OEM } = await import('tesseract.js');
   const origin = window.location.origin;
+  let hasLocalLang = false;
+  try {
+    const head = await fetch(`${origin}/vendor/tesseract/lang/eng.traineddata`, { method: 'HEAD' });
+    hasLocalLang = head.ok;
+  } catch {
+    hasLocalLang = false;
+  }
+  const corePath = hasLocalLang
+    ? `${origin}/vendor/tesseract/core/`
+    : 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/';
+  const langPath = hasLocalLang
+    ? `${origin}/vendor/tesseract/lang/`
+    : 'https://tessdata.projectnaptha.com/4.0.0/';
   const pdf = await loadPdfJsDocument(file);
   const totalToProcess = options.maxPages
     ? Math.min(pdf.numPages, options.maxPages)
@@ -156,9 +169,9 @@ export async function runPdfOcr(
     Array.from({ length: poolSize }, () =>
       createWorker('eng', OEM.LSTM_ONLY, {
         workerPath: `${origin}/vendor/tesseract/worker.min.js`,
-        corePath: `${origin}/vendor/tesseract/core/`,
-        langPath: `${origin}/vendor/tesseract/lang/`,
-        gzip: false,
+        corePath,
+        langPath,
+        gzip: !hasLocalLang,
       })
     )
   );

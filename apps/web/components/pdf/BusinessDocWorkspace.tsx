@@ -101,6 +101,8 @@ export default function BusinessDocWorkspace({
   const [modalPreviewUrl, setModalPreviewUrl] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
+  const [previewSheetMode, setPreviewSheetMode] = useState<'edit' | 'pdf'>('edit');
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -855,10 +857,33 @@ export default function BusinessDocWorkspace({
           </div>
         </div>
 
-        {/* Live Side-by-Side WYSIWYG Preview (5 cols on desktop) */}
+        {/* Live Side-by-Side Interactive / PDF WYSIWYG Preview (5 cols on desktop) */}
         <aside className="xl:col-span-5 p-4 rounded-2xl border border-line bg-surface space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-content">Live WYSIWYG Preview</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPreviewSheetMode('edit')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  previewSheetMode === 'edit'
+                    ? 'border-brand/40 bg-brand/10 text-brand'
+                    : 'border-line text-content-secondary'
+                }`}
+              >
+                Edit on Sheet
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewSheetMode('pdf')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  previewSheetMode === 'pdf'
+                    ? 'border-brand/40 bg-brand/10 text-brand'
+                    : 'border-line text-content-secondary'
+                }`}
+              >
+                Exact PDF Render
+              </button>
+            </div>
             <button
               type="button"
               disabled={previewBusy}
@@ -866,20 +891,190 @@ export default function BusinessDocWorkspace({
               className="text-xs font-semibold text-brand inline-flex items-center gap-1"
             >
               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Expand</span>
+              <span>Expand PDF</span>
             </button>
           </div>
-          <div className="rounded-xl border border-line bg-surface-elevated p-3 flex justify-center min-h-[380px]">
-            {livePreviewUrl ? (
-              <img
-                src={livePreviewUrl}
-                alt="Live PDF preview"
-                className="max-w-full h-auto rounded shadow bg-white"
-              />
-            ) : (
-              <div className="text-xs text-content-secondary self-center">Rendering preview…</div>
-            )}
-          </div>
+
+          {previewSheetMode === 'edit' ? (
+            <div className="rounded-xl border border-black/10 bg-white text-zinc-900 p-5 shadow space-y-4 text-xs">
+              <div className="flex items-start justify-between gap-2 border-b pb-3" style={{ borderColor: form.accentColor }}>
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: form.accentColor }}>
+                    {kind.toUpperCase()}
+                  </div>
+                  <input
+                    type="text"
+                    value={form.senderName}
+                    placeholder="Your Company / Name"
+                    onChange={(e) => updateField('senderName', e.target.value)}
+                    className="w-full font-bold text-sm text-zinc-950 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1 -mx-1"
+                  />
+                  <input
+                    type="text"
+                    value={form.senderEmail}
+                    placeholder="you@company.com"
+                    onChange={(e) => updateField('senderEmail', e.target.value)}
+                    className="w-full text-[11px] text-zinc-600 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1 -mx-1"
+                  />
+                </div>
+                <div className="text-right space-y-1">
+                  <input
+                    type="text"
+                    value={form.documentNumber}
+                    onChange={(e) => updateField('documentNumber', e.target.value)}
+                    className="w-28 text-right font-mono font-bold text-zinc-900 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1"
+                  />
+                  <input
+                    type="text"
+                    value={form.issueDate}
+                    onChange={(e) => updateField('issueDate', e.target.value)}
+                    className="w-28 text-right font-mono text-[11px] text-zinc-500 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1 block"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-zinc-500">
+                  {form.customLabels?.billTo || 'Bill To'}
+                </div>
+                <input
+                  type="text"
+                  value={form.recipientName}
+                  placeholder="Client Name / Company"
+                  onChange={(e) => updateField('recipientName', e.target.value)}
+                  className="w-full font-semibold text-zinc-900 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1 -mx-1"
+                />
+                <input
+                  type="text"
+                  value={form.recipientEmail}
+                  placeholder="client@example.com"
+                  onChange={(e) => updateField('recipientEmail', e.target.value)}
+                  className="w-full text-[11px] text-zinc-600 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1 -mx-1"
+                />
+              </div>
+
+              {/* Line Items Inline Editable & Deletable */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase text-zinc-500 border-b border-zinc-200 pb-1">
+                  <span>Line Items ({form.items.length})</span>
+                  <div className="flex items-center gap-2">
+                    {selectedItemIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const s = new Set(selectedItemIds);
+                          setForm((prev) => ({
+                            ...prev,
+                            items: prev.items.filter((it) => !s.has(it.id)),
+                          }));
+                          setSelectedItemIds([]);
+                        }}
+                        className="text-rose-600 font-bold"
+                      >
+                        Delete ({selectedItemIds.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          items: [
+                            ...prev.items,
+                            { id: `item-${Date.now()}`, description: 'New service', quantity: 1, unitPrice: 100 },
+                          ],
+                        }))
+                      }
+                      className="text-blue-600 font-bold"
+                    >
+                      + Add Row
+                    </button>
+                  </div>
+                </div>
+
+                {form.items.map((item) => {
+                  const sel = selectedItemIds.includes(item.id);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`grid grid-cols-12 gap-1 items-center py-1 rounded ${
+                        sel ? 'bg-blue-50/70' : 'hover:bg-zinc-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={sel}
+                        onChange={() =>
+                          setSelectedItemIds((prev) =>
+                            prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id]
+                          )
+                        }
+                        className="col-span-1 accent-blue-600"
+                      />
+                      <input
+                        type="text"
+                        value={item.description}
+                        onChange={(e) => updateItem(item.id, { description: e.target.value })}
+                        className="col-span-5 bg-transparent text-zinc-900 focus:outline-none focus:bg-blue-50 rounded px-1"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={item.quantity}
+                        onChange={(e) => updateItem(item.id, { quantity: Number(e.target.value) || 0 })}
+                        className="col-span-2 bg-transparent font-mono text-right focus:outline-none focus:bg-blue-50 rounded px-1"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={item.unitPrice}
+                        onChange={(e) => updateItem(item.id, { unitPrice: Number(e.target.value) || 0 })}
+                        className="col-span-3 bg-transparent font-mono text-right focus:outline-none focus:bg-blue-50 rounded px-1"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Delete line item"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            items: prev.items.filter((x) => x.id !== item.id),
+                          }))
+                        }
+                        className="col-span-1 text-rose-500 font-bold text-center"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="border-t border-zinc-200 pt-2.5 flex items-center justify-between">
+                <input
+                  type="text"
+                  value={form.notes}
+                  placeholder="Click to edit notes..."
+                  onChange={(e) => updateField('notes', e.target.value)}
+                  className="flex-1 text-[11px] text-zinc-600 bg-transparent focus:outline-none focus:bg-blue-50 rounded px-1 mr-2"
+                />
+                <div className="text-right font-mono font-bold text-sm text-zinc-950 shrink-0">
+                  {form.currency} {totals.total.toFixed(2)}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-line bg-surface-elevated p-3 flex justify-center min-h-[380px]">
+              {livePreviewUrl ? (
+                <img
+                  src={livePreviewUrl}
+                  alt="Live PDF preview"
+                  className="max-w-full h-auto rounded shadow bg-white"
+                />
+              ) : (
+                <div className="text-xs text-content-secondary self-center">Rendering preview…</div>
+              )}
+            </div>
+          )}
         </aside>
       </div>
 
@@ -892,7 +1087,7 @@ export default function BusinessDocWorkspace({
           aria-label="Document preview"
         >
           <div
-            className="bg-surface border border-line rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-auto p-4 space-y-3"
+            className="bg-surface border border-line rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-auto p-4 space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

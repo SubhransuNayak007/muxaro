@@ -10,6 +10,7 @@ import {
   clearAllWorkspaceOutputs,
   deleteWorkspaceOutput,
   listWorkspaceOutputs,
+  WORKSPACE_UPDATED_EVENT,
   type LocalWorkspaceOutputItem,
 } from '@/lib/pdf';
 
@@ -27,6 +28,11 @@ export default function PdfRecentHistory() {
 
   useEffect(() => {
     void load();
+    const onUpdate = () => {
+      void load();
+    };
+    window.addEventListener(WORKSPACE_UPDATED_EVENT, onUpdate);
+    return () => window.removeEventListener(WORKSPACE_UPDATED_EVENT, onUpdate);
   }, []);
 
   const handleDownload = (item: LocalWorkspaceOutputItem) => {
@@ -43,16 +49,16 @@ export default function PdfRecentHistory() {
 
   const handleContinue = (item: LocalWorkspaceOutputItem) => {
     if (!item.blob) return;
-    setArtifactFromBlob(item.blob, item.fileName, 'pdf', '/tools/pdf/recent');
+    setArtifactFromBlob(item.blob, item.fileName, item.domain === 'video' ? 'video' : 'pdf', '/tools/pdf/recent');
     router.push('/tools/pdf/view?handoff=1');
   };
 
   return (
-    <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+    <div className="muxaro-native-compact-tool max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/tools?section=pdf"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-content-secondary hover:text-content"
+          className="muxaro-native-hide-website inline-flex items-center gap-1.5 text-sm font-medium text-content-secondary hover:text-content"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to PDF Tools</span>
@@ -72,7 +78,7 @@ export default function PdfRecentHistory() {
         )}
       </div>
 
-      <div>
+      <div className="muxaro-native-hide-website">
         <div className="inline-flex items-center gap-2 text-xs font-semibold text-content-secondary mb-2">
           <History className="w-4 h-4" />
           <span>Browser IndexedDB Storage (up to 50 outputs)</span>

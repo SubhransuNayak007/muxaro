@@ -3017,13 +3017,59 @@ export async function applyEditsAndSignaturesToPdf(
     onProgress?.(Math.round(((i + 1) / Math.max(1, overlays.length)) * 90));
   }
 
-  const bytes = await doc.save({ useObjectStreams: true });
+  const hasDestructiveRedact = overlays.some((el) => el.kind === 'redact');
+  let bytes = await doc.save({ useObjectStreams: !hasDestructiveRedact });
+
+  // True destructive redaction: pages with 'redact' boxes are rasterized at 2.0x after the solid black
+  // bar is composited so underlying text streams, vector paths, and link annotations are physically purged.
+  if (hasDestructiveRedact) {
+    const redactedPages = new Set(overlays.filter((el) => el.kind === 'redact').map((el) => el.pageNumber));
+    const intermediateDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const renderPdf = await loadPdfJsDocument(bytes);
+    const burntDoc = await PDFDocument.create();
+    const total = intermediateDoc.getPageCount();
+
+    try {
+      for (let pNo = 1; pNo <= total; pNo += 1) {
+        if (redactedPages.has(pNo)) {
+          const srcPage = intermediateDoc.getPage(pNo - 1);
+          const { width, height } = srcPage.getSize();
+          const offCanvas = document.createElement('canvas');
+          await renderPdfPageToCanvas(renderPdf, pNo, offCanvas, 2.0);
+          const pngBlob = await new Promise<Blob>((resolve, reject) => {
+            offCanvas.toBlob(
+              (b: Blob | null) => (b ? resolve(b) : reject(new Error('Failed rendering redacted page bitmap'))),
+              'image/png'
+            );
+          });
+          const pngBuf = await pngBlob.arrayBuffer();
+          const embedded = await burntDoc.embedPng(pngBuf);
+          const outPage = burntDoc.addPage([width, height]);
+          outPage.drawImage(embedded, { x: 0, y: 0, width, height });
+        } else {
+          const [copied] = await burntDoc.copyPages(intermediateDoc, [pNo - 1]);
+          burntDoc.addPage(copied);
+        }
+        onProgress?.(Math.round(90 + (pNo / Math.max(1, total)) * 9));
+      }
+    } finally {
+      await renderPdf.destroy().catch(() => {});
+    }
+
+    burntDoc.setCreator('MUXARO Document Engine');
+    burntDoc.setProducer('MUXARO Redaction Burn-In');
+    const burntBytes = await burntDoc.save({ useObjectStreams: true });
+    bytes = await purgeOrphanObjectsWithQpdf(burntBytes);
+  }
+
   onProgress?.(100);
   const stem = sanitizeFilenameStem(file.name, 'document');
   const totalChanges = overlays.length + inlineTextEdits.length + existingLinkEdits.length;
   return makeResult(bytes, `${stem}-edited.pdf`, 'application/pdf', t0, {
     pageCount: pages.length,
-    summary: `Saved ${totalChanges} edit(s) across ${pages.length} pages`,
+    summary: hasDestructiveRedact
+      ? `Saved ${totalChanges} edit(s) with destructive redaction across ${pages.length} pages`
+      : `Saved ${totalChanges} edit(s) across ${pages.length} pages`,
   });
 }
 
@@ -3062,11 +3108,18 @@ export async function autoRotatePdf(
     if (tesseractWorker) return tesseractWorker;
     const { createWorker, OEM } = await import('tesseract.js');
     const origin = window.location.origin;
+    let hasLocalLang = false;
+    try {
+      const head = await fetch(`${origin}/vendor/tesseract/lang/eng.traineddata`, { method: 'HEAD' });
+      hasLocalLang = head.ok;
+    } catch {
+      hasLocalLang = false;
+    }
     tesseractWorker = await createWorker('eng', OEM.LSTM_ONLY, {
       workerPath: `${origin}/vendor/tesseract/worker.min.js`,
-      corePath: `${origin}/vendor/tesseract/core/`,
-      langPath: `${origin}/vendor/tesseract/lang/`,
-      gzip: false,
+      corePath: hasLocalLang ? `${origin}/vendor/tesseract/core/` : 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/',
+      langPath: hasLocalLang ? `${origin}/vendor/tesseract/lang/` : 'https://tessdata.projectnaptha.com/4.0.0/',
+      gzip: !hasLocalLang,
     });
     return tesseractWorker;
   };

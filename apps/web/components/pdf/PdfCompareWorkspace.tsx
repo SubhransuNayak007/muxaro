@@ -9,11 +9,13 @@ import {
   Layers,
   Loader2,
   SlidersHorizontal,
+  Sparkles,
   Type,
-  UploadCloud,
+  FolderOpen,
 } from 'lucide-react';
 import PdfToolShell from './PdfToolShell';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { detectAiRuntimeStatus, executeUnifiedModelTurn, getSavedAiMode } from '@/lib/ai/model-router';
 import {
   comparePdfDocuments,
   ensureComparableDocument,
@@ -76,6 +78,9 @@ export default function PdfCompareWorkspace() {
   const [sliderPct, setSliderPct] = useState(50);
   const [diffPct, setDiffPct] = useState<number | null>(null);
   const [summary, setSummary] = useState<PdfComparisonSummary | null>(null);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [aiSummarySource, setAiSummarySource] = useState<string | null>(null);
+  const [summarizingAi, setSummarizingAi] = useState(false);
   const [running, setRunning] = useState(false);
   const [renderingPreview, setRenderingPreview] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -99,6 +104,8 @@ export default function PdfCompareWorkspace() {
   const handleSelectFile = useCallback((slot: 'A' | 'B', nextFile: File | null) => {
     setErrorMsg(null);
     setSummary(null);
+    setAiSummary(null);
+    setAiSummarySource(null);
     setDiffPct(null);
     setPageNumber(1);
     if (slot === 'A') {
@@ -218,6 +225,8 @@ export default function PdfCompareWorkspace() {
   );
 
   const handleRunCompare = () => {
+    setAiSummary(null);
+    setAiSummarySource(null);
     void runComparison(trackFormatting, formattingSensitivityPt);
   };
 
@@ -233,6 +242,85 @@ export default function PdfCompareWorkspace() {
     setFormattingSensitivityPt(nextSensitivity);
     if (summary && !running && trackFormatting) {
       void runComparison(trackFormatting, nextSensitivity);
+    }
+  };
+
+  const generateAiClauseSummary = async () => {
+    if (!summary || summarizingAi) return;
+    setSummarizingAi(true);
+    try {
+      const changedPages = summary.pageDiffs.filter(
+        (d) => d.addedWords.length > 0 || d.removedWords.length > 0 || d.formattingChangeCount > 0
+      );
+      const digest = changedPages
+        .slice(0, 12)
+        .map((d) => {
+          const added = d.addedWords.slice(0, 40).join(' ');
+          const removed = d.removedWords.slice(0, 40).join(' ');
+          return `[Page ${d.pageNumber}] status=${d.status}; removed="${removed}"; added="${added}"; formatting_changes=${d.formattingChangeCount}`;
+        })
+        .join('\n');
+
+      const deterministicFallback = () => {
+        if (changedPages.length === 0) {
+          return 'No textual or formatting differences detected between Document A and Document B.';
+        }
+        const bullets = changedPages.slice(0, 8).map((d) => {
+          const parts: string[] = [];
+          if (d.removedWords.length > 0) {
+            parts.push(`removed "${d.removedWords.slice(0, 16).join(' ')}${d.removedWords.length > 16 ? '...' : ''}"`);
+          }
+          if (d.addedWords.length > 0) {
+            parts.push(`added "${d.addedWords.slice(0, 16).join(' ')}${d.addedWords.length > 16 ? '...' : ''}"`);
+          }
+          if (d.formattingChangeCount > 0) {
+            parts.push(`${d.formattingChangeCount} formatting update(s)`);
+          }
+          return `- [Page ${d.pageNumber}] ${parts.join('; ')}`;
+        });
+        return `Deterministic clause diff overview (${summary.modifiedCount} changed page(s), +${summary.totalAddedWords}/-${summary.totalRemovedWords} words):\n${bullets.join('\n')}`;
+      };
+
+      const status = await detectAiRuntimeStatus().catch(() => null);
+      const preferredMode = getSavedAiMode();
+      const isReady = Boolean(
+        status &&
+          (status.ollamaAvailable ||
+            status.lmStudioAvailable ||
+            status.llamaServerAvailable ||
+            status.lanMeshReachable ||
+            status.byokConfigured ||
+            status.androidLocalSlmReady ||
+            status.connectionState === 'connected')
+      );
+      if (isReady && preferredMode !== 'tier0-offline' && digest) {
+        try {
+          const res = await executeUnifiedModelTurn({
+            mode: preferredMode,
+            systemPrompt:
+              'You are a legal and technical document diff reviewer. Summarize key clause, obligation, numeric, and terminology changes concisely in bullet points with [Page N] citations. Never invent facts not in the diff.',
+            messages: [
+              {
+                role: 'user',
+                content: `Summarize the material changes between "${fileA?.name || 'Document A'}" and "${fileB?.name || 'Document B'}" using only these page diffs:\n\n${digest}`,
+              },
+            ],
+            tools: [],
+            maskPii: preferredMode === 'byok-cloud',
+          });
+          if (res.text?.trim()) {
+            setAiSummary(res.text.trim());
+            setAiSummarySource(`AI (${preferredMode})`);
+            return;
+          }
+        } catch {
+          // Fall back cleanly to deterministic summary below
+        }
+      }
+      setAiSummary(deterministicFallback());
+      setAiSummarySource('Local Deterministic Diff Digest');
+    } finally {
+      setSummarizingAi(false);
     }
   };
 
@@ -287,7 +375,7 @@ export default function PdfCompareWorkspace() {
               key={item.slot}
               className="p-5 rounded-2xl border-2 border-dashed border-line bg-surface hover:border-line-hover cursor-pointer flex items-center gap-3.5 focus-within:ring-2 focus-within:ring-brand"
             >
-              <UploadCloud className="w-6 h-6 text-content-secondary shrink-0" aria-hidden="true" />
+              <FolderOpen className="w-6 h-6 text-content-secondary shrink-0" aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-content-secondary">{item.label}</span>
@@ -361,13 +449,13 @@ export default function PdfCompareWorkspace() {
                 )}
                 {renderingPreview && (
                   <span className="text-xs text-content-secondary inline-flex items-center gap-1.5 ml-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />
                     <span>Rendering…</span>
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={pageNumber <= 1}
@@ -394,9 +482,9 @@ export default function PdfCompareWorkspace() {
                   type="button"
                   disabled={running}
                   onClick={handleRunCompare}
-                  className="muxaro-btn-primary px-4 py-1.5 rounded-xl text-xs font-semibold ml-2 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="muxaro-btn-primary px-4 py-1.5 rounded-xl text-xs font-semibold w-full sm:w-auto sm:ml-2 inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
-                  {running && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  {running && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />}
                   <span>{running ? 'Analyzing…' : 'Analyze all pages'}</span>
                 </button>
               </div>
@@ -619,6 +707,20 @@ export default function PdfCompareWorkspace() {
 
                   <button
                     type="button"
+                    onClick={() => void generateAiClauseSummary()}
+                    disabled={summarizingAi}
+                    className="px-3.5 py-1.5 rounded-xl bg-brand text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    {summarizingAi ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{summarizingAi ? 'Summarizing...' : 'AI Clause Diff'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={downloadReport}
                     className="px-3.5 py-1.5 rounded-xl border border-line bg-surface-elevated text-xs font-semibold inline-flex items-center gap-1.5 hover:border-line-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
@@ -627,6 +729,23 @@ export default function PdfCompareWorkspace() {
                   </button>
                 </div>
               </div>
+
+              {aiSummary && (
+                <div className="p-4 rounded-xl border border-brand/25 bg-surface-elevated space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-content inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                      Clause Change Summary
+                    </span>
+                    {aiSummarySource && (
+                      <span className="font-mono text-[11px] text-content-secondary">{aiSummarySource}</span>
+                    )}
+                  </div>
+                  <pre className="whitespace-pre-wrap font-sans text-content-secondary leading-relaxed">
+                    {aiSummary}
+                  </pre>
+                </div>
+              )}
 
               <div className="max-h-96 overflow-y-auto space-y-2.5 text-xs pr-1">
                 {filteredPageDiffs.length === 0 ? (

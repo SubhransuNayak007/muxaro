@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import JSZip from 'jszip';
 import QRCode from 'qrcode';
 import {
   ShieldCheck,
@@ -606,6 +605,7 @@ export function PdfHeaderFooterTool() {
           );
         }
         const t0 = performance.now();
+        const { default: JSZip } = await import('jszip');
         const zip = new JSZip();
         let nextOffset = 0;
         let totalPagesStamped = 0;
@@ -1020,10 +1020,11 @@ export function PdfProtectTool() {
         });
         onProgress(100, 'Encrypted');
         const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
+        const cleanStem = sanitizeFilenameStem(file!.name).replace(/(?:-protected)+$/i, '');
         return {
           blob,
           url: URL.createObjectURL(blob),
-          fileName: `${sanitizeFilenameStem(file!.name)}-protected.pdf`,
+          fileName: `${cleanStem}-protected.pdf`,
           mimeType: 'application/pdf',
           sizeBytes: blob.size,
           elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
@@ -1282,7 +1283,9 @@ export function PdfVerifySignaturesTool() {
                   ) : (
                     <ShieldCheck className="w-4 h-4 text-amber-500" />
                   )}
-                  <span>{sig.fieldName} — {sig.signerName}</span>
+                  <span>
+                    {sig.fieldName}: {sig.signerName}
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
                   <span className="px-2.5 py-0.5 rounded bg-surface-elevated border border-line">
@@ -1485,9 +1488,11 @@ export function PdfMetadataTool() {
                 <FileSearch className="w-4 h-4 text-brand" aria-hidden="true" />
                 <span className="text-xs font-bold text-content">Deep Inspector &amp; JS Audit</span>
                 {deepInfo && (
-                  <span className="text-[11px] font-mono text-content-secondary">
-                    PDF {deepInfo.effectiveVersion} · {deepInfo.objectCount} objects · {deepInfo.fonts.length} fonts ·{' '}
-                    {deepInfo.scripts.length} JS
+                  <span className="text-[11px] font-mono tabular-nums text-content-secondary flex items-center gap-2">
+                    <span>PDF {deepInfo.effectiveVersion}</span>
+                    <span>{deepInfo.objectCount} objects</span>
+                    <span>{deepInfo.fonts.length} fonts</span>
+                    <span>{deepInfo.scripts.length} JS</span>
                   </span>
                 )}
               </div>

@@ -19,7 +19,7 @@ const BusinessDocWorkspace = dynamic(() => import('./BusinessDocWorkspace'), {
   ssr: false,
   loading: () => <PdfWorkspaceSkeleton />,
 });
-const PdfCanvasViewer = dynamic(() => import('./PdfCanvasViewer'), {
+const PdfWorkspaceShellV2 = dynamic(() => import('@/components/pdf-v2/PdfWorkspaceShell'), {
   ssr: false,
   loading: () => <PdfWorkspaceSkeleton />,
 });
@@ -162,6 +162,38 @@ const PdfWordToPdfTool = dynamic(
   () => import('./PdfConvertAndBatchTools').then((m) => m.PdfWordToPdfTool),
   { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
 );
+const PdfSmartRedactTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfSmartRedactTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfTableExtractTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfTableExtractTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfExcelToPdfTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfExcelToPdfTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfToMarkdownTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfToMarkdownTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfToPptxTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfToPptxTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfATool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfATool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfHtmlToPdfTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfHtmlToPdfTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
+const PdfAiDocIntelligenceTool = dynamic(
+  () => import('./PdfAdvancedTools').then((m) => m.PdfAiDocIntelligenceTool),
+  { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
+);
 
 export default function PdfToolRenderer({ slug }: { slug: string }) {
   switch (slug) {
@@ -172,7 +204,11 @@ export default function PdfToolRenderer({ slug }: { slug: string }) {
     case 'quote':
       return <BusinessDocWorkspace kind="quote" currentHref="/tools/pdf/quote" />;
     case 'view':
-      return <PdfCanvasViewer />;
+      return (
+        <div className="min-h-[calc(100dvh-3.5rem)] h-[calc(100dvh-3.5rem)] w-full flex flex-col">
+          <PdfWorkspaceShellV2 initialView="reader" />
+        </div>
+      );
     case 'merge':
       return <PdfMergeTool />;
     case 'split':
@@ -241,7 +277,31 @@ export default function PdfToolRenderer({ slug }: { slug: string }) {
       return <PdfRemoveAnnotationsTool />;
     case 'sanitize':
       return <PdfSanitizeTool />;
+    case 'redact':
+      return <PdfSmartRedactTool />;
+    case 'table-extract':
+      return <PdfTableExtractTool targetHref="/tools/pdf/table-extract" />;
+    case 'pdf-to-excel':
+      return <PdfTableExtractTool targetHref="/tools/pdf/pdf-to-excel" />;
+    case 'excel-to-pdf':
+      return <PdfExcelToPdfTool />;
+    case 'pdf-to-markdown':
+      return <PdfToMarkdownTool />;
+    case 'pdf-to-pptx':
+      return <PdfToPptxTool />;
+    case 'pdfa':
+      return <PdfATool />;
+    case 'html-to-pdf':
+      return <PdfHtmlToPdfTool />;
+    case 'translate':
+      return <PdfAiDocIntelligenceTool kind="translate" />;
+    case 'quiz':
+      return <PdfAiDocIntelligenceTool kind="quiz" />;
     default:
-      return <PdfCanvasViewer />;
+      return (
+        <div className="min-h-[calc(100dvh-3.5rem)] h-[calc(100dvh-3.5rem)] w-full flex flex-col">
+          <PdfWorkspaceShellV2 initialView="reader" />
+        </div>
+      );
   }
 }

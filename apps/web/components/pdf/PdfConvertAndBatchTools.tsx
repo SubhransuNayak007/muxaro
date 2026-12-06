@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import JSZip from 'jszip';
 import QRCode from 'qrcode';
 import {
   Camera,
@@ -40,6 +39,7 @@ import GoogleDriveModal from '@/components/native/GoogleDriveModal';
 import {
   captureDesktopScreenFile,
   captureNativeCameraPhoto,
+  downloadUrlAsArtifact,
   isDesktopApp,
   isNativeAppRuntime,
 } from '@/lib/native-bridge';
@@ -1322,6 +1322,7 @@ export function PdfMakeFromCameraTool() {
                 <svg
                   viewBox="0 0 100 100"
                   preserveAspectRatio="none"
+                  aria-hidden="true"
                   className="absolute inset-0 w-full h-full pointer-events-none"
                 >
                   <polygon
@@ -2115,7 +2116,7 @@ export function PdfOcrTool() {
                     key={fmt}
                     type="button"
                     onClick={() => triggerDownloadResult(formatOcrOutputAs(lastPages, fmt, file.name))}
-                    className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-[11px] font-semibold uppercase hover:bg-surface-muted"
+                    className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-[11px] font-semibold font-mono hover:bg-surface-muted"
                   >
                     .{fmt}
                   </button>
@@ -2124,7 +2125,7 @@ export function PdfOcrTool() {
                 <button
                   type="button"
                   onClick={() => triggerDownloadResult(buildJsonResult(lastPages, file.name, 1))}
-                  className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-[11px] font-semibold uppercase hover:bg-surface-muted"
+                  className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-[11px] font-semibold font-mono hover:bg-surface-muted"
                 >
                   .json
                 </button>
@@ -2229,6 +2230,7 @@ export function PdfExtractImagesTool() {
           const found = await extractRawPdfBuffers(file!, { signal, onProgress });
           setRawBuffers(found);
           setImages([]);
+          const { default: JSZip } = await import('jszip');
           const zip = new JSZip();
           found.forEach((entry) => zip.file(`${entry.category}/${entry.fileName}`, entry.blob));
           const zipBlob = await zip.generateAsync({ type: 'blob' });
@@ -2250,6 +2252,7 @@ export function PdfExtractImagesTool() {
 
         setImages(found);
         setRawBuffers([]);
+        const { default: JSZip } = await import('jszip');
         const zip = new JSZip();
         found.forEach((img) => zip.file(img.fileName, img.blob));
         const zipBlob = await zip.generateAsync({ type: 'blob' });
@@ -2347,6 +2350,12 @@ export function PdfExtractImagesTool() {
                 <a
                   href={img.url}
                   download={img.fileName}
+                  onClick={(e) => {
+                    if (isNativeAppRuntime() && img.url.startsWith('blob:')) {
+                      e.preventDefault();
+                      void downloadUrlAsArtifact(img.url, img.fileName);
+                    }
+                  }}
                   className="text-brand font-semibold inline-flex items-center gap-0.5"
                 >
                   <Download className="w-3 h-3" />
@@ -2420,6 +2429,12 @@ export function PdfExtractImagesTool() {
                   <a
                     href={entry.url}
                     download={entry.fileName}
+                    onClick={(e) => {
+                      if (isNativeAppRuntime() && entry.url.startsWith('blob:')) {
+                        e.preventDefault();
+                        void downloadUrlAsArtifact(entry.url, entry.fileName);
+                      }
+                    }}
                     className="px-2.5 py-1 rounded-lg border border-line bg-surface text-brand text-[11px] font-semibold inline-flex items-center gap-1"
                   >
                     <Download className="w-3 h-3" />
@@ -2730,6 +2745,7 @@ export function PdfBatchTool() {
       }
       onRun={async (onProgress, signal): Promise<PdfProcessResult> => {
         const t0 = performance.now();
+        const { default: JSZip } = await import('jszip');
         const zip = new JSZip();
         const usedNames = new Set<string>();
         const uniqueZipName = (desired: string) => {
@@ -2812,7 +2828,6 @@ export function PdfBatchTool() {
           type="file"
           multiple
           className="hidden"
-          // @ts-expect-error non-standard folder selection fallback
           webkitdirectory=""
           onChange={(e) => {
             const pdfs = Array.from(e.target.files || []).filter((f) =>
