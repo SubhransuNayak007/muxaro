@@ -2,6 +2,15 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { setLightweightMode } from '@/lib/device-mode';
+import {
+  type GlassMode,
+  DEFAULT_GLASS_MODE,
+  DEFAULT_FROST_INTENSITY,
+  DEFAULT_LIQUID_INTENSITY,
+  GLASS_CHANGE_EVENT,
+  getStoredGlassAppearance,
+  setStoredGlassAppearance,
+} from '@/lib/glass-mode';
 
 export type MuxaroTheme = 'auto' | 'light' | 'dark';
 export type VideoQuality = 'auto' | '1080p' | '1440p' | '2160p' | '4320p' | '6480p';
@@ -16,6 +25,9 @@ export type RequestTimeout = '30' | '60' | '120' | '300';
 export interface MuxaroUserSettings {
   // Appearance
   theme: MuxaroTheme;
+  glassMode: GlassMode;
+  frostIntensity: number;
+  liquidIntensity: number;
   autoLanguage: boolean;
   preferredLanguage: string;
 
@@ -50,6 +62,9 @@ export interface MuxaroUserSettings {
 
 export const DEFAULT_MUXARO_SETTINGS: MuxaroUserSettings = {
   theme: 'auto',
+  glassMode: DEFAULT_GLASS_MODE,
+  frostIntensity: DEFAULT_FROST_INTENSITY,
+  liquidIntensity: DEFAULT_LIQUID_INTENSITY,
   autoLanguage: true,
   preferredLanguage: 'english',
   highContrast: false,
@@ -116,11 +131,15 @@ export function loadStoredSettings(): MuxaroUserSettings {
     if (raw) {
       parsed = JSON.parse(raw);
     }
+    const storedGlass = getStoredGlassAppearance();
 
     return {
       ...DEFAULT_MUXARO_SETTINGS,
       ...parsed,
       theme: storedTheme || parsed.theme || 'auto',
+      glassMode: storedGlass.mode || parsed.glassMode || DEFAULT_GLASS_MODE,
+      frostIntensity: storedGlass.frostIntensity ?? parsed.frostIntensity ?? DEFAULT_FROST_INTENSITY,
+      liquidIntensity: storedGlass.liquidIntensity ?? parsed.liquidIntensity ?? DEFAULT_LIQUID_INTENSITY,
       customWorkerUrl: parsed.customWorkerUrl !== undefined ? parsed.customWorkerUrl : existingWorker,
     };
   } catch {
@@ -145,8 +164,14 @@ export function saveSettings(settings: MuxaroUserSettings): void {
 
     applyThemeSetting(settings.theme);
 
+    setStoredGlassAppearance({
+      mode: settings.glassMode,
+      frostIntensity: settings.frostIntensity,
+      liquidIntensity: settings.liquidIntensity,
+    });
+
     // Synchronize Reduce Motion <-> Eco / Lightweight GPU mode attribute
-    setLightweightMode(Boolean(settings.reduceMotion));
+    setLightweightMode(settings.glassMode === 'off' || Boolean(settings.reduceMotion));
 
     // Broadcast across windows/tabs
     window.dispatchEvent(
@@ -173,11 +198,23 @@ export function useMuxaroSettings() {
       }
     };
 
+    const handleGlassSync = () => {
+      const latestGlass = getStoredGlassAppearance();
+      setSettings((prev) => ({
+        ...prev,
+        glassMode: latestGlass.mode,
+        frostIntensity: latestGlass.frostIntensity,
+        liquidIntensity: latestGlass.liquidIntensity,
+      }));
+    };
+
     window.addEventListener('muxaro-settings-changed', handleExternalChange);
+    window.addEventListener(GLASS_CHANGE_EVENT, handleGlassSync);
     window.addEventListener('storage', handleExternalChange);
 
     return () => {
       window.removeEventListener('muxaro-settings-changed', handleExternalChange);
+      window.removeEventListener(GLASS_CHANGE_EVENT, handleGlassSync);
       window.removeEventListener('storage', handleExternalChange);
     };
   }, []);
