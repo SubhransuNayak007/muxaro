@@ -16,12 +16,15 @@ import {
   Download,
   Clock,
   Loader2,
+  Package,
   Search,
 } from 'lucide-react';
+import JSZip from 'jszip';
 import { api, getApiBaseUrl, readCsrfTokenFromCookie } from '@/lib/api-client';
 import { JobState, ProcessingJob } from '@/lib/types';
 import { normalizeMediaUrl, sanitizeSafeNavigationUrl, generateSecureId } from '@/lib/url-utils';
 import ActiveLinkIndicator from '@/components/ActiveLinkIndicator';
+import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
 
 const JobProgress = dynamic(() => import('@/components/JobProgress'), {
   ssr: false,
@@ -169,7 +172,13 @@ interface PlaylistJobStatus {
 }
 
 export default function PlaylistBatchPage() {
-  const [mode, setMode] = useState<'batch' | 'playlist'>('batch');
+  const [mode, setMode] = useState<'local' | 'batch' | 'playlist'>('local');
+  const [localFiles, setLocalFiles] = useState<File[]>([]);
+  const [localTargetFmt, setLocalTargetFmt] = useState<'mp3' | 'wav' | 'mp4' | 'webm'>('mp3');
+  const [localRunning, setLocalRunning] = useState(false);
+  const [localProgressText, setLocalProgressText] = useState('');
+  const [localZipUrl, setLocalZipUrl] = useState<string | null>(null);
+  const [localZipName, setLocalZipName] = useState('muxaro-batch-local.zip');
   const maxPlaylistItems = 50;
   const [filenameTemplate, setFilenameTemplate] = useState<string>('{index}_{title}_{res}');
   const [skipFailed, setSkipFailed] = useState<boolean>(true);
@@ -688,7 +697,7 @@ export default function PlaylistBatchPage() {
 
   return (
     <div className="w-full">
-      <section className="muxaro-hero-surface border-b border-line">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
           <div className="flex flex-wrap items-center gap-4 mb-6 text-sm">
             <Link
@@ -733,6 +742,16 @@ export default function PlaylistBatchPage() {
               <button
                 type="button"
                 role="tab"
+                aria-selected={mode === 'local'}
+                onClick={() => setMode('local')}
+                className={`muxaro-segmented-tab ${mode === 'local' ? 'active' : ''}`}
+              >
+                <ShieldCheck className="w-4 h-4 text-success" aria-hidden="true" />
+                <span>Local files (Offline ZIP)</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mode === 'batch'}
                 onClick={() => setMode('batch')}
                 className={`muxaro-segmented-tab ${mode === 'batch' ? 'active' : ''}`}
@@ -752,7 +771,105 @@ export default function PlaylistBatchPage() {
               </button>
             </div>
 
-            {mode === 'batch' ? (
+            {mode === 'local' ? (
+              <div className="space-y-5">
+                <div className="rounded-xl border border-success/25 bg-success-bg/50 px-4 py-3 text-xs text-success flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>100% browser-local batch conversion via FFmpeg.wasm + JSZip. Zero server uploads.</span>
+                </div>
+                <div className="space-y-2">
+                  <label className="block text-sm font-semibold text-content">Select multiple audio or video files</label>
+                  <input
+                    type="file"
+                    multiple
+                    accept="video/*,audio/*"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files || []);
+                      setLocalFiles(picked);
+                      if (localZipUrl) {
+                        URL.revokeObjectURL(localZipUrl);
+                        setLocalZipUrl(null);
+                      }
+                    }}
+                    className="block w-full text-xs text-content-secondary file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border file:border-line file:text-xs file:font-semibold file:bg-surface-elevated file:text-content hover:file:border-brand"
+                  />
+                  {localFiles.length > 0 && (
+                    <p className="text-xs text-content-secondary font-mono">{localFiles.length} file(s) queued</p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="text-xs font-semibold text-content-secondary">Output format:</label>
+                  {(['mp3', 'wav', 'mp4', 'webm'] as const).map((fmt) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => setLocalTargetFmt(fmt)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-mono uppercase ${
+                        localTargetFmt === fmt ? 'border-brand bg-brand/10 text-brand font-bold' : 'border-line bg-surface-elevated text-content-secondary'
+                      }`}
+                    >
+                      {fmt}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={localFiles.length === 0 || localRunning}
+                  onClick={async () => {
+                    setLocalRunning(true);
+                    setBatchError(null);
+                    try {
+                      const client = FFmpegWorkerClient.getInstance();
+                      const zip = new JSZip();
+                      for (let i = 0; i < localFiles.length; i += 1) {
+                        const f = localFiles[i];
+                        setLocalProgressText(`Processing ${i + 1}/${localFiles.length}: ${f.name}`);
+                        const safeStem = f.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_') || `item_${i + 1}`;
+                        const inName = `in_${i}_${safeStem}.${(f.name.split('.').pop() || 'mp4').toLowerCase()}`;
+                        const outName = `${safeStem}.${localTargetFmt}`;
+                        const isAud = localTargetFmt === 'mp3' || localTargetFmt === 'wav';
+                        const args = isAud
+                          ? ['-y', '-i', inName, '-vn', ...(localTargetFmt === 'mp3' ? ['-c:a', 'libmp3lame', '-b:a', '192k'] : ['-c:a', 'pcm_s16le']), outName]
+                          : ['-y', '-i', inName, '-c:v', localTargetFmt === 'webm' ? 'libvpx' : 'libx264', '-preset', 'ultrafast', '-c:a', localTargetFmt === 'webm' ? 'libopus' : 'aac', outName];
+                        const res = await client.runTask({
+                          action: 'exec',
+                          inputFiles: [{ name: inName, data: f }],
+                          args,
+                          outputFileName: outName,
+                          outputMimeType: isAud ? `audio/${localTargetFmt}` : `video/${localTargetFmt}`,
+                        });
+                        zip.file(outName, res.blob);
+                      }
+                      setLocalProgressText('Packaging ZIP archive…');
+                      const zipBlob = await zip.generateAsync({ type: 'blob' });
+                      const zName = `muxaro-batch-${localTargetFmt}-${localFiles.length}files.zip`;
+                      setLocalZipName(zName);
+                      setLocalZipUrl(URL.createObjectURL(zipBlob));
+                      setLocalProgressText(`Ready: ${localFiles.length} file(s) packed cleanly.`);
+                    } catch (err: any) {
+                      setBatchError(err?.message || 'Local batch processing failed.');
+                    } finally {
+                      setLocalRunning(false);
+                    }
+                  }}
+                  className="muxaro-btn-primary px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+                >
+                  {localRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />}
+                  <span>{localRunning ? 'Converting locally…' : `Convert ${localFiles.length} File(s) to ZIP`}</span>
+                </button>
+                {localProgressText && <p className="text-xs font-mono text-content-secondary">{localProgressText}</p>}
+                {localZipUrl && (
+                  <a
+                    href={localZipUrl}
+                    download={localZipName}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-success text-white text-xs font-semibold"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download {localZipName}</span>
+                  </a>
+                )}
+              </div>
+            ) : mode === 'batch' ? (
               <div className="space-y-6">
                 <form
                   onSubmit={handleAddBatchItem}
@@ -985,7 +1102,7 @@ export default function PlaylistBatchPage() {
                             {batchSession.failedItems > 0
                               ? ` (${batchSession.failedItems} failed)`
                               : ''}
-                            {' '}— {batchSession.status}
+                            {batchSession.status ? `, ${batchSession.status}` : ''}
                           </p>
                         </div>
                         {isBatchZipReady && batchZipHref ? (
@@ -1018,7 +1135,7 @@ export default function PlaylistBatchPage() {
 
                 {activeJobs.length > 0 && (
                   <div className="mt-6 space-y-4">
-                    <h2 className="text-base font-bold text-content">
+                    <h2 className="text-[1rem] leading-6 font-bold text-content">
                       Active batch jobs
                     </h2>
                     {activeJobs.map((job) => (
@@ -1284,7 +1401,7 @@ export default function PlaylistBatchPage() {
                   <div className="pt-6 border-t border-line space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-content">
+                        <h2 className="text-[1rem] leading-6 font-bold text-content">
                           {playlistJob.title}
                         </h2>
                         <p className="text-xs text-content-secondary tabular-nums">

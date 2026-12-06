@@ -369,7 +369,7 @@ export default function PlaylistProcessingPage() {
 
   return (
     <div className="w-full">
-      <section className="muxaro-hero-surface border-b border-line">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
           <div className="flex flex-wrap items-center gap-4 mb-6 text-sm">
             <Link
@@ -659,7 +659,7 @@ export default function PlaylistProcessingPage() {
               <div className="mt-6 pt-6 border-t border-line space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-bold text-content">
+                    <h2 className="text-[1rem] leading-6 font-bold text-content">
                       {playlistJob.title}
                     </h2>
                     <p className="text-xs text-content-secondary mt-0.5 tabular-nums">

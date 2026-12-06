@@ -381,7 +381,7 @@ export default function BatchProcessingPage() {
 
   return (
     <div className="w-full">
-      <section className="muxaro-hero-surface border-b border-line">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
           <div className="flex flex-wrap items-center gap-4 mb-6 text-sm">
             <Link
@@ -407,7 +407,7 @@ export default function BatchProcessingPage() {
             <h1 className="text-3xl sm:text-4xl font-extrabold text-content tracking-tight">
               Process multiple files in one go
             </h1>
-            <p className="text-base text-content-secondary mt-3 leading-relaxed">
+            <p className="text-[1rem] leading-6 text-content-secondary mt-3 leading-relaxed">
               Queue multiple media links into parallel execution workers with individual progress tracking.
             </p>
           </div>
@@ -663,7 +663,7 @@ export default function BatchProcessingPage() {
                         {batchSession.failedItems > 0
                           ? ` (${batchSession.failedItems} failed)`
                           : ''}
-                        {' '}— Status: {batchSession.status}
+                        {' '}Status: {batchSession.status}
                       </p>
                     </div>
                     {isBatchZipReady && batchZipHref ? (
