@@ -87,7 +87,23 @@ export const probeRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    const cacheHash = crypto.createHash('sha256').update(rawUrl).digest('hex').slice(0, 32);
+    let canonicalUrlForCache = rawUrl;
+    try {
+      const parsedCacheUrl = new URL(rawUrl);
+      for (const param of ['si', 'feature', 'pp', 'fbclid', 'igshid']) {
+        parsedCacheUrl.searchParams.delete(param);
+      }
+      for (const key of [...parsedCacheUrl.searchParams.keys()]) {
+        if (key.toLowerCase().startsWith('utm_')) {
+          parsedCacheUrl.searchParams.delete(key);
+        }
+      }
+      canonicalUrlForCache = parsedCacheUrl.toString();
+    } catch {
+      canonicalUrlForCache = rawUrl;
+    }
+
+    const cacheHash = crypto.createHash('sha256').update(canonicalUrlForCache).digest('hex').slice(0, 32);
     if (!body.bypassCache && process.env.NODE_ENV !== 'test') {
       try {
         const redis = getMuxaroRedis();
@@ -133,7 +149,7 @@ export const probeRoutes: FastifyPluginAsync = async (fastify) => {
     } catch (err: any) {
       request.log.warn({ err, url: rawUrl }, '[Probe] URL extraction failed');
 
-      const isBot = /confirm you’re not a bot|bot verification|sign in/i.test(err.message || '');
+      const isBot = /confirm you['’]re not a bot|bot verification|sign in/i.test(err.message || '');
       const statusCode = isBot ? 422 : 502;
       const code = isBot ? 'ERR_BOT_VERIFICATION_REQUIRED' : 'ERR_EXTRACTION_FAILED';
 

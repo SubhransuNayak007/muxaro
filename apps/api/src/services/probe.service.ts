@@ -295,7 +295,9 @@ export class ProbeService {
         '--dump-single-json',
         '--no-warnings',
         '--no-playlist',
-        '--socket-timeout', '30',
+        '--socket-timeout', '6',
+        '--extractor-retries', '1',
+        '--no-check-certificates',
         '--js-runtimes', 'deno',
         '--js-runtimes', 'node',
         ...baseArgs,
@@ -305,7 +307,7 @@ export class ProbeService {
 
       try {
         const { stdout } = await execFileAsync(ytdlpBin, args, {
-          timeout: 35000,
+          timeout: attempt === 0 ? 6500 : 8000,
           maxBuffer: 64 * 1024 * 1024,
           windowsHide: true,
           env,

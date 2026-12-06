@@ -127,7 +127,11 @@ export function isBotVerificationError(errOrMessage: unknown): boolean {
     msg.includes('use muxaro direct') ||
     msg.includes('unplayable') ||
     msg.includes('http error 429') ||
-    msg.includes('too many requests')
+    msg.includes('http error 403') ||
+    msg.includes('403: forbidden') ||
+    msg.includes('status code 403') ||
+    msg.includes('too many requests') ||
+    /\b403\b.*forbidden|unable to download.*\b403\b|fragment.*\b403\b/i.test(msg)
   );
 }
 

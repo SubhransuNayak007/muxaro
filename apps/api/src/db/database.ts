@@ -424,6 +424,226 @@ CREATE TABLE IF NOT EXISTS ai_research_jobs (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_research_status ON ai_research_jobs(status, created_at DESC);
+
+-- 24. Copilot Projects
+CREATE TABLE IF NOT EXISTS copilot_projects (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT,
+  instructions TEXT,
+  active_artifact_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_projects_owner ON copilot_projects(owner_user_id, updated_at DESC);
+
+-- 25. Copilot Conversations (Layer A)
+CREATE TABLE IF NOT EXISTS copilot_conversations (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  project_id TEXT,
+  title TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  active_artifact_id TEXT,
+  active_task_id TEXT,
+  memory_enabled INTEGER NOT NULL DEFAULT 1,
+  last_sequence_number INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_conv_owner ON copilot_conversations(owner_user_id, updated_at DESC);
+
+-- 26. Copilot Canonical Messages (Layer A)
+CREATE TABLE IF NOT EXISTS copilot_messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES copilot_conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  content_parts_json TEXT NOT NULL DEFAULT '[]',
+  sequence_number INTEGER NOT NULL,
+  reply_to_message_id TEXT,
+  attachment_ids_json TEXT NOT NULL DEFAULT '[]',
+  artifact_ids_json TEXT NOT NULL DEFAULT '[]',
+  message_status TEXT NOT NULL DEFAULT 'completed',
+  idempotency_key TEXT,
+  redaction_status TEXT NOT NULL DEFAULT 'none',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_msgs_conv_seq ON copilot_messages(conversation_id, sequence_number ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_copilot_msgs_idem ON copilot_messages(conversation_id, user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- 27. Copilot Working Context (Layer B)
+CREATE TABLE IF NOT EXISTS copilot_working_context (
+  conversation_id TEXT PRIMARY KEY REFERENCES copilot_conversations(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL,
+  project_id TEXT,
+  active_task_id TEXT,
+  goal TEXT NOT NULL,
+  active_artifact_id TEXT,
+  active_artifact_revision INTEGER,
+  required_outputs_json TEXT NOT NULL DEFAULT '[]',
+  constraints_json TEXT NOT NULL DEFAULT '[]',
+  completed_steps_json TEXT NOT NULL DEFAULT '[]',
+  pending_steps_json TEXT NOT NULL DEFAULT '[]',
+  blockers_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'idle',
+  updated_at INTEGER NOT NULL
+);
+
+-- 28. Copilot Derived Conversation Summaries (Layer C)
+CREATE TABLE IF NOT EXISTS copilot_conversation_summaries (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES copilot_conversations(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  summary_json TEXT NOT NULL,
+  covered_from_sequence INTEGER NOT NULL,
+  covered_to_sequence INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_summaries_conv ON copilot_conversation_summaries(conversation_id, version DESC);
+
+-- 29. Copilot Scoped Persistent Memories (Layer D)
+CREATE TABLE IF NOT EXISTS copilot_memories (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  scope_type TEXT NOT NULL,
+  scope_id TEXT NOT NULL,
+  memory_type TEXT NOT NULL,
+  content TEXT NOT NULL,
+  structured_value_json TEXT,
+  source_message_ids_json TEXT NOT NULL DEFAULT '[]',
+  source_artifact_ids_json TEXT NOT NULL DEFAULT '[]',
+  evidence_type TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0.8,
+  importance REAL NOT NULL DEFAULT 0.75,
+  status TEXT NOT NULL DEFAULT 'active',
+  supersedes_memory_id TEXT,
+  user_confirmed INTEGER NOT NULL DEFAULT 0,
+  sensitivity_classification TEXT NOT NULL DEFAULT 'internal',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_accessed_at INTEGER NOT NULL,
+  expires_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_mem_owner_scope ON copilot_memories(owner_user_id, scope_type, scope_id, status);
+
+-- 30. Copilot Artifacts & Optimistic-Concurrency Revisions
+CREATE TABLE IF NOT EXISTS copilot_artifacts (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  project_id TEXT,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  current_revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_art_owner_conv ON copilot_artifacts(owner_user_id, conversation_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS copilot_artifact_revisions (
+  id TEXT PRIMARY KEY,
+  artifact_id TEXT NOT NULL REFERENCES copilot_artifacts(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  task_id TEXT,
+  revision INTEGER NOT NULL,
+  filename TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  checksum_sha256 TEXT,
+  document_ir_json TEXT,
+  binary_base64 TEXT,
+  download_url TEXT,
+  verification_json TEXT,
+  created_by_message_id TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE(artifact_id, revision)
+);
+
+-- 31. Copilot Tasks, Steps, Approvals & Traces
+CREATE TABLE IF NOT EXISTS copilot_tasks (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  project_id TEXT,
+  initiating_message_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  active_artifact_id TEXT,
+  base_artifact_revision INTEGER,
+  result_artifact_ids_json TEXT NOT NULL DEFAULT '[]',
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  error_code TEXT,
+  error_message TEXT,
+  total_tokens_used INTEGER NOT NULL DEFAULT 0,
+  tool_call_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  UNIQUE(owner_user_id, conversation_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS copilot_task_steps (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES copilot_tasks(id) ON DELETE CASCADE,
+  step_index INTEGER NOT NULL,
+  purpose TEXT NOT NULL,
+  tool_id TEXT NOT NULL,
+  validated_input_json TEXT NOT NULL,
+  input_provenance TEXT NOT NULL,
+  expected_output_type TEXT,
+  depends_on_json TEXT NOT NULL DEFAULT '[]',
+  risk_level TEXT NOT NULL,
+  side_effect_kind TEXT NOT NULL,
+  requires_approval INTEGER NOT NULL DEFAULT 0,
+  approval_id TEXT,
+  timeout_ms INTEGER NOT NULL,
+  max_retries INTEGER NOT NULL,
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  idempotency_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  output_summary TEXT,
+  output_artifact_ids_json TEXT NOT NULL DEFAULT '[]',
+  verification_passed INTEGER,
+  verification_checks_json TEXT NOT NULL DEFAULT '[]',
+  error_code TEXT,
+  error_message TEXT,
+  started_at INTEGER,
+  completed_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS copilot_approvals (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES copilot_tasks(id) ON DELETE CASCADE,
+  step_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  tool_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  proposed_input_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  decided_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS copilot_traces (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  trace_json TEXT NOT NULL,
+  final_status TEXT NOT NULL,
+  total_duration_ms INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copilot_traces_owner ON copilot_traces(owner_user_id, conversation_id, created_at DESC);
 `;
 
 let dbInstance: DatabaseSync | null = null;

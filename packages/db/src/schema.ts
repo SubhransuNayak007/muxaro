@@ -259,3 +259,161 @@ export const dailyUsageLedgerRelations = relations(dailyUsageLedger, ({ one }) =
     references: [users.id],
   }),
 }));
+
+// =============================================================================
+// 6. CANONICAL COPILOT PERSISTENCE TABLES (Layers A-D, Artifacts, Tasks)
+// =============================================================================
+
+export const copilotProjects = pgTable(
+  'copilot_projects',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    ownerUserId: varchar('owner_user_id', { length: 128 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
+    description: text('description'),
+    instructions: text('instructions'),
+    activeArtifactId: varchar('active_artifact_id', { length: 128 }),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [index('idx_copilot_projects_owner').on(table.ownerUserId, table.updatedAt)]
+);
+
+export const copilotConversations = pgTable(
+  'copilot_conversations',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    ownerUserId: varchar('owner_user_id', { length: 128 }).notNull(),
+    projectId: varchar('project_id', { length: 128 }),
+    title: varchar('title', { length: 255 }).notNull(),
+    pinned: boolean('pinned').notNull().default(false),
+    activeArtifactId: varchar('active_artifact_id', { length: 128 }),
+    activeTaskId: varchar('active_task_id', { length: 128 }),
+    memoryEnabled: boolean('memory_enabled').notNull().default(true),
+    lastSequenceNumber: integer('last_sequence_number').notNull().default(0),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [index('idx_copilot_conv_owner').on(table.ownerUserId, table.updatedAt)]
+);
+
+export const copilotMessages = pgTable(
+  'copilot_messages',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    conversationId: varchar('conversation_id', { length: 128 })
+      .notNull()
+      .references(() => copilotConversations.id, { onDelete: 'cascade' }),
+    userId: varchar('user_id', { length: 128 }).notNull(),
+    role: varchar('role', { length: 32 }).notNull(),
+    content: text('content').notNull(),
+    contentPartsJson: jsonb('content_parts_json').notNull().default(sql`'[]'::jsonb`),
+    sequenceNumber: integer('sequence_number').notNull(),
+    replyToMessageId: varchar('reply_to_message_id', { length: 128 }),
+    attachmentIdsJson: jsonb('attachment_ids_json').notNull().default(sql`'[]'::jsonb`),
+    artifactIdsJson: jsonb('artifact_ids_json').notNull().default(sql`'[]'::jsonb`),
+    messageStatus: varchar('message_status', { length: 32 }).notNull().default('completed'),
+    idempotencyKey: varchar('idempotency_key', { length: 255 }),
+    redactionStatus: varchar('redaction_status', { length: 32 }).notNull().default('none'),
+    metadataJson: jsonb('metadata_json').notNull().default(sql`'{}'::jsonb`),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [index('idx_copilot_msgs_conv_seq').on(table.conversationId, table.sequenceNumber)]
+);
+
+export const copilotMemories = pgTable(
+  'copilot_memories',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    ownerUserId: varchar('owner_user_id', { length: 128 }).notNull(),
+    scopeType: varchar('scope_type', { length: 32 }).notNull(),
+    scopeId: varchar('scope_id', { length: 128 }).notNull(),
+    memoryType: varchar('memory_type', { length: 32 }).notNull(),
+    content: text('content').notNull(),
+    structuredValueJson: jsonb('structured_value_json'),
+    sourceMessageIdsJson: jsonb('source_message_ids_json').notNull().default(sql`'[]'::jsonb`),
+    sourceArtifactIdsJson: jsonb('source_artifact_ids_json').notNull().default(sql`'[]'::jsonb`),
+    evidenceType: varchar('evidence_type', { length: 32 }).notNull(),
+    confidence: numeric('confidence', { precision: 4, scale: 3 }).notNull().default('0.800'),
+    importance: numeric('importance', { precision: 4, scale: 3 }).notNull().default('0.750'),
+    status: varchar('status', { length: 32 }).notNull().default('active'),
+    supersedesMemoryId: varchar('supersedes_memory_id', { length: 128 }),
+    userConfirmed: boolean('user_confirmed').notNull().default(false),
+    sensitivityClassification: varchar('sensitivity_classification', { length: 32 })
+      .notNull()
+      .default('internal'),
+    version: integer('version').notNull().default(1),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+    lastAccessedAt: bigint('last_accessed_at', { mode: 'number' }).notNull(),
+    expiresAt: bigint('expires_at', { mode: 'number' }),
+  },
+  (table) => [index('idx_copilot_mem_owner_scope').on(table.ownerUserId, table.scopeType, table.scopeId, table.status)]
+);
+
+export const copilotArtifacts = pgTable(
+  'copilot_artifacts',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    ownerUserId: varchar('owner_user_id', { length: 128 }).notNull(),
+    conversationId: varchar('conversation_id', { length: 128 }).notNull(),
+    projectId: varchar('project_id', { length: 128 }),
+    title: varchar('title', { length: 255 }).notNull(),
+    kind: varchar('kind', { length: 32 }).notNull(),
+    currentRevision: integer('current_revision').notNull().default(1),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [index('idx_copilot_art_owner_conv').on(table.ownerUserId, table.conversationId, table.updatedAt)]
+);
+
+export const copilotArtifactRevisions = pgTable(
+  'copilot_artifact_revisions',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    artifactId: varchar('artifact_id', { length: 128 })
+      .notNull()
+      .references(() => copilotArtifacts.id, { onDelete: 'cascade' }),
+    ownerUserId: varchar('owner_user_id', { length: 128 }).notNull(),
+    conversationId: varchar('conversation_id', { length: 128 }).notNull(),
+    taskId: varchar('task_id', { length: 128 }),
+    revision: integer('revision').notNull(),
+    filename: varchar('filename', { length: 255 }).notNull(),
+    mediaType: varchar('media_type', { length: 128 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    checksumSha256: varchar('checksum_sha256', { length: 128 }),
+    documentIrJson: jsonb('document_ir_json'),
+    binaryBase64: text('binary_base64'),
+    downloadUrl: text('download_url'),
+    verificationJson: jsonb('verification_json'),
+    createdByMessageId: varchar('created_by_message_id', { length: 128 }),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [uniqueIndex('uq_copilot_art_rev').on(table.artifactId, table.revision)]
+);
+
+export const copilotTasks = pgTable(
+  'copilot_tasks',
+  {
+    id: varchar('id', { length: 128 }).primaryKey(),
+    ownerUserId: varchar('owner_user_id', { length: 128 }).notNull(),
+    conversationId: varchar('conversation_id', { length: 128 }).notNull(),
+    projectId: varchar('project_id', { length: 128 }),
+    initiatingMessageId: varchar('initiating_message_id', { length: 128 }).notNull(),
+    idempotencyKey: varchar('idempotency_key', { length: 255 }).notNull(),
+    status: varchar('status', { length: 32 }).notNull(),
+    specJson: jsonb('spec_json').notNull(),
+    activeArtifactId: varchar('active_artifact_id', { length: 128 }),
+    baseArtifactRevision: integer('base_artifact_revision'),
+    resultArtifactIdsJson: jsonb('result_artifact_ids_json').notNull().default(sql`'[]'::jsonb`),
+    cancelRequested: boolean('cancel_requested').notNull().default(false),
+    errorCode: varchar('error_code', { length: 64 }),
+    errorMessage: text('error_message'),
+    totalTokensUsed: integer('total_tokens_used').notNull().default(0),
+    toolCallCount: integer('tool_call_count').notNull().default(0),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+    completedAt: bigint('completed_at', { mode: 'number' }),
+  },
+  (table) => [uniqueIndex('uq_copilot_task_idem').on(table.ownerUserId, table.conversationId, table.idempotencyKey)]
+);

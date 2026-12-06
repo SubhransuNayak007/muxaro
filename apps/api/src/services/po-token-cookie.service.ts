@@ -420,7 +420,7 @@ export function buildResilientYtDlpArgs(options: YtDlpResilientOptions = {}): st
   // For mobile clients ('ios', 'android'), omitting desktop user-agent lets yt-dlp use authentic mobile headers.
   if (options.userAgent || process.env.YTDLP_USER_AGENT) {
     args.push('--user-agent', options.userAgent || (process.env.YTDLP_USER_AGENT as string));
-  } else if (poResolution.playerClients === 'web') {
+  } else if (poResolution.playerClients === 'web' || poResolution.playerClients.split(',').every((c) => c.trim() === 'web' || c.trim() === 'web_safari')) {
     args.push(
       '--user-agent',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36'

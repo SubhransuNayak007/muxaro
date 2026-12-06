@@ -232,6 +232,8 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
           '-nostdin',
           '-hide_banner',
           '-loglevel', 'error',
+          '-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+          '-headers', 'Referer: https://www.youtube.com/\r\nOrigin: https://www.youtube.com\r\n',
           '-i', payload.url,
           '-i', payload.audioUrl,
           '-c', 'copy',
@@ -301,8 +303,18 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send(child.stdout);
       }
 
-      // Mode 3: Direct zero-storage HTTP stream passthrough (with Range forwarding)
-      const upstreamHeaders: Record<string, string> = {};
+      // Mode 3: Direct zero-storage HTTP stream passthrough (with Range & YouTube-compatible UA forwarding)
+      const upstreamHeaders: Record<string, string> = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+        Accept: '*/*',
+      };
+      try {
+        const upHost = new URL(payload.url).hostname.toLowerCase();
+        if (upHost.includes('googlevideo.com') || upHost.includes('youtube.com')) {
+          upstreamHeaders.Referer = 'https://www.youtube.com/';
+          upstreamHeaders.Origin = 'https://www.youtube.com';
+        }
+      } catch {}
       if (request.headers.range) {
         upstreamHeaders.Range = String(request.headers.range);
       }

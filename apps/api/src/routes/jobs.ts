@@ -48,6 +48,104 @@ import {
   verifyProgressToken,
   type ScopedWorkerTicket,
 } from '../security/scoped-job-urls.js';
+import {
+  getYtDlpBaseArgs,
+  isBotVerificationError,
+  YTDLP_FALLBACK_CLIENT_CHAINS,
+} from '../services/turboflow.service.js';
+
+async function streamResilientYtDlpPipe(params: {
+  sourceUrl: string;
+  formatSelector: string;
+  safeFilename: string;
+  cleanEncoded: string;
+  contentType: string;
+  request: FastifyRequest;
+  reply: FastifyReply;
+}): Promise<void> {
+  const { sourceUrl, formatSelector, safeFilename, cleanEncoded, contentType, request, reply } = params;
+  const env = getExecutionEnv();
+  const ytdlpBin = resolveExecutable('YTDLP_PATH', 'yt-dlp');
+  const chains: Array<string | undefined> = [...YTDLP_FALLBACK_CLIENT_CHAINS];
+
+  let lastErr: Error | null = null;
+  for (let i = 0; i < chains.length; i += 1) {
+    const clientChain = chains[i];
+    const baseArgs = getYtDlpBaseArgs({
+      includeProgress: false,
+      playerClient: clientChain,
+    });
+    const args = [...baseArgs, '-f', formatSelector, '-o', '-', '--', sourceUrl];
+
+    const started = await new Promise<{ ok: true } | { ok: false; err: Error }>((resolve) => {
+      const child = spawn(ytdlpBin, args, {
+        shell: false,
+        windowsHide: true,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+
+      let headersSent = false;
+      let settled = false;
+      let stderrBuf = '';
+
+      const cleanupOnAbort = () => {
+        try {
+          if (!child.killed) child.kill('SIGTERM');
+        } catch {}
+      };
+      request.raw.once('close', cleanupOnAbort);
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrBuf = (stderrBuf + chunk.toString('utf8')).slice(-4096);
+      });
+
+      child.stdout.once('data', (firstChunk: Buffer) => {
+        if (settled) return;
+        settled = true;
+        headersSent = true;
+        reply.raw.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Disposition': `attachment; filename="${safeFilename}"; filename*=UTF-8''${cleanEncoded}`,
+          'Transfer-Encoding': 'chunked',
+          Connection: 'keep-alive',
+        });
+        reply.raw.write(firstChunk);
+        child.stdout.pipe(reply.raw);
+        resolve({ ok: true });
+      });
+
+      child.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, err });
+        }
+      });
+
+      child.on('close', (code) => {
+        request.raw.off('close', cleanupOnAbort);
+        if (!headersSent && !settled) {
+          settled = true;
+          resolve({
+            ok: false,
+            err: new Error(stderrBuf.trim() || `yt-dlp exited with code ${code ?? 'unknown'}`),
+          });
+        }
+      });
+    });
+
+    if (started.ok) {
+      return;
+    }
+
+    lastErr = started.err;
+    if (request.raw.destroyed || !isBotVerificationError(started.err)) {
+      break;
+    }
+  }
+
+  throw lastErr || new Error('Unable to stream upstream media (HTTP 403).');
+}
 
 function getExecutionEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
@@ -464,10 +562,27 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
     const requestedOperation = String(rawBody.operation || rawBody.jobType || '').trim().toUpperCase();
     const isConcatJob = requestedOperation === 'CONCAT_VIDEO' || normalizedClipUrls.length > 0;
 
-    if (!rawBody.tool) {
+    const STUDIO_TOOL_ALIASES = new Set([
+      'video_compressor',
+      'video_trimmer',
+      'aspect_ratio_pad',
+      'video_to_gif',
+      'audio_normalizer',
+      'subtitle_burner',
+      'metadata_scrubber',
+      'video_crop_resize',
+      'video_speed_reverse',
+      'gif_to_video',
+    ]);
+    const studioTool =
+      typeof rawBody.tool === 'string' && STUDIO_TOOL_ALIASES.has(rawBody.tool)
+        ? rawBody.tool
+        : undefined;
+
+    if (!rawBody.tool || studioTool) {
       if (isConcatJob || requestedOperation.includes('MERGE') || requestedOperation === 'MERGE_AUDIO_VIDEO' || requestedOperation === 'MERGE_AV') {
         rawBody.tool = 'merge_av';
-      } else if (requestedOperation.includes('AUDIO') || requestedOperation === 'EXTRACT_AUDIO') {
+      } else if (requestedOperation.includes('AUDIO') || requestedOperation === 'EXTRACT_AUDIO' || studioTool === 'audio_normalizer') {
         rawBody.tool = 'extract_audio';
       } else if (requestedOperation.includes('BATCH') || requestedOperation.includes('PLAYLIST')) {
         rawBody.tool = 'batch_playlist';
@@ -564,11 +679,32 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
 
     const effectiveOperation = isConcatJob
       ? 'CONCAT_VIDEO'
-      : rawBody.tool === 'extract_audio'
-      ? 'EXTRACT_AUDIO'
-      : rawBody.tool === 'merge_av'
-      ? 'MERGE_AUDIO_VIDEO'
-      : 'TRANSCODE_VIDEO';
+      : requestedOperation ||
+        (studioTool === 'video_compressor'
+          ? 'COMPRESS_TARGET'
+          : studioTool === 'video_trimmer'
+          ? 'TRIM_SPLIT'
+          : studioTool === 'aspect_ratio_pad'
+          ? 'ASPECT_RATIO_PAD'
+          : studioTool === 'video_to_gif'
+          ? 'VIDEO_TO_GIF'
+          : studioTool === 'audio_normalizer'
+          ? 'AUDIO_NORMALIZE'
+          : studioTool === 'subtitle_burner'
+          ? 'BURN_SUBTITLES'
+          : studioTool === 'metadata_scrubber'
+          ? 'SCRUB_METADATA'
+          : studioTool === 'video_crop_resize'
+          ? 'CROP_RESIZE'
+          : studioTool === 'video_speed_reverse'
+          ? 'SPEED_REVERSE'
+          : studioTool === 'gif_to_video'
+          ? 'GIF_TO_VIDEO'
+          : rawBody.tool === 'extract_audio'
+          ? 'EXTRACT_AUDIO'
+          : rawBody.tool === 'merge_av'
+          ? 'MERGE_AUDIO_VIDEO'
+          : 'TRANSCODE_VIDEO');
 
     // Fast-path & Cobalt stream tunnel handling
     const targetExt = (rawBody.targetFormat || 'mp4').toLowerCase().replace(/^\./, '');
@@ -620,44 +756,34 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
           }
         }
 
-        // yt-dlp direct progressive stream pipe
-        reply.raw.writeHead(200, {
-          'Content-Type': streamContentType,
-          'Content-Disposition': `attachment; filename="${safeFilename}"; filename*=UTF-8''${cleanEncoded}`,
-          'Transfer-Encoding': 'chunked',
-          'Connection': 'keep-alive',
-        });
-
-        const isYouTube = /youtu\.?be/i.test(sourceUrl);
-        const ytdlpArgs = [
-          '--no-warnings',
-          '--no-playlist',
-          '--js-runtimes', 'deno',
-      '--js-runtimes', 'node',
-          '--force-ipv4',
-          '-f', rawBody.formatId || (targetExt === 'mp3' ? 'bestaudio/best' : 'best[ext=mp4]/bestvideo+bestaudio/best'),
-          '-o', '-',
-          '--',
-          sourceUrl,
-        ];
-
-        const env = getExecutionEnv();
-        const ytdlpBin = resolveExecutable('YTDLP_PATH', 'yt-dlp');
-
-        const child = spawn(ytdlpBin, ytdlpArgs, {
-          shell: false,
-          windowsHide: true,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-
-        child.stdout.pipe(reply.raw);
-
-        request.raw.on('close', () => {
-          terminateChildProcess(child);
-        });
-
-        return;
+        // yt-dlp resilient progressive stream pipe with HTTP 403 client fallback before committing headers
+        try {
+          await streamResilientYtDlpPipe({
+            sourceUrl,
+            formatSelector:
+              rawBody.formatId ||
+              (targetExt === 'mp3' ? 'bestaudio/best' : 'best[ext=mp4]/bestvideo+bestaudio/best'),
+            safeFilename,
+            cleanEncoded,
+            contentType: streamContentType,
+            request,
+            reply,
+          });
+          return;
+        } catch (pipeErr: any) {
+          if (!reply.raw.headersSent) {
+            const is403 = isBotVerificationError(pipeErr);
+            return reply.code(is403 ? 403 : 502).send({
+              success: false,
+              error: {
+                code: is403 ? 'HOST_BLOCKED' : 'ERR_STREAM_PIPE',
+                message: pipeErr?.message || 'Unable to stream source media.',
+              },
+              requestId: request.id,
+            });
+          }
+          return;
+        }
       }
     }
 
@@ -683,6 +809,9 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
           id: instantJobId,
           jobId: instantJobId,
           tool: rawBody.tool || 'convert_video',
+          operation: rawBody.operation || undefined,
+          targetFormat: rawBody.targetFormat || undefined,
+          targetResolution: rawBody.targetResolution || undefined,
           status: 'READY',
           state: 'READY',
           lane: 'fast_io' as LaneType,
@@ -1061,6 +1190,8 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
             ownerTier: userTier === 'pro' ? 'PREMIUM' : userTier === 'free_account' ? 'REGISTERED' : 'GUEST',
             metadata: {
               ...(isConcatJob ? { clipUrls: normalizedClipUrls } : {}),
+              ...(studioTool ? { studioTool } : {}),
+              studioParams: rawBody,
               audioUrl: body.secondaryAudioUrl,
               audioAssetId: rawBody.audioAssetId || body.secondaryAudioSessionId,
               audioOffsetMs: body.audioOffsetMs,
@@ -1140,43 +1271,32 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
       }
     }
 
-    // Fallback to yt-dlp stdout pipe
+    // Fallback to resilient yt-dlp stdout pipe with HTTP 403 client fallback before committing headers
     const cleanEncoded = encodeURIComponent(safeFilename);
-    reply.raw.writeHead(200, {
-      'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename="${safeFilename}"; filename*=UTF-8''${cleanEncoded}`,
-      'Transfer-Encoding': 'chunked',
-      'Connection': 'keep-alive',
-    });
-
-    const isYouTube = /youtu\.?be/i.test(targetUrl);
-    const ytdlpArgs = [
-      '--no-warnings',
-      '--no-playlist',
-      '--js-runtimes', 'deno',
-      '--js-runtimes', 'node',
-      '--force-ipv4',
-      '-f', targetFormat === 'mp3' ? 'bestaudio/best' : 'best[ext=mp4]/bestvideo+bestaudio/best',
-      '-o', '-',
-      '--',
-      targetUrl,
-    ];
-
-    const env = getExecutionEnv();
-    const ytdlpBin = resolveExecutable('YTDLP_PATH', 'yt-dlp');
-
-    const child = spawn(ytdlpBin, ytdlpArgs, {
-      shell: false,
-      windowsHide: true,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    child.stdout.pipe(reply.raw);
-
-    request.raw.on('close', () => {
-      terminateChildProcess(child);
-    });
+    try {
+      await streamResilientYtDlpPipe({
+        sourceUrl: targetUrl,
+        formatSelector:
+          targetFormat === 'mp3' ? 'bestaudio/best' : 'best[ext=mp4]/bestvideo+bestaudio/best',
+        safeFilename,
+        cleanEncoded,
+        contentType,
+        request,
+        reply,
+      });
+    } catch (pipeErr: any) {
+      if (!reply.raw.headersSent) {
+        const is403 = isBotVerificationError(pipeErr);
+        return reply.code(is403 ? 403 : 502).send({
+          success: false,
+          error: {
+            code: is403 ? 'HOST_BLOCKED' : 'ERR_STREAM_PIPE',
+            message: pipeErr?.message || 'Unable to stream source media.',
+          },
+          requestId: request.id,
+        });
+      }
+    }
   });
 
   // ===========================================================================
@@ -1307,6 +1427,9 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
     // 1. Send initial state event from database/redis
     const initialEvent = {
       jobId: (job as any).id || jobId,
+      operation: (job as any).operation || undefined,
+      targetFormat: (job as any).targetFormat || undefined,
+      targetResolution: (job as any).targetResolution || undefined,
       status: initialStatus,
       stage: (job.stage as any) || (initialStatus === 'ready' ? 'ready' : 'queued'),
       percent: initialProgress,

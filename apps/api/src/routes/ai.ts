@@ -113,6 +113,7 @@ function sanitizeKeyErrors(msg: string, secret?: string): string {
   return clean
     .replace(/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{10,}\b/g, '[REDACTED]')
     .replace(/\bAIza[A-Za-z0-9_-]{16,}\b/g, '[REDACTED]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
     .slice(0, 400);
 }
 
@@ -360,23 +361,69 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       reply.raw.write(`data: ${JSON.stringify(obj)}\n\n`);
     };
 
+    const abortCtrl = new AbortController();
+    request.raw.on('close', () => abortCtrl.abort());
+
     try {
       if (provider === 'gemini') {
         const gResp = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
             model
-          )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+          )}:streamGenerateContent?alt=sse`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            signal: abortCtrl.signal,
             body: JSON.stringify({
               ...(reqData.systemPrompt ? { systemInstruction: { parts: [{ text: reqData.systemPrompt }] } } : {}),
               contents: reqData.messages
                 .filter((m) => m.role !== 'system')
-                .map((m) => ({
-                  role: m.role === 'assistant' ? 'model' : 'user',
-                  parts: [{ text: m.content }],
-                })),
+                .map((m) => {
+                  if (m.role === 'tool') {
+                    return {
+                      role: 'user',
+                      parts: [
+                        {
+                          functionResponse: {
+                            name: m.toolName || 'tool',
+                            response: { result: m.content },
+                          },
+                        },
+                      ],
+                    };
+                  }
+                  if (m.role === 'assistant' && m.toolCalls?.length) {
+                    return {
+                      role: 'model',
+                      parts: [
+                        ...(m.content ? [{ text: m.content }] : []),
+                        ...m.toolCalls.map((tc) => ({
+                          functionCall: { name: tc.name, args: tc.arguments || {} },
+                        })),
+                      ],
+                    };
+                  }
+                  return {
+                    role: m.role === 'assistant' ? 'model' : 'user',
+                    parts: [{ text: m.content }],
+                  };
+                }),
+              ...(reqData.tools?.length
+                ? {
+                    tools: [
+                      {
+                        functionDeclarations: reqData.tools.map((t) => ({
+                          name: t.name,
+                          description: t.description,
+                          parameters: t.parameters,
+                        })),
+                      },
+                    ],
+                  }
+                : {}),
               generationConfig: { maxOutputTokens: reqData.maxTokens ?? 2400 },
             }),
           }
@@ -387,6 +434,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         const reader = gResp.body.getReader();
         const dec = new TextDecoder();
         let buf = '';
+        const collectedTools: Array<{ id: string; name: string; arguments: Record<string, unknown> }> = [];
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
@@ -397,12 +445,25 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
             if (!l.startsWith('data:')) continue;
             try {
               const p = JSON.parse(l.slice(5).trim());
-              const t = p?.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (t) emit({ token: t });
+              const parts: Array<any> = p?.candidates?.[0]?.content?.parts || [];
+              for (const part of parts) {
+                if (part?.text) emit({ token: part.text });
+                if (part?.functionCall?.name) {
+                  collectedTools.push({
+                    id: `call_gem_${Date.now()}_${collectedTools.length}`,
+                    name: String(part.functionCall.name),
+                    arguments: part.functionCall.args || {},
+                  });
+                }
+              }
             } catch {}
           }
         }
-        emit({ done: true, engineLabel: `Gemini (${model})` });
+        emit({
+          done: true,
+          engineLabel: `Gemini (${model})`,
+          ...(collectedTools.length ? { toolCalls: collectedTools } : {}),
+        });
       } else {
         const endpoint =
           provider === 'anthropic'
@@ -415,6 +476,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
         const upstream = await fetch(endpoint, {
           method: 'POST',
+          signal: abortCtrl.signal,
           headers:
             provider === 'anthropic'
               ? {
@@ -435,15 +497,65 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
                   ...(reqData.systemPrompt ? { system: reqData.systemPrompt } : {}),
                   messages: reqData.messages
                     .filter((m) => m.role !== 'system')
-                    .map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })),
+                    .map((m) => {
+                      if (m.role === 'tool') {
+                        return {
+                          role: 'user',
+                          content: [{ type: 'tool_result', tool_use_id: m.toolCallId || 'tool', content: m.content }],
+                        };
+                      }
+                      if (m.role === 'assistant' && m.toolCalls?.length) {
+                        return {
+                          role: 'assistant',
+                          content: [
+                            ...(m.content ? [{ type: 'text', text: m.content }] : []),
+                            ...m.toolCalls.map((tc) => ({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments || {} })),
+                          ],
+                        };
+                      }
+                      return { role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content };
+                    }),
+                  ...(reqData.tools?.length
+                    ? {
+                        tools: reqData.tools.map((t) => ({
+                          name: t.name,
+                          description: t.description,
+                          input_schema: t.parameters,
+                        })),
+                      }
+                    : {}),
                 }
               : {
                   model,
                   stream: true,
                   messages: [
                     ...(reqData.systemPrompt ? [{ role: 'system', content: reqData.systemPrompt }] : []),
-                    ...reqData.messages.map((m) => ({ role: m.role, content: m.content })),
+                    ...reqData.messages.map((m) => {
+                      if (m.role === 'tool') {
+                        return { role: 'tool', tool_call_id: m.toolCallId || 'call_unknown', content: m.content };
+                      }
+                      if (m.role === 'assistant' && m.toolCalls?.length) {
+                        return {
+                          role: 'assistant',
+                          content: m.content || null,
+                          tool_calls: m.toolCalls.map((tc) => ({
+                            id: tc.id,
+                            type: 'function',
+                            function: { name: tc.name, arguments: JSON.stringify(tc.arguments || {}) },
+                          })),
+                        };
+                      }
+                      return { role: m.role, content: m.content };
+                    }),
                   ],
+                  ...(reqData.tools?.length
+                    ? {
+                        tools: reqData.tools.map((t) => ({
+                          type: 'function',
+                          function: { name: t.name, description: t.description, parameters: t.parameters },
+                        })),
+                      }
+                    : {}),
                   max_tokens: reqData.maxTokens ?? 2400,
                 }
           ),
@@ -454,6 +566,8 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         const reader = upstream.body.getReader();
         const dec = new TextDecoder();
         let buf = '';
+        const openAiTools = new Map<number, { id: string; name: string; rawArgs: string }>();
+        const anthropicTools = new Map<number, { id: string; name: string; rawArgs: string }>();
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
@@ -466,18 +580,59 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
             if (!raw || raw === '[DONE]') continue;
             try {
               const evt = JSON.parse(raw);
-              const t =
-                provider === 'anthropic'
-                  ? evt?.delta?.text
-                  : evt?.choices?.[0]?.delta?.content;
-              if (t) emit({ token: t });
+              if (provider === 'anthropic') {
+                if (evt?.type === 'content_block_start' && evt?.content_block?.type === 'tool_use') {
+                  anthropicTools.set(Number(evt.index || 0), {
+                    id: String(evt.content_block.id || `call_ant_${Date.now()}`),
+                    name: String(evt.content_block.name || ''),
+                    rawArgs: '',
+                  });
+                } else if (evt?.type === 'content_block_delta') {
+                  if (evt.delta?.type === 'text_delta' && evt.delta?.text) emit({ token: evt.delta.text });
+                  if (evt.delta?.type === 'input_json_delta' && evt.delta?.partial_json) {
+                    const slot = anthropicTools.get(Number(evt.index || 0));
+                    if (slot) slot.rawArgs += evt.delta.partial_json;
+                  }
+                }
+              } else {
+                const choice = evt?.choices?.[0];
+                const delta = choice?.delta || {};
+                if (delta?.content) emit({ token: delta.content });
+                if (Array.isArray(delta?.tool_calls)) {
+                  for (const tc of delta.tool_calls) {
+                    const idx = Number(tc?.index || 0);
+                    const cur = openAiTools.get(idx) || {
+                      id: String(tc?.id || `call_oai_${Date.now()}_${idx}`),
+                      name: String(tc?.function?.name || ''),
+                      rawArgs: '',
+                    };
+                    if (tc?.id) cur.id = tc.id;
+                    if (tc?.function?.name) cur.name = tc.function.name;
+                    if (tc?.function?.arguments) cur.rawArgs += tc.function.arguments;
+                    openAiTools.set(idx, cur);
+                  }
+                }
+              }
             } catch {}
           }
         }
-        emit({ done: true, engineLabel: `${provider.toUpperCase()} (${model})` });
+        const toolCalls = Array.from(provider === 'anthropic' ? anthropicTools.values() : openAiTools.values())
+          .filter((t) => Boolean(t.name))
+          .map((t) => {
+            let parsedArgs: Record<string, unknown> = {};
+            try { parsedArgs = JSON.parse(t.rawArgs || '{}'); } catch {}
+            return { id: t.id, name: t.name, arguments: parsedArgs };
+          });
+        emit({
+          done: true,
+          engineLabel: `${provider.toUpperCase()} (${model})`,
+          ...(toolCalls.length ? { toolCalls } : {}),
+        });
       }
     } catch (err) {
-      emit({ error: sanitizeKeyErrors(err instanceof Error ? err.message : String(err), apiKey) });
+      if (!abortCtrl.signal.aborted) {
+        emit({ error: sanitizeKeyErrors(err instanceof Error ? err.message : String(err), apiKey) });
+      }
     }
     reply.raw.end();
     return reply;

@@ -39,6 +39,8 @@ import { downloadRoutes } from './routes/download.js';
 import { downloadsRoutes } from './routes/downloads.js';
 import { probeRoutes } from './routes/probe.js';
 import { aiRoutes } from './routes/ai.js';
+import { copilotRoutes } from './routes/copilot.js';
+import { tunnelRoutes } from './routes/tunnel.js';
 
 function resolveCorsOriginConfig(): boolean | string | string[] {
   const raw = config.corsOrigin;
@@ -66,7 +68,7 @@ function matchRateLimitPolicy(method: string, pathWithoutQuery: string): RateLim
     pathWithoutQuery === '/api/v1/jobs' ||
     pathWithoutQuery === '/api/v1/batches' ||
     pathWithoutQuery === '/api/v1/tools/merge' ||
-    pathWithoutQuery === '/api/v1/playlists/process'
+    pathWithoutQuery === '/api/v1/playlists/jobs'
   ) {
     return 'job_create';
   }
@@ -372,6 +374,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       await v1.register(downloadsRoutes);
       await v1.register(probeRoutes);
       await v1.register(aiRoutes);
+      await v1.register(copilotRoutes);
+      await v1.register(tunnelRoutes);
     },
     { prefix: '/api/v1' }
   );

@@ -384,4 +384,31 @@ export const toolsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
   });
+
+  // GET /api/v1/tools/thumbnails/download — SSRF-safe thumbnail attachment download
+  fastify.get('/tools/thumbnails/download', async (request, reply) => {
+    const q = (request.query || {}) as Record<string, string>;
+    const rawUrl = String(q.url || '').trim();
+    const filename = String(q.filename || 'thumbnail.jpg').replace(/[^a-zA-Z0-9._-]+/g, '_');
+    if (!rawUrl) {
+      return (reply as any).code(400).send({ success: false, error: { message: 'url query param required' } });
+    }
+    try {
+      await assertSafeMediaUrl(rawUrl);
+      const sec = await validateUrlForSsrf(rawUrl);
+      if (!sec.isSafe) {
+        return (reply as any).code(403).send({ success: false, error: { message: sec.error || 'Blocked URL' } });
+      }
+      const upstream = await fetch(rawUrl, { signal: AbortSignal.timeout(12000) });
+      if (!upstream.ok) {
+        return (reply as any).code(upstream.status).send({ success: false, error: { message: 'Upstream image failed' } });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      reply.header('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+      return reply.send(buf);
+    } catch (err: any) {
+      return (reply as any).code(400).send({ success: false, error: { message: err?.message || 'Invalid thumbnail URL' } });
+    }
+  });
 };

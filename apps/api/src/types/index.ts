@@ -201,6 +201,7 @@ export interface JobRecord {
   } | null;
   attempts: number;
   maxAttempts: number;
+  metadata?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;

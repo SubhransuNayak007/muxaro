@@ -767,6 +767,7 @@ export class QueueService extends EventEmitter {
       queuedAt: now,
       idempotencyKey: input.idempotencyKey,
       reservationId,
+      metadata: input.metadata,
       attempts: 0,
       maxAttempts: 3,
       createdAt: now,
@@ -854,6 +855,7 @@ export class QueueService extends EventEmitter {
       queuedAt: now,
       idempotencyKey: input.idempotencyKey,
       reservationId,
+      metadata: input.metadata,
       attempts: 0,
       maxAttempts: 3,
       createdAt: now,
@@ -1872,8 +1874,183 @@ export class QueueService extends EventEmitter {
 
       let finalFilePath: string | null = null;
       let actualLosslessPreserved = Boolean(job.losslessPreserved);
+      const studioParams = (job.metadata?.studioParams as Record<string, any>) || {};
+      const studioOp = String(job.operation || '').toUpperCase();
+      const STUDIO_OPS = new Set([
+        'COMPRESS_TARGET',
+        'TRIM_SPLIT',
+        'ASPECT_RATIO_PAD',
+        'VIDEO_TO_GIF',
+        'AUDIO_NORMALIZE',
+        'BURN_SUBTITLES',
+        'SCRUB_METADATA',
+        'CROP_RESIZE',
+        'SPEED_REVERSE',
+        'GIF_TO_VIDEO',
+      ]);
 
-      if (verifiedLocalInputPath) {
+      const runStudioOpOnLocalInput = async (srcPath: string): Promise<string> => {
+        const outPath = path.join(jobDir, `output.${targetExt}`);
+        if (studioOp === 'TRIM_SPLIT' && studioParams.trimMode === 'split_60s') {
+          const segSec = Math.max(5, Math.min(600, Number(studioParams.segmentSeconds) || 60));
+          const partsDir = path.join(jobDir, 'parts');
+          await fsp.mkdir(partsDir, { recursive: true });
+          reportProgress(25, 'TRANSFORMING', `Splitting media into ${segSec}s parts`);
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', '-i', srcPath, '-c', 'copy', '-map', '0', '-f', 'segment', '-segment_time', String(segSec), '-reset_timestamps', '1',
+            path.join(partsDir, `part_%03d.${targetExt}`),
+          ]);
+          const partNames = (await fsp.readdir(partsDir)).filter((f) => f.startsWith('part_')).sort();
+          const zipPath = path.join(jobDir, 'parts.zip');
+          const chunks: Buffer[] = [];
+          const cd: Buffer[] = [];
+          let offset = 0;
+          const crc32 = (b: Buffer) => {
+            let c = 0xffffffff;
+            for (let i = 0; i < b.length; i += 1) {
+              c ^= b[i];
+              for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+            }
+            return (c ^ 0xffffffff) >>> 0;
+          };
+          for (const pn of partNames) {
+            const data = await fsp.readFile(path.join(partsDir, pn));
+            const nb = Buffer.from(pn, 'utf8');
+            const c = crc32(data);
+            const lh = Buffer.alloc(30 + nb.length);
+            lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt32LE(c, 14);
+            lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(nb.length, 26);
+            nb.copy(lh, 30);
+            chunks.push(lh, data);
+            const ch = Buffer.alloc(46 + nb.length);
+            ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+            ch.writeUInt32LE(c, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24);
+            ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(offset, 42); nb.copy(ch, 46);
+            cd.push(ch); offset += lh.length + data.length;
+          }
+          const cdb = Buffer.concat(cd);
+          const eo = Buffer.alloc(22);
+          eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(partNames.length, 8); eo.writeUInt16LE(partNames.length, 10);
+          eo.writeUInt32LE(cdb.length, 12); eo.writeUInt32LE(offset, 16);
+          await fsp.writeFile(zipPath, Buffer.concat([...chunks, cdb, eo]));
+          return zipPath;
+        }
+        if (studioOp === 'TRIM_SPLIT') {
+          const args = ['-y'];
+          if (studioParams.startTime) args.push('-ss', String(studioParams.startTime));
+          args.push('-i', srcPath);
+          if (studioParams.endTime) args.push('-to', String(studioParams.endTime));
+          if (studioParams.trimMode === 'frame_accurate') {
+            args.push('-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac');
+          } else {
+            args.push('-c', 'copy', '-avoid_negative_ts', 'make_zero');
+            actualLosslessPreserved = true;
+          }
+          if (targetExt === 'mp4') args.push('-movflags', '+faststart');
+          args.push(outPath);
+          await this.runTrackedProcess(job, 'ffmpeg', args);
+          return outPath;
+        }
+        if (studioOp === 'COMPRESS_TARGET') {
+          const p = await verifyMediaWithFfprobe(srcPath).catch(() => ({ durationSeconds: 30 }));
+          const dur = Math.max(2, p.durationSeconds || 30);
+          const targetMb = Math.max(1, Number(studioParams.targetSizeMb) || 10);
+          const kbps = Math.max(180, Math.min(25000, Math.round((targetMb * 8192 * 0.9) / dur - 96)));
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', '-i', srcPath, '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:v', 'libx264', '-b:v', `${kbps}k`, '-preset', 'veryfast',
+            ...(studioParams.muteVideo ? ['-an'] : ['-c:a', 'aac', '-b:a', '96k']),
+            '-movflags', '+faststart', outPath,
+          ]);
+          return outPath;
+        }
+        if (studioOp === 'ASPECT_RATIO_PAD') {
+          const ratio = String(studioParams.aspectRatio || '9:16');
+          const fill = String(studioParams.fillMode || 'blur');
+          const dims = ratio === '1:1' ? { w: 1080, h: 1080 } : ratio === '4:5' ? { w: 1080, h: 1350 } : ratio === '16:9' ? { w: 1920, h: 1080 } : { w: 1080, h: 1920 };
+          const vf = fill === 'crop'
+            ? `scale=${dims.w}:${dims.h}:force_original_aspect_ratio=increase,crop=${dims.w}:${dims.h},setsar=1`
+            : fill === 'blur'
+            ? `split[a][b];[a]scale=${dims.w}:${dims.h}:force_original_aspect_ratio=increase,crop=${dims.w}:${dims.h},boxblur=20:2[bg];[b]scale=${dims.w}:${dims.h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`
+            : `scale=${dims.w}:${dims.h}:force_original_aspect_ratio=decrease,pad=${dims.w}:${dims.h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+          await this.runTrackedProcess(job, 'ffmpeg', ['-y', '-i', srcPath, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', outPath]);
+          return outPath;
+        }
+        if (studioOp === 'VIDEO_TO_GIF') {
+          const fps = Math.max(5, Math.min(24, Number(studioParams.fps) || 12));
+          const w = Number(studioParams.width) > 0 ? Number(studioParams.width) : 480;
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', '-i', srcPath, '-vf',
+            `fps=${fps},scale=${w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer`,
+            outPath,
+          ]);
+          return outPath;
+        }
+        if (studioOp === 'AUDIO_NORMALIZE') {
+          const lufs = Number(studioParams.targetLufs) || -14;
+          const isAudioOnly = AUDIO_FORMATS.has(targetExt);
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', '-i', srcPath, ...(isAudioOnly ? ['-vn'] : ['-c:v', 'copy']), '-af', `loudnorm=I=${lufs}:TP=-1:LRA=11`, outPath,
+          ]);
+          return outPath;
+        }
+        if (studioOp === 'BURN_SUBTITLES' && studioParams.subtitleText) {
+          const srtFile = path.join(jobDir, 'subs.srt');
+          await fsp.writeFile(srtFile, String(studioParams.subtitleText), 'utf8');
+          const escaped = srtFile.replace(/\\/g, '/').replace(/:/g, '\\:');
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', '-i', srcPath, '-vf', `subtitles='${escaped}'`, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'copy', outPath,
+          ]);
+          return outPath;
+        }
+        if (studioOp === 'SCRUB_METADATA') {
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', '-i', srcPath, '-map', '0:V?', '-map', '0:a?', '-map_metadata', '-1', '-map_chapters', '-1', '-c', 'copy', outPath,
+          ]);
+          actualLosslessPreserved = true;
+          return outPath;
+        }
+        await this.runTrackedProcess(job, 'ffmpeg', ['-y', '-i', srcPath, '-c', 'copy', outPath]);
+        return outPath;
+      };
+
+      const rawConcatClips = Array.isArray(job.metadata?.clipUrls)
+        ? (job.metadata!.clipUrls as string[]).map((u) => String(u || '').trim()).filter(Boolean)
+        : [];
+
+      if (studioOp === 'CONCAT_VIDEO' && rawConcatClips.length >= 2) {
+        const dlClips: string[] = [];
+        for (let ci = 0; ci < rawConcatClips.length; ci += 1) {
+          const ssrf = await validateUrlForSsrf(rawConcatClips[ci]);
+          if (!ssrf.isSafe) throw new Error(ssrf.error || 'Clip URL blocked by SSRF policy');
+          const tpl = path.join(jobDir, `clip_${ci}.%(ext)s`);
+          reportProgress(15 + Math.round((ci / rawConcatClips.length) * 50), 'FETCHING', `Downloading clip ${ci + 1}/${rawConcatClips.length}`);
+          await this.runTrackedYtDlpWithFallback(job, (base) => [...base, '-o', tpl, rawConcatClips[ci]], onYtDlpLine);
+          if (this.isCancelled(job)) return;
+          const found = await this.findGeneratedMediaFile(jobDir, `clip_${ci}`);
+          if (!found) throw new Error(`Clip ${ci + 1} failed to download`);
+          dlClips.push(found);
+        }
+        const listPath = path.join(jobDir, 'concat.txt');
+        await fsp.writeFile(listPath, dlClips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'), 'utf8');
+        const concatOut = path.join(jobDir, `output.${targetExt}`);
+        reportProgress(75, 'TRANSFORMING', `Concatenating ${dlClips.length} clips`);
+        try {
+          await this.runTrackedProcess(job, 'ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', concatOut]);
+          actualLosslessPreserved = true;
+        } catch {
+          const fi = dlClips.flatMap((p) => ['-i', p]);
+          const sf = dlClips.map((_, i) => `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v${i}]`).join(';');
+          const cp = dlClips.map((_, i) => `[v${i}]`).join('');
+          await this.runTrackedProcess(job, 'ffmpeg', [
+            '-y', ...fi, '-filter_complex', `${sf};${cp}concat=n=${dlClips.length}:v=1:a=0[vout]`, '-map', '[vout]', '-c:v', 'libx264', '-preset', 'veryfast', concatOut,
+          ]);
+        }
+        finalFilePath = concatOut;
+      } else if (verifiedLocalInputPath) {
+        if (STUDIO_OPS.has(studioOp)) {
+          finalFilePath = await runStudioOpOnLocalInput(verifiedLocalInputPath);
+        } else {
         const inputProbe = await verifyMediaWithFfprobe(verifiedLocalInputPath);
         if (this.isCancelled(job)) return;
 
@@ -1931,6 +2108,7 @@ export class QueueService extends EventEmitter {
             job.strategyLabel = 'Power Format Conversion';
           }
           finalFilePath = outputPath;
+        }
         }
       } else if (job.operation === 'MERGE_AUDIO_VIDEO' && job.audioUrl) {
         const remoteMediaUrl = job.mediaUrl as string;
@@ -2080,7 +2258,9 @@ export class QueueService extends EventEmitter {
         }
 
         const downloadedExt = path.extname(downloaded).toLowerCase().replace(/^\./, '');
-        if (is4K8K) {
+        if (STUDIO_OPS.has(studioOp)) {
+          finalFilePath = await runStudioOpOnLocalInput(downloaded);
+        } else if (is4K8K) {
           // Rule: NEVER re-encode 4K/8K video (-c:v copy)
           if (downloadedExt !== targetExt) {
             reportProgress(84, 'TRANSFORMING', `Lossless 8K remuxing into ${targetExt.toUpperCase()}`);
@@ -2179,7 +2359,9 @@ export class QueueService extends EventEmitter {
         timestamp: job.updatedAt,
       });
 
-      const probeResult = await verifyMediaWithFfprobe(finalFilePath);
+      const probeResult = finalFilePath.endsWith('.zip')
+        ? { durationSeconds: undefined, codec: 'zip', hasVideo: false, hasAudio: false }
+        : await verifyMediaWithFfprobe(finalFilePath);
       if (this.isCancelled(job)) return;
 
       const checksumSha256 = await computeFileSha256(finalFilePath);
