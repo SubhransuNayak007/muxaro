@@ -141,7 +141,7 @@ export default function WhyChooseMuxaro() {
               <tr className="border-b border-line bg-surface-elevated/40">
                 <th
                   scope="col"
-                  className="py-4 px-6 text-xs font-semibold uppercase tracking-wider text-content-secondary w-1/4"
+                  className="py-4 px-6 text-xs font-semibold text-content-secondary w-1/4"
                 >
                   Specification
                 </th>
@@ -156,13 +156,13 @@ export default function WhyChooseMuxaro() {
                 </th>
                 <th
                   scope="col"
-                  className="py-4 px-6 text-xs font-semibold uppercase tracking-wider text-content-secondary w-1/5"
+                  className="py-4 px-6 text-xs font-semibold text-content-secondary w-1/5"
                 >
                   Standard Downloaders
                 </th>
                 <th
                   scope="col"
-                  className="py-4 px-6 text-xs font-semibold uppercase tracking-wider text-content-secondary w-1/5"
+                  className="py-4 px-6 text-xs font-semibold text-content-secondary w-1/5"
                 >
                   Generic Cloud Converters
                 </th>
@@ -174,7 +174,7 @@ export default function WhyChooseMuxaro() {
                   {/* Feature Title */}
                   <th scope="row" className="py-4 px-6 align-top">
                     <p className="text-sm font-semibold text-content">{row.feature}</p>
-                    <span className="text-[11px] font-mono text-content-secondary uppercase tracking-wider">
+                    <span className="text-[11px] font-mono text-content-secondary">
                       {row.category}
                     </span>
                   </th>

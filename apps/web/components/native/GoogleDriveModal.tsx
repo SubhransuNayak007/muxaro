@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Cloud, Loader2, X, AlertCircle, Link2, CheckCircle2 } from 'lucide-react';
+import { GlassButton } from '@/components/liquid-glass';
 import { fetchRemoteUrlToFile, resolveGoogleDriveDownloadUrl } from '@/lib/native-bridge';
 import { formatBytes } from '@/lib/formatters';
 
@@ -68,7 +69,7 @@ export default function GoogleDriveModal({
       onClick={onClose}
     >
       <div
-        className="muxaro-liquid-glass muxaro-sheet-enter w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4 shadow-xl"
+        className="muxaro-sheet-enter w-full max-w-md rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
@@ -83,14 +84,15 @@ export default function GoogleDriveModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
+          <GlassButton
+            size="sm"
+            material="clear"
             onClick={onClose}
             aria-label="Close Google Drive importer"
-            className="w-8 h-8 rounded-lg bg-surface-elevated border border-line flex items-center justify-center text-content-secondary hover:text-content"
+            className="w-8 !px-0 shrink-0"
           >
-            <X className="w-4 h-4" />
-          </button>
+            <X aria-hidden="true" />
+          </GlassButton>
         </div>
 
         <form onSubmit={handleImport} className="space-y-3.5">
@@ -153,27 +155,25 @@ export default function GoogleDriveModal({
           )}
 
           <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-surface-elevated border border-line text-xs font-medium text-content-secondary"
-            >
+            <GlassButton size="md" material="clear" onClick={onClose}>
               Cancel
-            </button>
-            <button
+            </GlassButton>
+            <GlassButton
               type="submit"
+              size="md"
+              material="tinted"
               disabled={loading || !driveInput.trim()}
-              className="muxaro-spring-tap px-4 py-2 rounded-xl bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="bg-brand text-white"
             >
               {loading ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="animate-spin" aria-hidden="true" />
                   <span>Fetching locally…</span>
                 </>
               ) : (
                 <span>Import to Local Studio</span>
               )}
-            </button>
+            </GlassButton>
           </div>
         </form>
       </div>

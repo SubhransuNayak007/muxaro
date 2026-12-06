@@ -46,6 +46,8 @@ import { useDeviceDetection } from '@/hooks/useDeviceDetection';
 import { useMuxaroBridge } from '@/hooks/useMuxaroBridge';
 import { useMuxaroSettings } from '@/lib/settings-store';
 import { PlatformIcon, detectPlatform, SupportedPlatform } from './HeroOmnibox';
+import { AdaptiveGlassButton, AdaptiveGlassTabs } from '@/components/glass/AdaptiveGlass';
+import { DooDownloadIcon } from '@/components/icons/DooIcons';
 
 export type SegmentedControlTab = 'video' | 'audio' | 'subtitles' | 'carousel';
 export type VideoContainer = 'mp4' | 'mkv' | 'webm';
@@ -60,6 +62,17 @@ interface AudioPreset {
   desc: string;
   badge: string;
   estBytesRatio: number;
+}
+
+interface ActiveJobSnapshot {
+  tab: SegmentedControlTab;
+  format: string;
+  displayBadge: string;
+  extension: string;
+  estimatedSizeBytes: number;
+  isAudioOnly: boolean;
+  isMute: boolean;
+  title: string;
 }
 
 const AUDIO_PRESETS: AudioPreset[] = [
@@ -140,31 +153,31 @@ export function getResolutionTierName(height: number): string {
 export function getTierBadge(height: number, isNativeApp = false): { label: string; className: string } {
   if (height >= 4320) {
     return {
-      label: 'Local Ultra HD',
-      className: 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-xs',
+      label: '8K UHD',
+      className: 'bg-warning-bg text-warning border border-warning/30 font-semibold',
     };
   }
   if (height >= 2160) {
     return {
-      label: '4K Ultra HD',
-      className: 'bg-zinc-800 text-zinc-100 dark:bg-zinc-200 dark:text-zinc-900 font-semibold shadow-xs',
+      label: '4K UHD',
+      className: 'bg-brand/12 text-brand border border-brand/25 font-semibold',
     };
   }
   if (height >= 1440) {
     return {
       label: isNativeApp ? 'Local Ready' : 'Cloud & Local Ready',
-      className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium',
+      className: 'bg-success-bg text-success border border-success/20 font-medium',
     };
   }
   if (height >= 1080 || height >= 720 || height >= 480) {
     return {
       label: isNativeApp ? 'Local Ready' : 'Cloud Ready',
-      className: 'bg-black/[0.04] dark:bg-white/[0.06] text-content-secondary border border-black/[0.06] dark:border-white/[0.08] font-medium',
+      className: 'bg-surface-elevated text-content-secondary border border-line font-medium',
     };
   }
   return {
     label: 'Compact',
-    className: 'bg-black/[0.04] dark:bg-white/[0.06] text-content-secondary font-normal',
+    className: 'bg-surface-elevated text-content-secondary border border-line-subtle font-normal',
   };
 }
 
@@ -228,7 +241,8 @@ export default function AdaptiveMediaCard({
   const { isDesktop, isMobile, isLoaded: isDeviceLoaded } = useDeviceDetection();
   const { isInstalled: isDirectBridgeInstalled } = useMuxaroBridge();
   const { settings, mounted: settingsMounted } = useMuxaroSettings();
-  const isNativeApp = isNativeAppRuntime();
+  const [clientMounted, setClientMounted] = useState(false);
+  const [isNativeApp, setIsNativeApp] = useState(false);
 
   // Normalize Video & Audio Options (Full 8K support on both Mobile & Desktop)
   const allVideoOptions = useMemo(() => normalizeVideoOptions(manifest), [manifest]);
@@ -251,13 +265,27 @@ export default function AdaptiveMediaCard({
   const [videoContainer, setVideoContainer] = useState<VideoContainer>('mp4');
   const [muteVideo, setMuteVideo] = useState<boolean>(() => initialPreset === 'mute');
   const [showAllStreams, setShowAllStreams] = useState<boolean>(false);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
-    isNativeAppRuntime() ? 'native-local-verified' : null
-  );
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [challengeNonce, setChallengeNonce] = useState<number>(0);
+
+  useEffect(() => {
+    setClientMounted(true);
+    if (isNativeAppRuntime()) {
+      setIsNativeApp(true);
+      setCaptchaToken((prev) => prev || 'native-local-verified');
+    }
+  }, []);
 
   // Audio State
   const [selectedAudioId, setSelectedAudioId] = useState<AudioFormatId>('mp3');
+
+  // Locked job metadata snapshot captured when a download/conversion begins so UI badges stay truthful
+  const [activeJobSnapshot, setActiveJobSnapshot] = useState<ActiveJobSnapshot | null>(null);
+  const activeJobSnapshotRef = useRef<ActiveJobSnapshot | null>(null);
+  const updateActiveJobSnapshot = useCallback((snap: ActiveJobSnapshot | null) => {
+    activeJobSnapshotRef.current = snap;
+    setActiveJobSnapshot(snap);
+  }, []);
 
   // Sync with HeroOmnibox preset or persistent user settings
   useEffect(() => {
@@ -350,8 +378,10 @@ export default function AdaptiveMediaCard({
       } else {
         link.setAttribute('download', '');
       }
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
+      if (!safeUrl.startsWith('/') && !safeUrl.startsWith('blob:')) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -376,6 +406,10 @@ export default function AdaptiveMediaCard({
       setActiveTab('video');
     }
   }, [manifest, videoOptions, audioTracks]);
+
+  useEffect(() => {
+    updateActiveJobSnapshot(null);
+  }, [manifest.id, manifest.sourceUrl, updateActiveJobSnapshot]);
 
   // SSE Stream Hook
   const stream = useJobStream(activeJobId);
@@ -415,10 +449,19 @@ export default function AdaptiveMediaCard({
       // Instant Download Fast-Path
       triggerBrowserDownload(stream.downloadUrl, stream.artifact?.filename);
 
-      // Save to 60-min localStorage session history
+      // Save to 60-min localStorage session history using immutable job snapshot
+      const snap = activeJobSnapshotRef.current;
       const selectedOpt = videoOptions.find((v) => v.id === selectedVideoId);
-      const estSize = selectedOpt?.estimatedSizeBytes || 45 * 1024 * 1024;
-      const fmt = activeTab === 'audio' ? selectedAudioId : videoContainer;
+      const isAudioJob = snap ? snap.isAudioOnly : activeTab === 'audio';
+      const estSize =
+        Number((stream.artifact as any)?.sizeBytes || 0) ||
+        (isAudioJob
+          ? snap?.estimatedSizeBytes || 18 * 1024 * 1024
+          : selectedOpt?.estimatedSizeBytes || snap?.estimatedSizeBytes || 45 * 1024 * 1024);
+      const fmt =
+        String((stream.artifact as any)?.targetFormat || '') ||
+        snap?.extension ||
+        (activeTab === 'audio' ? selectedAudioId : videoContainer);
       saveToDownloadsHistory(
         stream.jobId || `job_${Date.now()}`,
         stream.downloadUrl,
@@ -588,6 +631,8 @@ export default function AdaptiveMediaCard({
           setFallbackDownloadUrl(workerRes.url);
           autoTriggeredRef.current = true;
           triggerBrowserDownload(workerRes.url, workerRes.fileName);
+          const localSnap = activeJobSnapshotRef.current || buildChoiceSnapshot();
+          updateActiveJobSnapshot(localSnap);
           saveToDownloadsHistory(
             `dl_${Date.now()}`,
             workerRes.url,
@@ -614,6 +659,7 @@ export default function AdaptiveMediaCard({
           if (!localFile) {
             throw new Error('Local file reference is no longer available. Please choose the file again.');
           }
+          updateActiveJobSnapshot(activeJobSnapshotRef.current || buildChoiceSnapshot());
           setClientStreamProgress({
             stage: 'connecting',
             percent: 2,
@@ -718,21 +764,57 @@ export default function AdaptiveMediaCard({
         let outExt = isAudioOnly ? 'm4a' : 'mp4';
         let outMime = isAudioOnly ? 'audio/mp4' : 'video/mp4';
 
+        const apkSnap = activeJobSnapshotRef.current || buildChoiceSnapshot();
         if (isAudioOnly) {
           primaryStreamUrl = m4aAudio?.url || manifest.directStreamUrl || chosenVideo?.url || '';
           if (m4aAudio?.codec === 'mp3' || /\.mp3(\?|$)/i.test(primaryStreamUrl)) {
             outExt = 'mp3';
             outMime = 'audio/mpeg';
+          } else {
+            outExt = 'm4a';
+            outMime = 'audio/mp4';
+          }
+          if (outExt !== apkSnap.extension) {
+            updateActiveJobSnapshot({
+              ...apkSnap,
+              format: outExt,
+              extension: outExt,
+              displayBadge: `${outExt.toUpperCase()} · Direct Audio`,
+            });
+          } else {
+            updateActiveJobSnapshot(apkSnap);
           }
         } else {
           primaryStreamUrl = chosenVideo?.url || manifest.directStreamUrl || '';
+          const isWebmStream =
+            /vp9|vp09|vp8/i.test(String(chosenVideo?.codec || '')) ||
+            /mime=video(?:%2F|\/)webm/i.test(primaryStreamUrl);
+          const opusAudio =
+            manifest.audioStreams?.find((a) =>
+              /opus|webm/i.test(`${String(a.codec || '')} ${String(a.notes || '')}`)
+            ) || m4aAudio;
+          const preferredAudio = isWebmStream ? opusAudio : m4aAudio;
           const needsSeparateAudioMux =
             !muteVideo &&
-            chosenVideo?.notes === 'adaptive' &&
-            Boolean(m4aAudio?.url) &&
-            m4aAudio?.url !== primaryStreamUrl;
+            (chosenVideo?.notes === 'adaptive' || (chosenVideo as any)?.requiresMux) &&
+            Boolean(preferredAudio?.url) &&
+            preferredAudio?.url !== primaryStreamUrl;
           if (needsSeparateAudioMux) {
-            pairedAudioUrl = m4aAudio?.url;
+            pairedAudioUrl = preferredAudio?.url;
+            if (isWebmStream) {
+              outExt = 'webm';
+              outMime = 'video/webm';
+            }
+          } else if (isWebmStream) {
+            outExt = 'webm';
+            outMime = 'video/webm';
+          }
+          if (outExt !== apkSnap.extension) {
+            updateActiveJobSnapshot({
+              ...apkSnap,
+              format: outExt,
+              extension: outExt,
+            });
           }
         }
 
@@ -750,6 +832,8 @@ export default function AdaptiveMediaCard({
         const res = await downloadApkMediaToDevice({
           videoUrl: primaryStreamUrl,
           audioUrl: pairedAudioUrl,
+          userAgent: chosenVideo?.userAgent || manifest.clientUserAgent,
+          sourceUrl: manifest.sourceUrl,
           filename: `${cleanTitle}.${outExt}`,
           mimeType: outMime,
           onProgress: (pct, st, msg) => {
@@ -769,7 +853,10 @@ export default function AdaptiveMediaCard({
           res.savedUri,
           manifest.title,
           outExt,
-          res.sizeBytes || selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes
+          res.sizeBytes ||
+            (isAudioOnly
+              ? apkSnap.estimatedSizeBytes
+              : selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes)
         );
       } catch (apkErr: any) {
         setClientStreamProgress(null);
@@ -783,20 +870,29 @@ export default function AdaptiveMediaCard({
     // Submit real tracked job -> HomePage opens JobProgress with live percentage & ETA
     try {
       const shouldMute = !isAudioOnly && muteVideo;
+      const jobSnap = activeJobSnapshotRef.current || buildChoiceSnapshot();
+      updateActiveJobSnapshot(jobSnap);
+
       const job = await api.createJob({
         sourceUrl: manifest.sourceUrl,
         mediaUrl: manifest.sourceUrl,
         operation,
         targetFormat,
         targetResolution,
-        formatId: selectedVideoOption?.formatId,
-        videoFormatId: selectedVideoOption?.formatId,
+        ...(!isAudioOnly && selectedVideoOption?.formatId
+          ? {
+              formatId: selectedVideoOption.formatId,
+              videoFormatId: selectedVideoOption.formatId,
+            }
+          : {}),
         ...(shouldMute
           ? { muteVideo: true, noAudio: true }
           : { audioFormatId: manifest.audioStreams?.[0]?.formatId || 'ba/b' }),
         captchaToken: activeCaptchaToken || undefined,
         title: manifest.title,
-        fileSizeBytes: selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes,
+        fileSizeBytes: isAudioOnly
+          ? jobSnap.estimatedSizeBytes
+          : selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes,
       } as any);
 
       if (job && job.id) {
@@ -806,11 +902,345 @@ export default function AdaptiveMediaCard({
         throw new Error('Could not create download job.');
       }
     } catch (err: unknown) {
+      // Fallback: if no dedicated /api/v1/jobs backend worker is running, resolve the exact selected resolution stream
+      // and remux adaptive DASH video + audio in-browser with FFmpeg WASM instead of silently downgrading to 360p.
+      const errStatus = (err as { status?: number } | null)?.status;
+      const errCode = String((err as { code?: string } | null)?.code || '');
+      const backendMissing =
+        errStatus === 404 ||
+        errStatus === 405 ||
+        errStatus === 503 ||
+        errCode === 'ERR_BACKEND_NOT_CONFIGURED' ||
+        /not found|backend worker/i.test(err instanceof Error ? err.message : '');
+
+      const isDirectMediaStreamUrl = (u?: string | null): u is string => {
+        if (!u || !/^https?:\/\//i.test(u)) return false;
+        try {
+          const parsed = new URL(u);
+          const path = parsed.pathname.toLowerCase();
+          // Reject raw HTML watch pages (e.g. youtube.com/watch) masquerading as stream URLs
+          if ((parsed.hostname.includes('youtube.com') || parsed.hostname.includes('youtu.be')) && !parsed.hostname.includes('googlevideo.com')) {
+            return false;
+          }
+          if (path === '/watch' || path === '/' || path.endsWith('.html')) return false;
+        } catch {
+          return false;
+        }
+        return true;
+      };
+
+      const cleanTitle =
+        (manifest.title || 'muxaro_media')
+          .replace(/[^a-zA-Z0-9._-]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 64) || 'muxaro_media';
+
+      if (backendMissing) {
+        if (isAudioOnly) {
+          const audioUrl =
+            manifest.audioStreams?.find((a) => isDirectMediaStreamUrl(a.url))?.url ||
+            (isDirectMediaStreamUrl(manifest.directStreamUrl) ? manifest.directStreamUrl : undefined);
+          if (audioUrl) {
+            const firstAudio = manifest.audioStreams?.[0];
+            const inferredExt =
+              firstAudio?.notes === 'm4a' || /aac|m4a/i.test(String(firstAudio?.codec || ''))
+                ? 'm4a'
+                : targetFormat || 'mp3';
+            const downloadName = `${cleanTitle}.${inferredExt}`;
+            const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(audioUrl)}&filename=${encodeURIComponent(downloadName)}`;
+            setFallbackDownloadUrl(proxyUrl);
+            autoTriggeredRef.current = true;
+            triggerBrowserDownload(proxyUrl, downloadName);
+            saveToDownloadsHistory(
+              `direct_${Date.now()}`,
+              proxyUrl,
+              manifest.title || downloadName,
+              inferredExt,
+              activeJobSnapshotRef.current?.estimatedSizeBytes || 0
+            );
+            setSubmitting(false);
+            return;
+          }
+        } else {
+          const reqHeight = selectedVideoOption?.height || 0;
+          const muxedAtHeight = reqHeight
+            ? manifest.videoStreams?.find(
+                (s) => s.height === reqHeight && s.notes !== 'adaptive' && isDirectMediaStreamUrl(s.url)
+              )
+            : undefined;
+          const selectedStreamAtHeight =
+            (selectedVideoOption?.stream && isDirectMediaStreamUrl(selectedVideoOption.stream.url)
+              ? selectedVideoOption.stream
+              : undefined) ||
+            (reqHeight
+              ? manifest.videoStreams?.find((s) => s.height === reqHeight && isDirectMediaStreamUrl(s.url))
+              : undefined);
+
+          const chosenStream = muxedAtHeight || selectedStreamAtHeight;
+
+          // If this resolution has a real muxed CDN URL (e.g. X/TikTok/Vimeo or 360p muxed), download directly
+          if (chosenStream && chosenStream.notes !== 'adaptive' && isDirectMediaStreamUrl(chosenStream.url)) {
+            const inferredExt = /\.webm/i.test(chosenStream.url) ? 'webm' : videoContainer || 'mp4';
+            const downloadName = `${cleanTitle}.${inferredExt}`;
+            const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(chosenStream.url)}&filename=${encodeURIComponent(downloadName)}`;
+            setFallbackDownloadUrl(proxyUrl);
+            autoTriggeredRef.current = true;
+            triggerBrowserDownload(proxyUrl, downloadName);
+            saveToDownloadsHistory(
+              `direct_${Date.now()}`,
+              proxyUrl,
+              manifest.title || downloadName,
+              inferredExt,
+              selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes || 0
+            );
+            setSubmitting(false);
+            return;
+          }
+
+          // Adaptive HD stream (720p/1080p/1440p/4K): fetch video + paired audio and remux losslessly in-browser via FFmpeg WASM
+          if (chosenStream && isDirectMediaStreamUrl(chosenStream.url)) {
+            const isWebmVideo =
+              /vp9|vp09|vp8/i.test(String(chosenStream.codec || '')) ||
+              /mime=video(?:%2F|\/)webm/i.test(chosenStream.url);
+            const m4aAudio =
+              manifest.audioStreams?.find(
+                (a) => (a.notes === 'm4a' || /aac|m4a/i.test(String(a.codec || ''))) && isDirectMediaStreamUrl(a.url)
+              ) || manifest.audioStreams?.find((a) => isDirectMediaStreamUrl(a.url));
+            const opusAudio =
+              manifest.audioStreams?.find(
+                (a) => /opus|webm/i.test(`${String(a.codec || '')} ${String(a.notes || '')}`) && isDirectMediaStreamUrl(a.url)
+              ) || m4aAudio;
+            const pairedAudio = !muteVideo ? (isWebmVideo ? opusAudio : m4aAudio) : undefined;
+
+            try {
+              const targetExt = videoContainer === 'webm' || (isWebmVideo && videoContainer !== 'mp4') ? 'webm' : 'mp4';
+              const downloadName = `${cleanTitle}_${chosenStream.height || reqHeight}p.${targetExt}`;
+              setClientStreamProgress({
+                stage: 'downloading_video',
+                percent: 8,
+                message: `Fetching ${chosenStream.height || reqHeight}p stream…`,
+              });
+
+              const fetchStreamBlob = async (
+                streamUrl: string,
+                label: string,
+                startPct: number,
+                spanPct: number
+              ): Promise<Blob> => {
+                const baseProxy = `/api/v1/media/download?url=${encodeURIComponent(streamUrl)}&filename=${encodeURIComponent(label)}`;
+                const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
+                const clenMatch = streamUrl.match(/[?&]clen=(\d+)/i);
+                const hintedTotal = clenMatch ? Number(clenMatch[1]) : 0;
+
+                if (hintedTotal > 450 * 1024 * 1024) {
+                  throw new Error(
+                    'This HD stream exceeds 450 MB browser memory limit. Use MUXARO Direct on desktop for lossless 4K/8K muxing.'
+                  );
+                }
+
+                // Fetch in 3.5 MB HTTP Range chunks for googlevideo.com so iOS/Android URLs never 403 or drop mid-stream
+                if (isGoogleVideo) {
+                  const CHUNK_SIZE = 3_670_016; // 3.5 MiB (safely inside Vercel serverless response limits)
+                  const chunkBuffers: ArrayBuffer[] = [];
+                  let totalBytes = hintedTotal;
+                  let offset = 0;
+                  let detectedMime = 'application/octet-stream';
+
+                  while (true) {
+                    const end =
+                      totalBytes > 0
+                        ? Math.min(offset + CHUNK_SIZE - 1, totalBytes - 1)
+                        : offset + CHUNK_SIZE - 1;
+                    const res = await fetch(baseProxy, {
+                      headers: { Range: `bytes=${offset}-${end}` },
+                    });
+                    if (!res.ok) {
+                      throw new Error(`Stream fetch failed (${res.status})`);
+                    }
+                    if (offset === 0) {
+                      detectedMime = res.headers.get('content-type') || detectedMime;
+                    }
+                    const cr = res.headers.get('content-range');
+                    if (cr) {
+                      const totalMatch = cr.match(/\/(\d+)$/);
+                      if (totalMatch) {
+                        totalBytes = Number(totalMatch[1]);
+                        if (totalBytes > 450 * 1024 * 1024) {
+                          throw new Error(
+                            'This HD stream exceeds 450 MB browser memory limit. Use MUXARO Direct on desktop for lossless 4K/8K muxing.'
+                          );
+                        }
+                      }
+                    }
+                    const buf = await res.arrayBuffer();
+                    if (buf.byteLength === 0) break;
+                    chunkBuffers.push(buf);
+                    offset += buf.byteLength;
+
+                    if (totalBytes > 0) {
+                      const pct = Math.min(
+                        startPct + Math.round((offset / totalBytes) * spanPct),
+                        startPct + spanPct
+                      );
+                      setClientStreamProgress({
+                        stage: 'downloading_video',
+                        percent: pct,
+                        message: `Downloading ${chosenStream.height || reqHeight}p (${Math.round((offset / (1024 * 1024)) * 10) / 10} / ${Math.round((totalBytes / (1024 * 1024)) * 10) / 10} MB)…`,
+                      });
+                    }
+                    if (res.status === 200 || (totalBytes > 0 && offset >= totalBytes) || buf.byteLength < CHUNK_SIZE) {
+                      break;
+                    }
+                  }
+                  return new Blob(chunkBuffers, { type: detectedMime });
+                }
+
+                const res = await fetch(baseProxy);
+                if (!res.ok) {
+                  throw new Error(`Stream fetch failed (${res.status})`);
+                }
+                const totalHeader = Number(res.headers.get('content-length') || 0);
+                if (totalHeader > 450 * 1024 * 1024) {
+                  throw new Error(
+                    'This HD stream exceeds 450 MB browser memory limit. Use MUXARO Direct on desktop for lossless 4K/8K muxing.'
+                  );
+                }
+                if (!res.body) {
+                  return await res.blob();
+                }
+                const reader = res.body.getReader();
+                const chunks: Uint8Array[] = [];
+                let received = 0;
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  if (value) {
+                    chunks.push(value);
+                    received += value.byteLength;
+                    if (totalHeader > 0) {
+                      const pct = Math.min(
+                        startPct + Math.round((received / totalHeader) * spanPct),
+                        startPct + spanPct
+                      );
+                      setClientStreamProgress({
+                        stage: 'downloading_video',
+                        percent: pct,
+                        message: `Downloading ${chosenStream.height || reqHeight}p (${Math.round((received / (1024 * 1024)) * 10) / 10} MB)…`,
+                      });
+                    }
+                  }
+                }
+                return new Blob(chunks as BlobPart[], {
+                  type: res.headers.get('content-type') || 'application/octet-stream',
+                });
+              };
+
+              if (pairedAudio?.url && isDirectMediaStreamUrl(pairedAudio.url)) {
+                const [videoBlob, audioBlob] = await Promise.all([
+                  fetchStreamBlob(chosenStream.url, `v.${isWebmVideo ? 'webm' : 'mp4'}`, 10, 45),
+                  fetchStreamBlob(pairedAudio.url, `a.${/opus|webm/i.test(String(pairedAudio.codec || '')) ? 'webm' : 'm4a'}`, 55, 20),
+                ]);
+
+                setClientStreamProgress({
+                  stage: 'merging',
+                  percent: 80,
+                  message: `Merging ${chosenStream.height || reqHeight}p video + audio locally…`,
+                });
+
+                const { FFmpegWorkerClient } = await import('@/lib/ffmpeg/ffmpeg-client');
+                const client = FFmpegWorkerClient.getInstance();
+                const merged = await client.merge({
+                  videoFile: new File([videoBlob], `video.${isWebmVideo ? 'webm' : 'mp4'}`, { type: videoBlob.type || 'video/mp4' }),
+                  audioFile: new File([audioBlob], `audio.${/opus|webm/i.test(String(pairedAudio.codec || '')) ? 'webm' : 'm4a'}`, { type: audioBlob.type || 'audio/mp4' }),
+                  videoFileName: `video.${isWebmVideo ? 'webm' : 'mp4'}`,
+                  audioFileName: `audio.${/opus|webm/i.test(String(pairedAudio.codec || '')) ? 'webm' : 'm4a'}`,
+                  targetContainer: targetExt as any,
+                  streamCopy: !(isWebmVideo && targetExt === 'mp4'),
+                  onProgress: (p) => {
+                    const mPct = Math.min(98, 80 + Math.round((p.percent || 0) * 0.18));
+                    setClientStreamProgress({
+                      stage: 'merging',
+                      percent: mPct,
+                      message: `Muxing ${chosenStream.height || reqHeight}p (${mPct}%)…`,
+                    });
+                  },
+                });
+
+                setClientStreamProgress(null);
+                setFallbackDownloadUrl(merged.url);
+                autoTriggeredRef.current = true;
+                triggerBrowserDownload(merged.url, downloadName);
+                saveToDownloadsHistory(
+                  `mux_${Date.now()}`,
+                  merged.url,
+                  manifest.title || downloadName,
+                  targetExt,
+                  merged.sizeBytes || videoBlob.size + audioBlob.size
+                );
+                setSubmitting(false);
+                return;
+              }
+
+              // Video-only muted request when user explicitly checked Mute audio
+              if (muteVideo) {
+                const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(chosenStream.url)}&filename=${encodeURIComponent(downloadName)}`;
+                setClientStreamProgress(null);
+                setFallbackDownloadUrl(proxyUrl);
+                autoTriggeredRef.current = true;
+                triggerBrowserDownload(proxyUrl, downloadName);
+                saveToDownloadsHistory(
+                  `direct_${Date.now()}`,
+                  proxyUrl,
+                  manifest.title || downloadName,
+                  targetExt,
+                  selectedVideoOption?.estimatedSizeBytes || 0
+                );
+                setSubmitting(false);
+                return;
+              }
+            } catch (muxErr: any) {
+              setClientStreamProgress(null);
+              const muxMsg = muxErr instanceof Error ? muxErr.message : 'Browser HD muxing failed.';
+              setErrorMessage(
+                `Could not download ${reqHeight}p directly in browser (${muxMsg}). Connect Custom Worker / Desktop Direct for lossless ${reqHeight}p, or switch quality to 360p.`
+              );
+              setSubmitting(false);
+              return;
+            }
+          }
+
+          // Only if reqHeight was <= 360 or no explicit resolution was selected should directStreamUrl fallback fire
+          if ((!reqHeight || reqHeight <= 360) && isDirectMediaStreamUrl(manifest.directStreamUrl)) {
+            const downloadName = `${cleanTitle}.mp4`;
+            const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(manifest.directStreamUrl)}&filename=${encodeURIComponent(downloadName)}`;
+            setFallbackDownloadUrl(proxyUrl);
+            autoTriggeredRef.current = true;
+            triggerBrowserDownload(proxyUrl, downloadName);
+            saveToDownloadsHistory(
+              `direct_${Date.now()}`,
+              proxyUrl,
+              manifest.title || downloadName,
+              'mp4',
+              manifest.fileSizeBytes || 0
+            );
+            setSubmitting(false);
+            return;
+          }
+
+          if (reqHeight > 360) {
+            setErrorMessage(
+              `No direct ${reqHeight}p stream URL was returned by YouTube for this cloud IP (only 360p progressive or server-muxed worker streams are available). Use Desktop Direct for guaranteed ${reqHeight}p, or choose 360p below.`
+            );
+            setSubmitting(false);
+            return;
+          }
+        }
+      }
+
       const displayErr = extractDisplayError(
         err,
         'Download failed to start. Please verify the link and try again.'
       );
-      const errStatus = (err as { status?: number } | null)?.status;
       if (errStatus === 403 && /verification|captcha/i.test(displayErr)) {
         setCaptchaToken(null);
         setChallengeNonce((n) => n + 1);
@@ -889,6 +1319,7 @@ export default function AdaptiveMediaCard({
     activeTab,
     selectedTierName,
     videoContainer,
+    muteVideo,
     selectedVideoSize,
     selectedAudioPreset,
     audioEstSize,
@@ -896,6 +1327,91 @@ export default function AdaptiveMediaCard({
     selectedSubtitleExt,
     selectedCarouselItems,
     manifest.items,
+  ]);
+
+  const buildChoiceSnapshot = useCallback((): ActiveJobSnapshot => {
+    const cleanTitle = manifest.title || 'muxaro-media';
+    if (activeTab === 'audio') {
+      const estBytes =
+        durationSec > 0
+          ? Math.round(durationSec * selectedAudioPreset.estBytesRatio)
+          : 18 * 1024 * 1024;
+      return {
+        tab: 'audio',
+        format: selectedAudioPreset.ext,
+        displayBadge:
+          selectedAudioPreset.id === 'wav'
+            ? '24-bit WAV · PCM 48kHz'
+            : `${selectedAudioPreset.label} · ${selectedAudioPreset.codec}`,
+        extension: selectedAudioPreset.ext,
+        estimatedSizeBytes: estBytes,
+        isAudioOnly: true,
+        isMute: false,
+        title: cleanTitle,
+      };
+    }
+    if (activeTab === 'subtitles') {
+      return {
+        tab: 'subtitles',
+        format: selectedSubtitleExt,
+        displayBadge: `${selectedSubtitleLang} · .${selectedSubtitleExt.toUpperCase()}`,
+        extension: selectedSubtitleExt,
+        estimatedSizeBytes: 128 * 1024,
+        isAudioOnly: false,
+        isMute: false,
+        title: cleanTitle,
+      };
+    }
+    if (activeTab === 'carousel') {
+      const count = selectedCarouselItems.size || manifest.items?.length || 1;
+      return {
+        tab: 'carousel',
+        format: 'zip',
+        displayBadge: `Carousel · ${count} ${count === 1 ? 'item' : 'items'}`,
+        extension: 'zip',
+        estimatedSizeBytes: count * 4 * 1024 * 1024,
+        isAudioOnly: false,
+        isMute: false,
+        title: cleanTitle,
+      };
+    }
+    const videoBytes =
+      selectedVideoOption?.estimatedSizeBytes ||
+      (durationSec > 0
+        ? Math.round(
+            durationSec *
+              (selectedVideoOption && selectedVideoOption.height >= 2160
+                ? 3200000
+                : selectedVideoOption && selectedVideoOption.height >= 1080
+                ? 1100000
+                : 500000)
+          )
+        : manifest.fileSizeBytes || 45 * 1024 * 1024);
+    return {
+      tab: 'video',
+      format: videoContainer,
+      displayBadge: `${videoContainer.toUpperCase()}${
+        selectedVideoOption ? ` · ${selectedVideoOption.height}p` : ''
+      }${muteVideo ? ' · Muted' : ''}`,
+      extension: videoContainer,
+      estimatedSizeBytes: videoBytes,
+      isAudioOnly: false,
+      isMute: muteVideo,
+      title: cleanTitle,
+    };
+  }, [
+    manifest.title,
+    manifest.items,
+    manifest.fileSizeBytes,
+    activeTab,
+    durationSec,
+    selectedAudioPreset,
+    selectedSubtitleExt,
+    selectedSubtitleLang,
+    selectedCarouselItems,
+    selectedVideoOption,
+    videoContainer,
+    muteVideo,
   ]);
 
   const activeChoiceSubline = useMemo(() => {
@@ -1027,7 +1543,7 @@ export default function AdaptiveMediaCard({
   };
 
   return (
-    <div className="w-full bg-surface dark:bg-[#121214] border border-black/[0.08] dark:border-white/[0.08] rounded-2xl p-4 sm:p-6 space-y-5 shadow-card transition-colors duration-150">
+    <div className="w-full bg-surface border border-black/[0.08] dark:border-white/[0.08] rounded-2xl p-4 sm:p-6 space-y-5 shadow-card transition-colors duration-150">
       {/* 1. Compact Media Identity Header: 16:9 Thumbnail, Clean Title & Non-Clipped Source */}
       <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5 border-b border-black/[0.06] dark:border-white/[0.08] pb-5">
         {/* Sharp 16:9 Thumbnail with Duration Pill */}
@@ -1119,35 +1635,23 @@ export default function AdaptiveMediaCard({
         </div>
       </div>
 
-      {/* 2. Single-Row True Segmented Control (Kill the 2x2 Box) */}
-      <div
-        role="tablist"
-        aria-label="Media format modes"
-        className="flex w-full items-center p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] gap-1"
-      >
-        {availableTabs.map((tab) => {
-          const TabIcon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`tab-${tab.id}`}
-              aria-selected={isActive}
-              aria-controls={`panel-${tab.id}`}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-medium transition-[background-color,color,box-shadow] duration-150 text-center flex items-center justify-center gap-1.5 select-none ${
-                isActive
-                  ? 'bg-white dark:bg-zinc-900 text-content shadow-[0_1px_2px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] dark:ring-white/[0.1] font-semibold'
-                  : 'text-content-secondary hover:text-content'
-              }`}
-            >
-              <TabIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* 2. Liquid Glass Media Mode Switcher */}
+      <div className="mb-1">
+        <AdaptiveGlassTabs<SegmentedControlTab>
+          aria-label="Media format modes"
+          size="md"
+          value={activeTab}
+          onValueChange={setActiveTab}
+          options={availableTabs.map((tab) => {
+            const TabIcon = tab.icon;
+            return {
+              value: tab.id,
+              label: tab.label,
+              icon: <TabIcon className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            };
+          })}
+          highlightClassName="bg-white dark:bg-neutral-800"
+        />
       </div>
 
       {/* 3. Tab Panel 1: Video High-Density Architectural Resolution Ledger */}
@@ -1198,13 +1702,13 @@ export default function AdaptiveMediaCard({
                   key={c}
                   type="button"
                   onClick={() => setVideoContainer(c)}
-                  className={`px-2.5 py-1 rounded-md text-xs uppercase font-mono transition-colors ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-mono transition-colors ${
                     videoContainer === c
                       ? 'bg-white dark:bg-zinc-900 text-content shadow-xs font-semibold'
                       : 'text-content-secondary hover:text-content'
                   }`}
                 >
-                  {c}
+                  {c.toUpperCase()}
                 </button>
               ))}
               </div>
@@ -1212,7 +1716,7 @@ export default function AdaptiveMediaCard({
           </div>
 
           {/* High-Density Ledger Surface */}
-          <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden bg-surface dark:bg-[#151517]">
+          <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden bg-surface-elevated">
             {primaryTiers.map((opt) => renderLedgerRow(opt))}
 
             {/* Progressive Disclosure: Lower SD tiers & raw stream variants */}
@@ -1323,7 +1827,7 @@ export default function AdaptiveMediaCard({
             </span>
           </div>
 
-          <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden bg-surface dark:bg-[#151517]">
+          <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden bg-surface-elevated">
             {AUDIO_PRESETS.map((preset) => {
               const isSelected = selectedAudioPreset.id === preset.id;
               const estBytes = durationSec > 0 ? durationSec * preset.estBytesRatio : undefined;
@@ -1389,19 +1893,19 @@ export default function AdaptiveMediaCard({
                   key={ext}
                   type="button"
                   onClick={() => setSelectedSubtitleExt(ext)}
-                  className={`px-2.5 py-1 rounded-md text-xs uppercase font-mono transition-colors ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-mono transition-colors ${
                     selectedSubtitleExt === ext
                       ? 'bg-white dark:bg-zinc-900 text-content shadow-xs font-semibold'
                       : 'text-content-secondary hover:text-content'
                   }`}
                 >
-                  .{ext}
+                  .{ext.toUpperCase()}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden bg-surface dark:bg-[#151517]">
+          <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.06] overflow-hidden bg-surface-elevated">
             {(manifest.subtitles || DEFAULT_SUBTITLES).map((sub, idx) => {
               const isSelected = selectedSubtitleLang === sub.language;
               return (
@@ -1426,8 +1930,8 @@ export default function AdaptiveMediaCard({
                     </div>
                     <span className="text-xs sm:text-sm font-medium text-content">{sub.language}</span>
                   </div>
-                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] text-content-secondary">
-                    .{selectedSubtitleExt}
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] text-content-secondary">
+                    .{selectedSubtitleExt.toUpperCase()}
                   </span>
                 </div>
               );
@@ -1527,7 +2031,23 @@ export default function AdaptiveMediaCard({
           </div>
 
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-content-secondary">
-            <span>{videoContainer.toUpperCase()}{selectedVideoOption ? ` · ${selectedVideoOption.height}p` : ''}</span>
+            <span>
+              {(() => {
+                if (activeJobSnapshot) return activeJobSnapshot.displayBadge;
+                if (activeTab === 'audio') {
+                  return selectedAudioPreset.id === 'wav'
+                    ? '24-bit WAV · PCM 48kHz'
+                    : `${selectedAudioPreset.label} · ${selectedAudioPreset.codec}`;
+                }
+                if (activeTab === 'subtitles') {
+                  return `${selectedSubtitleLang} · .${selectedSubtitleExt.toUpperCase()}`;
+                }
+                if (activeTab === 'carousel') {
+                  return `Carousel · ${selectedCarouselItems.size || manifest.items?.length || 1} items`;
+                }
+                return `${videoContainer.toUpperCase()}${selectedVideoOption ? ` · ${selectedVideoOption.height}p` : ''}${muteVideo ? ' · Muted' : ''}`;
+              })()}
+            </span>
             {(clientStreamProgress?.speed || (stream.progress > 0 && stream.speed && stream.speed !== '1.0x' && !stream.speed.toLowerCase().includes('copy'))) && (
               <span>{clientStreamProgress?.speed || stream.speed}</span>
             )}
@@ -1594,7 +2114,10 @@ export default function AdaptiveMediaCard({
               ) : showDirectSave ? (
                 <button
                   type="button"
-                  onClick={() => void handleStartDownload()}
+                  onClick={() => {
+                    updateActiveJobSnapshot(buildChoiceSnapshot());
+                    void handleStartDownload();
+                  }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-xs font-medium shadow-xs"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -1603,7 +2126,10 @@ export default function AdaptiveMediaCard({
               ) : null}
               <button
                 type="button"
-                onClick={handleResetCard}
+                onClick={() => {
+                  updateActiveJobSnapshot(null);
+                  handleResetCard();
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-black/[0.08] dark:border-white/[0.08] text-xs font-medium text-content-secondary hover:text-content"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -1623,7 +2149,7 @@ export default function AdaptiveMediaCard({
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <div className="font-semibold text-content text-sm sm:text-base flex items-center gap-2">
+                <div className="font-semibold text-content text-sm sm:text-[1rem] sm:leading-6 flex items-center gap-2">
                   <span>Verified Media Download Ready</span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium">
                     <ShieldCheck className="w-3 h-3" />
@@ -1633,26 +2159,39 @@ export default function AdaptiveMediaCard({
                 <div className="text-xs text-content-secondary mt-0.5">
                   {apkSavedInfo
                     ? `Saved directly to ${apkSavedInfo.savedPath}`
-                    : selectedVideoOption && selectedVideoOption.height > 1440
-                      ? 'Processed locally with maximum fidelity and zero cloud compression.'
-                      : 'Stream-processed via instant fast-path. File ready to open or save.'}
+                    : activeJobSnapshot?.isAudioOnly || activeTab === 'audio'
+                      ? 'Audio extracted cleanly and ready to open or save.'
+                      : selectedVideoOption && selectedVideoOption.height > 1440
+                        ? 'Processed locally with maximum fidelity and zero cloud compression.'
+                        : 'Stream-processed via instant fast-path. File ready to open or save.'}
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto font-mono text-xs text-content-secondary">
-              <span className="px-2 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] text-content uppercase font-semibold">
-                {activeTab === 'audio' ? selectedAudioPreset.ext : videoContainer}
+              <span className="px-2 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.06] text-content font-semibold">
+                {(
+                  activeJobSnapshot?.extension ||
+                  (activeTab === 'audio' ? selectedAudioPreset.ext : videoContainer)
+                ).toUpperCase()}
               </span>
               <span>·</span>
-              <span className="tabular-nums font-semibold text-content">{selectedVideoSize || audioEstSize}</span>
+              <span className="tabular-nums font-semibold text-content">
+                {activeJobSnapshot?.estimatedSizeBytes
+                  ? formatBytes(activeJobSnapshot.estimatedSizeBytes)
+                  : activeTab === 'audio'
+                    ? audioEstSize
+                    : selectedVideoSize}
+              </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
             <div className="text-xs text-content-secondary flex items-center gap-2 truncate min-w-0">
               <span className="truncate max-w-[280px] sm:max-w-md font-mono text-[11px] text-content-muted">
-                {manifest.title || 'media'}.{activeTab === 'audio' ? selectedAudioPreset.ext : videoContainer}
+                {manifest.title || 'media'}.
+                {activeJobSnapshot?.extension ||
+                  (activeTab === 'audio' ? selectedAudioPreset.ext : videoContainer)}
               </span>
             </div>
 
@@ -1694,10 +2233,16 @@ export default function AdaptiveMediaCard({
               ) : (
                 <a
                   href={sanitizeSafeNavigationUrl(fallbackDownloadUrl) ?? '#'}
-                  download
-                  target="_blank"
+                  download={`${(manifest.title || 'muxaro_media').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 64)}.${activeJobSnapshot?.extension || videoContainer || 'mp4'}`}
+                  target={fallbackDownloadUrl.startsWith('blob:') || fallbackDownloadUrl.startsWith('/') ? undefined : '_blank'}
                   rel="noopener noreferrer"
-                  onClick={() => triggerBrowserDownload(fallbackDownloadUrl)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    triggerBrowserDownload(
+                      fallbackDownloadUrl,
+                      `${(manifest.title || 'muxaro_media').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 64)}.${activeJobSnapshot?.extension || videoContainer || 'mp4'}`
+                    );
+                  }}
                   className="h-9 px-4 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-xs sm:text-sm font-semibold shadow-sm active:scale-[0.98] transition-[background-color,opacity,transform] duration-150 inline-flex items-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-content"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -1709,8 +2254,8 @@ export default function AdaptiveMediaCard({
         </div>
       )}
 
-      {/* Browser Security Gate (Never rendered inside native EXE or APK apps) */}
-      {!isNativeApp && !manifest.isLocalUpload && !isReady && (
+      {/* Browser Security Gate (Never rendered inside native EXE or APK apps or during SSR pre-hydration) */}
+      {clientMounted && !isNativeApp && !manifest.isLocalUpload && !isReady && (
         <TurnstileChallenge
           key={challengeNonce}
           onVerify={(tok) => {
@@ -1724,7 +2269,7 @@ export default function AdaptiveMediaCard({
       )}
 
       {/* 8. Sticky Bottom Action Dock (Instant Download Access) */}
-      <div className="sticky bottom-3 z-20 mt-4 -mx-1 sm:mx-0 p-3.5 sm:p-4 rounded-2xl bg-surface/95 dark:bg-[#161618]/95 backdrop-blur-md border border-black/[0.08] dark:border-white/[0.1] shadow-lg flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="sticky bottom-3 z-20 mt-4 -mx-1 sm:mx-0 p-3.5 sm:p-4 rounded-2xl bg-surface/95 backdrop-blur-md border border-black/[0.08] dark:border-white/[0.1] shadow-lg flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Left: Dynamic Choice Summary */}
         <div className="space-y-0.5 min-w-0">
           <div className="text-sm font-semibold text-content tabular-nums tracking-tight truncate">
@@ -1735,48 +2280,56 @@ export default function AdaptiveMediaCard({
           </div>
         </div>
 
-        {/* Right: High-Contrast Solid Primary Button */}
+        {/* Right: Minimalist Liquid Glass Primary Action */}
         <div className="flex items-center gap-2 shrink-0">
           {isReady && (
-            <button
+            <AdaptiveGlassButton
               type="button"
-              onClick={handleResetCard}
-              className="h-11 px-4 rounded-xl border border-black/[0.08] dark:border-white/[0.08] text-xs font-medium text-content-secondary hover:text-content hover:bg-surface-elevated transition-colors"
+              size="lg"
+              material="clear"
+              onClick={() => {
+                updateActiveJobSnapshot(null);
+                handleResetCard();
+              }}
+              className="!px-4"
             >
               Convert another
-            </button>
+            </AdaptiveGlassButton>
           )}
 
-          <button
+          <AdaptiveGlassButton
             type="button"
-            onClick={() => void handleStartDownload()}
+            size="lg"
+            material="tinted"
+            onClick={() => {
+              updateActiveJobSnapshot(buildChoiceSnapshot());
+              void handleStartDownload();
+            }}
             disabled={submitting || (!isReady && isMuxing)}
-            className="w-full sm:w-auto h-11 px-6 rounded-xl font-medium text-sm flex items-center justify-center gap-2 active:scale-[0.985] transition-[background-color,opacity,transform] duration-150 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+            icon={
+              isMuxing ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : isReady || isFailed ? (
+                <DooDownloadIcon aria-hidden="true" />
+              ) : (
+                <ArrowDown aria-hidden="true" />
+              )
+            }
+            iconPosition="start"
+            className="w-full sm:w-auto justify-center !px-6 bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 shadow-sm"
           >
             {isMuxing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span className="tabular-nums font-mono font-medium">
-                  {clientStreamProgress?.message || stream.stageMessage || 'Remuxing…'} ({clientStreamProgress ? clientStreamProgress.percent : stream.progress}%)
-                </span>
-              </>
+              <span className="tabular-nums font-mono font-medium">
+                {clientStreamProgress?.message || stream.stageMessage || 'Remuxing…'} ({clientStreamProgress ? clientStreamProgress.percent : stream.progress}%)
+              </span>
             ) : isReady ? (
-              <>
-                <Download className="w-4 h-4" />
-                <span>Download Ready — Click to Save</span>
-              </>
+              'Download Ready · Click to Save'
             ) : isFailed ? (
-              <>
-                <Download className="w-4 h-4" />
-                <span>Save Direct Stream File</span>
-              </>
+              'Save Direct Stream File'
             ) : (
-              <>
-                <ArrowDown className="w-4 h-4" />
-                <span>{actionButtonLabel}</span>
-              </>
+              actionButtonLabel
             )}
-          </button>
+          </AdaptiveGlassButton>
         </div>
       </div>
     </div>

@@ -421,7 +421,7 @@ export default function StudioShowcase() {
                     </button>
                   ))}
                 </div>
-                <span className="text-xs font-mono text-success">0 bytes uploaded</span>
+                <span className="text-xs font-mono text-success">100% Offline (WASM)</span>
               </div>
 
               <dl className="divide-y divide-line border-y border-line my-2">

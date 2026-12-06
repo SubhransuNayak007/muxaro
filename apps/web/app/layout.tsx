@@ -1,32 +1,37 @@
 import React, { Suspense } from 'react';
-import type { Metadata } from 'next';
-import { Newsreader, Hanken_Grotesk, IBM_Plex_Mono } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import Script from 'next/script';
+import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import './motion.css';
-import { LayoutHeader, LayoutFooter } from '@/components/LayoutChrome';
+import '../styles/tokens.css';
+import { WebWorkbenchShell } from '@/components/LayoutChrome';
 import { AuthProvider } from '@/lib/auth-context';
 import { OpenedArtifactProvider } from '@/lib/opened-artifact';
+import { LocaleProvider } from '@/components/LocaleContext';
 import { AnalyticsProvider } from '@/components/AnalyticsProvider';
+import PwaRegistrar from '@/components/PwaRegistrar';
 import { ConsentBanner } from '@/components/ConsentBanner';
 import GlobalSmartCommandLazy from '@/components/GlobalSmartCommandLazy';
 import NavigationProgress from '@/components/NavigationProgress';
-import { buildRootWebAppContextJsonLd } from '@/lib/seo';
+import NativeBackHandler from '@/components/native/NativeBackHandler';
+import { buildRootWebAppContextJsonLd, getSiteUrl } from '@/lib/seo';
+import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 
-const newsreader = Newsreader({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  display: 'swap',
-  variable: '--font-serif',
-});
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
-const hankenGrotesk = Hanken_Grotesk({
+const geistSans = Geist({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   display: 'swap',
   variable: '--font-sans',
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
+const geistMono = Geist_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
   display: 'swap',
@@ -34,54 +39,65 @@ const ibmPlexMono = IBM_Plex_Mono({
   variable: '--font-mono',
 });
 
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://muxaro.app')
-  .trim()
-  .replace(/\/+$/, '');
+const SITE_URL = getSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  applicationName: 'Muxaro Tools',
+  alternates: {
+    canonical: `${SITE_URL}/`,
+  },
   title: {
-    default: 'MUXARO — All-in-One Video, PDF & Media Studio',
+    default: `Muxaro Tools — ${ALL_STUDIO_TOOLS.length} Free Browser PDF, Video, Image & Dev Tools`,
     template: '%s',
   },
   description:
-    'All-in-one creator and document studio: 14 hybrid Video & Audio tools, 38 browser-local PDF utilities, and 8K stream downloading with zero credits and zero ads.',
+    `Muxaro Tools offers ${ALL_STUDIO_TOOLS.length} free browser-local tools for PDF editing, video compression, audio DAW, image cutouts, developer utilities, and offline AI with zero ads.`,
   keywords: [
-    'all in one video tools',
-    'private pdf tools browser',
-    'video compressor 10mb discord',
-    'lossless video trimmer',
-    'media converter 105 formats',
-    'pdf editor merge compress ocr',
-    'video downloader 8k',
-    'audio loudness normalizer',
     'muxaro',
+    'muxaro tools',
+    'muxaro studio',
+    'local-first browser tools',
+    'private browser pdf tools',
+    'webassembly pdf editor',
+    'discord 10mb video compressor',
+    'lossless video trimmer browser',
+    'ocr searchable pdf',
+    'offline copilot webgpu',
   ],
   openGraph: {
     type: 'website',
-    url: SITE_URL,
-    siteName: 'MUXARO',
-    title: 'MUXARO — All-in-One Video, PDF & Media Studio',
+    locale: 'en_US',
+    url: `${SITE_URL}/`,
+    siteName: 'Muxaro Tools',
+    title: `Muxaro Tools — ${ALL_STUDIO_TOOLS.length} Local-First PDF, Media & Copilot Studios`,
     description:
-      '14 Video & Audio studio tools, 38 browser-local PDF tools, and 8K stream downloading with zero credits, zero sign-up, and zero ads.',
+      `${ALL_STUDIO_TOOLS.length} local-first browser engines for PDF editing, audio DAW, image optimization, developer utilities, and Copilot with zero sign-up and zero ads.`,
     images: [
       {
         url: '/brand/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'MUXARO — All-in-One Video, PDF & Media Studio',
+        alt: `Muxaro Tools — ${ALL_STUDIO_TOOLS.length} Local-First PDF, Media & Copilot Studios`,
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'MUXARO — All-in-One Video, PDF & Media Studio',
+    title: `Muxaro Tools — ${ALL_STUDIO_TOOLS.length} Local-First PDF, Media & Copilot Studios`,
     description:
-      '14 Video & Audio studio tools, 38 browser-local PDF utilities, and 8K stream downloading with zero credits.',
+      `${ALL_STUDIO_TOOLS.length} local-first browser engines for PDF editing, audio DAW, image optimization, developer utilities, and Copilot.`,
     images: ['/brand/og-image.png'],
   },
   icons: {
-    icon: '/brand/favicon.svg',
+    icon: [
+      { url: '/favicon.ico', sizes: '48x48' },
+      { url: '/brand/icon-48.png', type: 'image/png', sizes: '48x48' },
+      { url: '/brand/icon-192.png', type: 'image/png', sizes: '192x192' },
+      { url: '/brand/favicon.svg', type: 'image/svg+xml' },
+    ],
+    shortcut: '/favicon.ico',
+    apple: [{ url: '/brand/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
 };
 
@@ -95,25 +111,26 @@ export default function RootLayout({
       lang="en"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${newsreader.variable} ${hankenGrotesk.variable} ${ibmPlexMono.variable}`}
+      className={`${geistSans.variable} ${geistMono.variable}`}
     >
       <head>
-        <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />
+        <meta name="application-name" content="Muxaro Tools" />
+        <meta name="apple-mobile-web-app-title" content="Muxaro Tools" />
+        <meta name="google-site-verification" content="UopwkTEAXWAjZ4O61ObWf8rRIFg-BrIFfqEWWO6WqNw" />
+        <meta name="google-site-verification" content="N7tgaagEBX979K9lidLlzH8P9pyUcq2YsR686w6LoRc" />
+        <link rel="manifest" href="/manifest.webmanifest" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify(buildRootWebAppContextJsonLd(SITE_URL)),
           }}
         />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var d=document.documentElement;var t=localStorage.getItem('theme');var isDark=t!=='light';if(isDark){d.classList.add('dark');d.setAttribute('data-theme','dark');}else{d.classList.remove('dark');d.setAttribute('data-theme','light');}var lw=localStorage.getItem('muxaro-lightweight');var usRaw=localStorage.getItem('muxaro_user_settings');var rm=false;if(usRaw){try{rm=Boolean(JSON.parse(usRaw).reduceMotion);}catch(_){}}if(lw==='true'||rm){d.setAttribute('data-lightweight','true');}}catch(e){}})();`,
-          }}
-        />
       </head>
-      <body className="min-h-screen flex flex-col justify-between font-sans bg-base text-primary">
+      <body className="min-h-[100dvh] flex flex-col justify-between font-sans bg-base text-primary">
+        <Script id="muxaro-theme-init" src="/theme-init.js" strategy="afterInteractive" />
         <Suspense fallback={null}>
           <NavigationProgress />
+          <NativeBackHandler />
         </Suspense>
         <a
           href="#main-content"
@@ -122,19 +139,16 @@ export default function RootLayout({
           Skip to main content
         </a>
         <AuthProvider>
-          <OpenedArtifactProvider>
-            <AnalyticsProvider>
-              <div className="w-full">
-                <LayoutHeader />
-                <main id="main-content" className="w-full">
-                  {children}
-                </main>
-              </div>
-              <LayoutFooter />
-              <ConsentBanner />
-              <GlobalSmartCommandLazy />
-            </AnalyticsProvider>
-          </OpenedArtifactProvider>
+          <LocaleProvider>
+            <OpenedArtifactProvider>
+              <AnalyticsProvider>
+                <PwaRegistrar />
+                <WebWorkbenchShell toolCount={ALL_STUDIO_TOOLS.length}>{children}</WebWorkbenchShell>
+                <ConsentBanner />
+                <GlobalSmartCommandLazy />
+              </AnalyticsProvider>
+            </OpenedArtifactProvider>
+          </LocaleProvider>
         </AuthProvider>
       </body>
     </html>

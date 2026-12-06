@@ -31,37 +31,90 @@ import {
   setAutoDownloadPreference,
 } from '@/lib/background-download';
 import {
-  clearAllLearnedSkills,
-  clearAllMemoryRules,
   DEFAULT_AI_V3_SETTINGS,
-  deleteLearnedSkill,
-  deleteMemoryRule,
-  discoverMcpToolsWithPinning,
-  ensureWebGpuEngine,
-  hasClientByokKeySync,
-  listLearnedSkills,
-  listMemoryRules,
-  loadAiV3Settings,
-  probeWebGpuAvailability,
   PROVIDER_DEFAULT_MODELS,
-  purgeWebGpuCache,
+  WEBGPU_RECOMMENDED_MODELS,
+  getCachedDiscoveredModels,
+  hasClientByokKeySync,
+  loadAiDiagnosticSnapshot,
+  loadAiV3Settings,
+  probeByokConfiguredAsync,
   saveAiV3Settings,
   saveClientByokKey,
-  toggleMemoryRule,
-  WEBGPU_RECOMMENDED_MODELS,
-  type AiProviderId,
-  type AiRuntimePreference,
-  type EpisodicMemoryRule,
   type KeyPersistenceMode,
+} from '@/lib/ai/v3/settings-store';
+import {
+  ensureWebGpuEngine,
+  probeWebGpuAvailability,
+  purgeWebGpuCache,
+} from '@/lib/ai/v3/webgpu-runtime';
+import {
+  clearAllMemoryRules,
+  deleteMemoryRule,
+  listMemoryRules,
+  toggleMemoryRule,
+} from '@/lib/ai/v3/memory-dreamer';
+import {
+  clearAllLearnedSkills,
+  deleteLearnedSkill,
+  listLearnedSkills,
   type LearnedSkillRecipe,
-  type MuxaroAiV3Settings,
-  type WebGpuAvailability,
-} from '@/lib/ai';
+} from '@/lib/ai/v3/skill-library';
+import { discoverMcpToolsWithPinning } from '@/lib/ai/v3/mcp-client';
+import {
+  detectAiRuntimeStatus,
+  getSavedLanMeshUrl,
+  setSavedLanMeshUrl,
+  testAiProviderConnection,
+} from '@/lib/ai/model-router';
+import {
+  getBrowserOfflineWhisper,
+  getDesktopVoiceStatus,
+  getLastBrowserWhisperError,
+  installDesktopVoicePack,
+  removeDesktopVoicePack,
+} from '@/lib/ai/speech-engine';
+import {
+  getLastSemanticEncoderError,
+  getOfflineEmbeddingFn,
+} from '@/lib/ai/semantic-router';
+import { CopilotMemoryService } from '@/lib/ai/copilot/memory-service';
+import { createBrowserIndexedDbCopilotStore } from '@/lib/ai/copilot/persistence-store';
+import { deleteMemoryFromServer, syncMemoryToServer } from '@/lib/ai/copilot/api-sync';
+import type { ScopedMemoryRecord } from '@/lib/ai/copilot/types';
+import type {
+  AiDiagnosticSnapshot,
+  AiProviderId,
+  AiRuntimePreference,
+  AiRuntimeStatus,
+  DesktopVoiceStatus,
+  EpisodicMemoryRule,
+  MuxaroAiV3Settings,
+  WebGpuAvailability,
+} from '@/lib/ai/types';
+import { isDesktopApp } from '@/lib/native-bridge';
+import { AdaptiveRangeSlider, AdaptiveSwitch } from '@/components/glass/AdaptiveGlass';
+import {
+  type GlassMode,
+  DEFAULT_FROST_INTENSITY,
+  DEFAULT_LIQUID_INTENSITY,
+  useGlassAppearance,
+} from '@/lib/glass-mode';
+import { applyThemeWithSweep } from '@/lib/theme-sweep';
 
 type SettingsTab = 'appearance' | 'downloads' | 'ai' | 'worker';
 
 export default function SettingsPage() {
   const { settings, mounted, updateSettings, resetSettings } = useMuxaroSettings();
+  const {
+    mode: glassMode,
+    frostIntensity,
+    liquidIntensity,
+    mounted: glassMounted,
+    setMode: setGlassMode,
+    setFrostIntensity,
+    setLiquidIntensity,
+  } = useGlassAppearance();
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
   const [autoDownload, setAutoDownload] = useState<boolean>(true);
   const [customWorkerInput, setCustomWorkerInput] = useState<string>('');
@@ -78,20 +131,59 @@ export default function SettingsPage() {
   const [byokInput, setByokInput] = useState<string>('');
   const [hasStoredKey, setHasStoredKey] = useState<boolean>(false);
   const [aiSavedNote, setAiSavedNote] = useState<string | null>(null);
+  const [lanUrlInput, setLanUrlInput] = useState<string>('');
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [aiDiag, setAiDiag] = useState<AiDiagnosticSnapshot | null>(null);
+  const [testingAi, setTestingAi] = useState<boolean>(false);
+  const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [webgpuInfo, setWebgpuInfo] = useState<WebGpuAvailability | null>(null);
+  const [webgpuBusy, setWebgpuBusy] = useState<boolean>(false);
   const [webgpuLoadStatus, setWebgpuLoadStatus] = useState<string | null>(null);
+  const [desktopExeMode, setDesktopExeMode] = useState<boolean>(false);
+  const [desktopAiRuntime, setDesktopAiRuntime] = useState<AiRuntimeStatus | null>(null);
+  const [desktopVoice, setDesktopVoice] = useState<DesktopVoiceStatus | null>(null);
+  const [voicePackBusyId, setVoicePackBusyId] = useState<string | null>(null);
+  const [ollamaTagInput, setOllamaTagInput] = useState<string>('llama3.2:1b');
+  const [ollamaPullBusy, setOllamaPullBusy] = useState<boolean>(false);
+  const [localModelNote, setLocalModelNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [offlineBrowserBusy, setOfflineBrowserBusy] = useState<boolean>(false);
   const [memoryRules, setMemoryRules] = useState<EpisodicMemoryRule[]>([]);
+  const [scopedMemories, setScopedMemories] = useState<ScopedMemoryRecord[]>([]);
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+  const [editingMemoryText, setEditingMemoryText] = useState<string>('');
   const [learnedSkills, setLearnedSkills] = useState<LearnedSkillRecipe[]>([]);
   const [mcpNameInput, setMcpNameInput] = useState<string>('');
   const [mcpUrlInput, setMcpUrlInput] = useState<string>('');
   const [mcpStatus, setMcpStatus] = useState<string | null>(null);
 
+  const reloadScopedMemories = async () => {
+    try {
+      const store = await createBrowserIndexedDbCopilotStore();
+      const rows = await store.listMemories('local-workspace-user', { includeInactive: false });
+      setScopedMemories(rows);
+    } catch {}
+  };
+
   const reloadAiPanels = () => {
-    setAiSettings(loadAiV3Settings());
+    const desktop = isDesktopApp();
+    setDesktopExeMode(desktop);
+    const loaded = loadAiV3Settings();
+    setAiSettings(loaded);
+    setLanUrlInput(getSavedLanMeshUrl() || loaded.customLocalEngineUrl || '');
+    setDiscoveredModels(getCachedDiscoveredModels(loaded.provider));
+    setAiDiag(loadAiDiagnosticSnapshot());
     setHasStoredKey(hasClientByokKeySync());
+    void probeByokConfiguredAsync().then((res) => {
+      if (res.configured) setHasStoredKey(true);
+    });
     setMemoryRules(listMemoryRules());
+    void reloadScopedMemories();
     setLearnedSkills(listLearnedSkills());
     void probeWebGpuAvailability().then(setWebgpuInfo).catch(() => {});
+    if (desktop) {
+      void detectAiRuntimeStatus().then(setDesktopAiRuntime).catch(() => {});
+      void getDesktopVoiceStatus().then(setDesktopVoice).catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -158,10 +250,32 @@ export default function SettingsPage() {
   const handleClearLocalData = () => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.removeItem('muxaro_downloads_history_v1');
-      window.localStorage.removeItem('muxaro_user_settings');
-      window.localStorage.removeItem('muxaro_custom_worker_url');
+      const keysToRemove = [
+        'muxaro_downloads_history_v1',
+        'muxaro_user_settings',
+        'muxaro_custom_worker_url',
+        'muxaro_recent_tools_v1',
+        'muxaro_pinned_tools_v1',
+        'muxaro_workspace_prefs_v1',
+        'muxaro_locale_v1',
+      ];
+      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
       window.sessionStorage.removeItem('muxaro_cached_jobs');
+      if (typeof indexedDB !== 'undefined') {
+        ['muxaro_workspace_v1', 'muxaro_doc_thumbs_v1', 'muxaro_session_store', 'muxaro_chat_sessions_v1'].forEach(
+          (dbName) => {
+            try {
+              indexedDB.deleteDatabase(dbName);
+            } catch {}
+          }
+        );
+      }
+      if ('caches' in window) {
+        void window.caches
+          .keys()
+          .then((names) => Promise.all(names.map((n) => window.caches.delete(n))))
+          .catch(() => {});
+      }
       setClearedDataFeedback(true);
       setTimeout(() => setClearedDataFeedback(false), 2000);
     } catch {}
@@ -175,10 +289,10 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="w-full min-h-[calc(100vh-140px)] pb-16">
+    <div className="w-full min-h-[calc(100dvh-140px)] pb-16">
       <section className="muxaro-hero-surface border-b border-line">
-        <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-          <div className="mb-4">
+        <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+          <div className="mb-3 muxaro-native-hide-website">
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-content-secondary hover:text-content transition-colors"
@@ -189,17 +303,17 @@ export default function SettingsPage() {
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-extrabold text-content tracking-[-0.03em]">
+              <h1 className="text-xl sm:text-3xl font-extrabold text-content tracking-[-0.02em]">
                 Settings
               </h1>
-              <p className="text-sm text-content-secondary mt-1">
-                Preferences are stored locally in your browser. No account required.
+              <p className="text-xs sm:text-sm text-content-secondary mt-1">
+                Preferences &amp; encrypted keys are stored locally on your device.
               </p>
             </div>
             <button
               type="button"
               onClick={resetSettings}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-line bg-surface text-xs font-semibold text-content-secondary hover:text-content transition-colors self-start sm:self-auto"
+              className="ios-glass-pill h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold text-content-secondary hover:text-content self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Reset defaults</span>
@@ -209,19 +323,25 @@ export default function SettingsPage() {
       </section>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Clean 3-Tab Switcher */}
-        <div className="flex flex-wrap gap-2">
+        {/* Clean iOS Segmented Tab Switcher */}
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08]"
+        >
           {tabs.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
                   active
-                    ? 'bg-content text-base border-content'
-                    : 'bg-surface border-line text-content-secondary hover:text-content'
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
+                    : 'text-content-secondary hover:text-content'
                 }`}
               >
                 <Icon className="w-4 h-4" aria-hidden="true" />
@@ -233,9 +353,9 @@ export default function SettingsPage() {
 
         {/* Tab 1: Appearance */}
         {activeTab === 'appearance' && (
-          <div className="muxaro-card p-6 space-y-6">
+          <div className="ios-glass-card rounded-[22px] p-6 space-y-6">
             <div>
-              <h2 className="text-base font-bold text-content">Theme</h2>
+              <h2 className="text-[1rem] leading-6 font-bold text-content">Theme</h2>
               <p className="text-xs text-content-secondary mt-1">
                 Match your system appearance or force light/dark canvas.
               </p>
@@ -244,16 +364,163 @@ export default function SettingsPage() {
                   <button
                     key={t}
                     type="button"
-                    onClick={() => updateSettings('theme', t)}
-                    className={`py-2.5 px-4 rounded-xl border text-xs font-semibold capitalize transition-colors ${
+                    onClick={(e) => {
+                      const nextDark =
+                        t === 'dark' ||
+                        (t === 'auto' &&
+                          typeof window !== 'undefined' &&
+                          window.matchMedia('(prefers-color-scheme: dark)').matches);
+                      applyThemeWithSweep(nextDark, e.currentTarget, () => {
+                        updateSettings('theme', t);
+                      });
+                    }}
+                    className={`h-10 px-4 rounded-xl text-xs font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                       settings.theme === t
-                        ? 'bg-content text-base border-content'
-                        : 'bg-base border-line text-content-secondary hover:text-content'
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
+                        : 'ios-glass-pill text-content-secondary hover:text-content'
                     }`}
                   >
                     {t}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="pt-5 border-t border-line space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-content">Website glass &amp; render surface</h2>
+                  <p className="text-xs text-content-secondary mt-0.5">
+                    Choose between zero-blur solid speed, crisp CSS Frost, or full WebGL2 Liquid Glass across the website.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGlassMode('frost');
+                    setFrostIntensity(DEFAULT_FROST_INTENSITY);
+                    setLiquidIntensity(DEFAULT_LIQUID_INTENSITY);
+                  }}
+                  className="text-[11px] font-medium text-content-secondary hover:text-content underline-offset-2 hover:underline"
+                >
+                  Reset defaults
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Website glass mode">
+                {(
+                  [
+                    {
+                      id: 'off' as GlassMode,
+                      title: 'Off (Fastest)',
+                      desc: 'Opaque surfaces · zero blur or WebGL · longest battery.',
+                    },
+                    {
+                      id: 'frost' as GlassMode,
+                      title: 'Frost (Balanced)',
+                      desc: 'Hardware CSS frost · smooth scrolling, zero WebGL.',
+                    },
+                    {
+                      id: 'liquid' as GlassMode,
+                      title: 'Liquid Glass',
+                      desc: 'Live WebGL2 refraction shaders · highest GPU load.',
+                    },
+                  ] as const
+                ).map((option) => {
+                  const selected = (glassMounted ? glassMode : 'frost') === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setGlassMode(option.id)}
+                      className={`text-left p-3.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                        selected
+                          ? 'border-brand bg-brand/10 dark:bg-brand/15 ring-1 ring-brand/40'
+                          : 'border-line bg-surface-elevated/60 hover:bg-surface-muted'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-content">{option.title}</span>
+                        {selected && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-content-secondary mt-1 leading-relaxed">
+                        {option.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <div
+                  className={`rounded-xl border p-4 space-y-2.5 transition-opacity ${
+                    (glassMounted ? glassMode : 'frost') === 'frost'
+                      ? 'border-brand/35 bg-surface-elevated/70'
+                      : 'border-line bg-surface-elevated/40 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-content">Frost intensity</span>
+                    <span className="font-mono font-semibold text-content tabular-nums">
+                      {glassMounted ? frostIntensity : DEFAULT_FROST_INTENSITY}%
+                    </span>
+                  </div>
+                  <AdaptiveRangeSlider
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={glassMounted ? frostIntensity : DEFAULT_FROST_INTENSITY}
+                    onChange={(val) => {
+                      setFrostIntensity(val);
+                      if (glassMode !== 'frost') setGlassMode('frost');
+                    }}
+                    aria-label="Frost intensity percentage"
+                    showValue={false}
+                    label=""
+                    startIcon="none"
+                    endIcon="none"
+                  />
+                  <p className="text-[11px] text-content-secondary">
+                    Adjusts CSS frost blur depth, saturation, and card translucency.
+                  </p>
+                </div>
+
+                <div
+                  className={`rounded-xl border p-4 space-y-2.5 transition-opacity ${
+                    (glassMounted ? glassMode : 'frost') === 'liquid'
+                      ? 'border-brand/35 bg-surface-elevated/70'
+                      : 'border-line bg-surface-elevated/40 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-content">Liquid Glass intensity</span>
+                    <span className="font-mono font-semibold text-content tabular-nums">
+                      {glassMounted ? liquidIntensity : DEFAULT_LIQUID_INTENSITY}%
+                    </span>
+                  </div>
+                  <AdaptiveRangeSlider
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={glassMounted ? liquidIntensity : DEFAULT_LIQUID_INTENSITY}
+                    onChange={(val) => {
+                      setLiquidIntensity(val);
+                      if (glassMode !== 'liquid') setGlassMode('liquid');
+                    }}
+                    aria-label="Liquid Glass intensity percentage"
+                    showValue={false}
+                    label=""
+                    startIcon="none"
+                    endIcon="none"
+                  />
+                  <p className="text-[11px] text-content-secondary">
+                    Controls WebGL2 lens glow, bezel tint, and refraction depth when active.
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -264,20 +531,12 @@ export default function SettingsPage() {
                   Minimize animations and ambient background effects for faster rendering.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.reduceMotion}
-                onClick={() => updateSettings('reduceMotion', !settings.reduceMotion)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  settings.reduceMotion ? 'bg-content' : 'bg-line'
-                }`}
-              >
-                <span
-                  className="inline-block h-4 w-4 rounded-full bg-surface transition-transform"
-                  style={{ transform: settings.reduceMotion ? 'translateX(22px)' : 'translateX(4px)' }}
-                />
-              </button>
+              <AdaptiveSwitch
+                size="md"
+                label=""
+                checked={settings.reduceMotion}
+                onChange={(next: boolean) => updateSettings('reduceMotion', next)}
+              />
             </div>
           </div>
         )}
@@ -344,20 +603,12 @@ export default function SettingsPage() {
                   Strip audio tracks automatically when downloading video streams.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.muteVideo}
-                onClick={() => updateSettings('muteVideo', !settings.muteVideo)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  settings.muteVideo ? 'bg-content' : 'bg-line'
-                }`}
-              >
-                <span
-                  className="inline-block h-4 w-4 rounded-full bg-surface transition-transform"
-                  style={{ transform: settings.muteVideo ? 'translateX(22px)' : 'translateX(4px)' }}
-                />
-              </button>
+              <AdaptiveSwitch
+                size="md"
+                label=""
+                checked={settings.muteVideo}
+                onChange={(next: boolean) => updateSettings('muteVideo', next)}
+              />
             </div>
 
             <div className="pt-5 border-t border-line flex items-center justify-between gap-4">
@@ -367,20 +618,12 @@ export default function SettingsPage() {
                   Automatically trigger browser file save as soon as progress reaches 100%.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoDownload}
-                onClick={handleToggleAutoDownload}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  autoDownload ? 'bg-content' : 'bg-line'
-                }`}
-              >
-                <span
-                  className="inline-block h-4 w-4 rounded-full bg-surface transition-transform"
-                  style={{ transform: autoDownload ? 'translateX(22px)' : 'translateX(4px)' }}
-                />
-              </button>
+              <AdaptiveSwitch
+                size="md"
+                label=""
+                checked={autoDownload}
+                onChange={() => handleToggleAutoDownload()}
+              />
             </div>
           </div>
         )}
@@ -392,7 +635,7 @@ export default function SettingsPage() {
             <div className="muxaro-card p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-content flex items-center gap-2">
+                  <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <KeyRound className="w-4 h-4 text-brand" aria-hidden="true" />
                     <span>Inference Engine &amp; API Key (BYOK)</span>
                   </h2>
@@ -425,9 +668,10 @@ export default function SettingsPage() {
                     className="w-full px-3 py-2.5 rounded-xl border border-line bg-base text-xs font-medium text-content"
                   >
                     <option value="auto">Auto Smart Routing</option>
+                    <option value="desktop-ollama">Desktop Ollama / LM Studio</option>
+                    <option value="lan-mesh">PC Wi-Fi AI Mesh (Phone -&gt; PC)</option>
                     <option value="webgpu-local">WebGPU Local (Free On-Device)</option>
                     <option value="byok-cloud">Cloud BYOK (Frontier Models)</option>
-                    <option value="desktop-ollama">Desktop Ollama / LM Studio</option>
                     <option value="tier0-offline">Deterministic Tier-0 Only</option>
                   </select>
                 </div>
@@ -440,10 +684,13 @@ export default function SettingsPage() {
                     value={aiSettings.provider}
                     onChange={(e) => {
                       const prov = e.target.value as AiProviderId;
+                      const cached = getCachedDiscoveredModels(prov);
+                      const models = cached.length ? cached : PROVIDER_DEFAULT_MODELS[prov];
+                      setDiscoveredModels(models);
                       const next = {
                         ...aiSettings,
                         provider: prov,
-                        model: PROVIDER_DEFAULT_MODELS[prov][0],
+                        model: models[0],
                       };
                       setAiSettings(next);
                       saveAiV3Settings(next);
@@ -464,6 +711,7 @@ export default function SettingsPage() {
                   </label>
                   <input
                     type="text"
+                    list="muxaro-settings-models"
                     value={aiSettings.model}
                     onChange={(e) => {
                       const next = { ...aiSettings, model: e.target.value };
@@ -471,6 +719,46 @@ export default function SettingsPage() {
                       saveAiV3Settings(next);
                     }}
                     placeholder={PROVIDER_DEFAULT_MODELS[aiSettings.provider][0]}
+                    className="w-full px-3 py-2.5 rounded-xl border border-line bg-base text-xs font-mono text-content"
+                  />
+                  <datalist id="muxaro-settings-models">
+                    {Array.from(
+                      new Set([...discoveredModels, ...PROVIDER_DEFAULT_MODELS[aiSettings.provider]])
+                    ).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-content-secondary mb-1.5">
+                    PC Wi-Fi AI / Ollama / LM Studio URL (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={lanUrlInput}
+                    onChange={(e) => setLanUrlInput(e.target.value)}
+                    placeholder="http://192.168.1.5:11434 or http://192.168.1.5:PORT"
+                    className="w-full px-3 py-2.5 rounded-xl border border-line bg-base text-xs font-mono text-content"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-content-secondary mb-1.5">
+                    Wi-Fi Mesh PIN (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={aiSettings.lanMeshPin}
+                    onChange={(e) => {
+                      const next = { ...aiSettings, lanMeshPin: e.target.value };
+                      setAiSettings(next);
+                      saveAiV3Settings(next);
+                    }}
+                    placeholder="6-digit PIN"
                     className="w-full px-3 py-2.5 rounded-xl border border-line bg-base text-xs font-mono text-content"
                   />
                 </div>
@@ -506,7 +794,7 @@ export default function SettingsPage() {
                     className="w-full px-3 py-2.5 rounded-xl border border-line bg-base text-xs font-medium text-content"
                   >
                     <option value="session">This tab session only</option>
-                    <option value="device-encrypted">Encrypted local device (AES-GCM)</option>
+                    <option value="device-encrypted">Encrypted local device (AES-GCM / Keystore)</option>
                   </select>
                 </div>
               </div>
@@ -515,15 +803,62 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={async () => {
-                    await saveClientByokKey(aiSettings.provider, byokInput, aiSettings.keyPersistence);
-                    setByokInput('');
-                    setHasStoredKey(hasClientByokKeySync());
-                    setAiSavedNote('AI key preferences updated cleanly.');
-                    setTimeout(() => setAiSavedNote(null), 2200);
+                    const cleanLan = lanUrlInput.trim().replace(/\/+$/, '');
+                    setSavedLanMeshUrl(cleanLan);
+                    const nextSettings = { ...aiSettings, customLocalEngineUrl: cleanLan };
+                    setAiSettings(nextSettings);
+                    saveAiV3Settings(nextSettings);
+                    if (byokInput.trim()) {
+                      await saveClientByokKey(aiSettings.provider, byokInput, aiSettings.keyPersistence);
+                      setByokInput('');
+                      const st = await probeByokConfiguredAsync();
+                      setHasStoredKey(st.configured);
+                      window.dispatchEvent(new CustomEvent('muxaro:ai-settings-changed', { detail: nextSettings }));
+                    }
+                    setAiSavedNote('AI configuration saved cleanly.');
+                    setTimeout(() => setAiSavedNote(null), 2400);
                   }}
                   className="px-4 py-2 rounded-xl bg-brand text-brand-fg text-xs font-semibold hover:bg-brand-hover"
                 >
-                  Save API Key
+                  Save AI Settings
+                </button>
+                <button
+                  type="button"
+                  disabled={testingAi}
+                  onClick={async () => {
+                    setTestingAi(true);
+                    setAiTestMsg(null);
+                    try {
+                      const target =
+                        aiSettings.runtimePreference === 'lan-mesh' ||
+                        aiSettings.runtimePreference === 'desktop-ollama' ||
+                        Boolean(lanUrlInput.trim())
+                          ? 'local-lan'
+                          : 'cloud-byok';
+                      const res = await testAiProviderConnection({
+                        target,
+                        provider: aiSettings.provider,
+                        apiKey: byokInput.trim() || undefined,
+                        endpointUrl: lanUrlInput.trim() || undefined,
+                        pin: aiSettings.lanMeshPin,
+                      });
+                      if (res.models.length) {
+                        setDiscoveredModels(res.models);
+                      }
+                      setAiDiag(loadAiDiagnosticSnapshot());
+                      setAiTestMsg({
+                        ok: res.ok,
+                        text: res.ok
+                          ? `Connected (${res.latencyMs} ms · ${res.models.length} models found)`
+                          : res.error || 'Connection test failed.',
+                      });
+                    } finally {
+                      setTestingAi(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-xs font-semibold text-content hover:border-brand disabled:opacity-50"
+                >
+                  {testingAi ? 'Testing…' : 'Test Connection & Refresh Models'}
                 </button>
                 {hasStoredKey && (
                   <button
@@ -541,13 +876,42 @@ export default function SettingsPage() {
                 )}
                 {aiSavedNote && <span className="text-xs text-emerald-600 dark:text-emerald-400">{aiSavedNote}</span>}
               </div>
+
+              {(aiTestMsg || aiDiag) && (
+                <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-1 text-xs">
+                  {aiTestMsg && (
+                    <div className={aiTestMsg.ok ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-error font-semibold'}>
+                      {aiTestMsg.text}
+                    </div>
+                  )}
+                  {aiDiag && (
+                    <div className="text-content-secondary space-y-0.5 text-[11px]">
+                      <div>
+                        <strong className="text-content">Diagnostics:</strong> {aiDiag.providerLabel} · State:{' '}
+                        <span className="font-mono">{aiDiag.connectionState}</span>
+                        {aiDiag.latencyMs ? ` · Latency: ${aiDiag.latencyMs} ms` : ''}
+                      </div>
+                      <div className="font-mono text-[10px] truncate">
+                        Endpoint: {aiDiag.endpoint} · Model: {aiDiag.selectedModel}
+                      </div>
+                      {aiDiag.availableModels.length > 0 && (
+                        <div className="truncate">
+                          Models: {aiDiag.availableModels.slice(0, 6).join(', ')}
+                          {aiDiag.availableModels.length > 6 ? ` +${aiDiag.availableModels.length - 6} more` : ''}
+                        </div>
+                      )}
+                      {aiDiag.lastError && <div className="text-amber-600 dark:text-amber-400">Last error: {aiDiag.lastError}</div>}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Browser WebGPU Local SLM */}
             <div className="muxaro-card p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-content flex items-center gap-2">
+                  <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <Cpu className="w-4 h-4 text-brand" aria-hidden="true" />
                     <span>Browser WebGPU Local Models</span>
                   </h2>
@@ -564,9 +928,13 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {WEBGPU_RECOMMENDED_MODELS.map((m) => {
                   const selected = aiSettings.webgpuModelId === m.id;
+                  const f32Id = m.id.replace(/-q4f16_1-MLC$/i, '-q4f32_1-MLC');
+                  const cached = Boolean(
+                    webgpuInfo?.cachedModels.includes(m.id) || webgpuInfo?.cachedModels.includes(f32Id)
+                  );
                   return (
                     <button
                       key={m.id}
@@ -582,7 +950,14 @@ export default function SettingsPage() {
                           : 'border-line bg-base hover:border-line-hover'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-content">{m.label}</div>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="text-xs font-semibold text-content">{m.label}</div>
+                        {cached && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold shrink-0">
+                            Cached
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-content-secondary leading-snug">{m.notes}</div>
                     </button>
                   );
@@ -592,31 +967,48 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={!webgpuInfo?.supported}
+                  disabled={!webgpuInfo?.supported || webgpuBusy}
                   onClick={async () => {
-                    setWebgpuLoadStatus('Starting WebGPU weight download…');
+                    setWebgpuBusy(true);
+                    setWebgpuLoadStatus('Checking WebGPU adapter & starting download…');
                     try {
                       await ensureWebGpuEngine(aiSettings.webgpuModelId, (p) =>
                         setWebgpuLoadStatus(`${p.progressPct}% — ${p.text}`)
                       );
-                      setWebgpuLoadStatus('WebGPU model loaded and ready in browser.');
+                      setWebgpuLoadStatus('WebGPU model loaded and cached locally on this device.');
                       reloadAiPanels();
                     } catch (err) {
                       setWebgpuLoadStatus(err instanceof Error ? err.message : 'WebGPU load failed.');
+                    } finally {
+                      setWebgpuBusy(false);
                     }
                   }}
                   className="px-4 py-2 rounded-xl bg-content text-base text-xs font-semibold disabled:opacity-45"
                 >
-                  Download &amp; Warm Selected Model
+                  {webgpuBusy ? 'Downloading Weights…' : 'Download & Warm Selected Model'}
                 </button>
                 <button
                   type="button"
+                  disabled={webgpuBusy}
+                  onClick={() => {
+                    const next = { ...aiSettings, runtimePreference: 'webgpu-local' as AiRuntimePreference };
+                    setAiSettings(next);
+                    saveAiV3Settings(next);
+                    setWebgpuLoadStatus('Active chat runtime set to WebGPU Local.');
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-xs font-medium text-content hover:border-brand disabled:opacity-45"
+                >
+                  Use WebGPU Local Default
+                </button>
+                <button
+                  type="button"
+                  disabled={webgpuBusy}
                   onClick={async () => {
                     await purgeWebGpuCache();
                     setWebgpuLoadStatus('Cleared WebGPU model cache from browser storage.');
                     reloadAiPanels();
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content"
+                  className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content disabled:opacity-45"
                 >
                   Purge WebGPU Cache
                 </button>
@@ -624,11 +1016,263 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            {/* Desktop Local Ollama & Offline Voice Packs */}
+            <div className="muxaro-card p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
+                    <Download className="w-4 h-4 text-brand" aria-hidden="true" />
+                    <span>Offline Voice &amp; Local Engine Packs</span>
+                  </h2>
+                  <p className="text-xs text-content-secondary mt-1">
+                    Install compact offline voice recognition, embeddings, and local Ollama models so chat and mic work without cloud keys.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={offlineBrowserBusy}
+                  onClick={async () => {
+                    setOfflineBrowserBusy(true);
+                    setLocalModelNote({ ok: true, text: 'Downloading browser embeddings + Whisper Tiny (~55 MB)…' });
+                    try {
+                      const [emb, whisp] = await Promise.all([
+                        getOfflineEmbeddingFn(true),
+                        getBrowserOfflineWhisper(),
+                      ]);
+                      if (emb && whisp) {
+                        setLocalModelNote({ ok: true, text: 'Browser offline embeddings and Whisper voice are ready.' });
+                      } else {
+                        const errText =
+                          (!emb ? getLastSemanticEncoderError() : '') ||
+                          (!whisp ? getLastBrowserWhisperError() : '') ||
+                          'Could not download offline browser models.';
+                        setLocalModelNote({ ok: false, text: errText });
+                      }
+                    } catch (err) {
+                      setLocalModelNote({
+                        ok: false,
+                        text: err instanceof Error ? err.message : 'Offline browser model download failed.',
+                      });
+                    } finally {
+                      setOfflineBrowserBusy(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated hover:border-brand text-xs font-semibold text-content disabled:opacity-45"
+                >
+                  {offlineBrowserBusy ? 'Downloading (~55 MB)…' : 'Install Browser Offline Voice & Embeddings'}
+                </button>
+              </div>
+
+              {desktopExeMode && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl border border-line bg-base space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-content">Desktop Whisper &amp; Neural Voice Packs</span>
+                      <span className="text-[11px] text-content-secondary">
+                        {desktopVoice?.whisperReady ? 'Whisper Ready ✓' : 'Not installed'}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {(desktopVoice?.packs || []).map((pack) => (
+                        <div
+                          key={pack.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-line bg-surface"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-content truncate">{pack.label}</div>
+                            <div className="text-[11px] text-content-tertiary">{pack.sizeLabel}</div>
+                          </div>
+                          {pack.installed ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                Installed
+                              </span>
+                              <button
+                                type="button"
+                                disabled={voicePackBusyId !== null}
+                                onClick={async () => {
+                                  setVoicePackBusyId(pack.id);
+                                  setLocalModelNote(null);
+                                  try {
+                                    const updated = await removeDesktopVoicePack(pack.id);
+                                    setDesktopVoice(updated);
+                                    setLocalModelNote({ ok: true, text: `Removed ${pack.label}.` });
+                                  } catch (err) {
+                                    setLocalModelNote({
+                                      ok: false,
+                                      text: err instanceof Error ? err.message : 'Remove failed.',
+                                    });
+                                  } finally {
+                                    setVoicePackBusyId(null);
+                                  }
+                                }}
+                                aria-label={`Remove ${pack.label}`}
+                                className="p-1.5 rounded-lg border border-line hover:text-error"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={voicePackBusyId !== null}
+                              onClick={async () => {
+                                setVoicePackBusyId(pack.id);
+                                setLocalModelNote({ ok: true, text: `Installing ${pack.label} (${pack.sizeLabel})…` });
+                                try {
+                                  const updated = await installDesktopVoicePack(pack.id);
+                                  setDesktopVoice(updated);
+                                  setLocalModelNote({ ok: true, text: `${pack.label} installed successfully.` });
+                                } catch (err) {
+                                  setLocalModelNote({
+                                    ok: false,
+                                    text: err instanceof Error ? err.message : 'Install failed.',
+                                  });
+                                } finally {
+                                  setVoicePackBusyId(null);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-brand text-brand-fg text-xs font-semibold disabled:opacity-45 shrink-0"
+                            >
+                              {voicePackBusyId === pack.id ? 'Installing…' : 'Install'}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-line bg-base space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-content">Desktop Ollama Model Manager</span>
+                      <span
+                        className={`text-[11px] font-medium ${
+                          desktopAiRuntime?.ollamaAvailable
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-content-secondary'
+                        }`}
+                      >
+                        {desktopAiRuntime?.ollamaAvailable
+                          ? `Running (${desktopAiRuntime.ollamaModels.length} models)`
+                          : 'Daemon not running (:11434)'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['llama3.2:1b', 'qwen2.5:3b', 'phi4-mini'].map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setOllamaTagInput(tag)}
+                          className="px-2.5 py-1 rounded-lg border border-line bg-surface text-[11px] font-mono text-content hover:border-brand"
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={ollamaTagInput}
+                        onChange={(e) => setOllamaTagInput(e.target.value)}
+                        placeholder="e.g. llama3.2:1b"
+                        className="flex-1 px-3 py-2 rounded-xl border border-line bg-surface text-xs font-mono text-content"
+                      />
+                      <button
+                        type="button"
+                        disabled={ollamaPullBusy || !ollamaTagInput.trim()}
+                        onClick={async () => {
+                          if (!window.muxaroDesktop?.localPort) return;
+                          setOllamaPullBusy(true);
+                          setLocalModelNote({ ok: true, text: `Pulling Ollama model ${ollamaTagInput.trim()}…` });
+                          try {
+                            const resp = await fetch(
+                              `http://127.0.0.1:${window.muxaroDesktop.localPort}/api/v1/ai/ollama/pull`,
+                              {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ model: ollamaTagInput.trim(), stream: true }),
+                              }
+                            );
+                            if (!resp.ok || !resp.body) {
+                              const errJson = await resp.json().catch(() => null);
+                              throw new Error(errJson?.error || `Ollama pull HTTP ${resp.status}`);
+                            }
+                            const reader = resp.body.getReader();
+                            const dec = new TextDecoder();
+                            let buf = '';
+                            let pullErr: string | null = null;
+                            while (true) {
+                              const { value, done } = await reader.read();
+                              if (done) break;
+                              buf += dec.decode(value, { stream: true });
+                              const lines = buf.split(/\r?\n/);
+                              buf = lines.pop() || '';
+                              for (const line of lines) {
+                                if (!line.startsWith('data:')) continue;
+                                try {
+                                  const evt = JSON.parse(line.slice(5).trim());
+                                  if (evt.error) {
+                                    pullErr = String(evt.error);
+                                  } else if (evt.status) {
+                                    setLocalModelNote({
+                                      ok: true,
+                                      text:
+                                        typeof evt.pct === 'number'
+                                          ? `Ollama ${ollamaTagInput.trim()}: ${evt.status} (${evt.pct}%)`
+                                          : `Ollama ${ollamaTagInput.trim()}: ${evt.status}`,
+                                    });
+                                  }
+                                } catch {}
+                              }
+                            }
+                            if (pullErr) throw new Error(pullErr);
+                            setLocalModelNote({
+                              ok: true,
+                              text: `Ollama model ${ollamaTagInput.trim()} installed and ready.`,
+                            });
+                            reloadAiPanels();
+                          } catch (err) {
+                            setLocalModelNote({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Ollama model pull failed.',
+                            });
+                          } finally {
+                            setOllamaPullBusy(false);
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-brand text-brand-fg text-xs font-semibold disabled:opacity-45 shrink-0"
+                      >
+                        {ollamaPullBusy ? 'Pulling…' : 'Pull Ollama Model'}
+                      </button>
+                    </div>
+                    {desktopAiRuntime?.ollamaModels && desktopAiRuntime.ollamaModels.length > 0 && (
+                      <div className="text-[11px] font-mono text-content-secondary truncate">
+                        Installed: {desktopAiRuntime.ollamaModels.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {localModelNote && (
+                <div
+                  className={`p-3 rounded-xl border text-xs ${
+                    localModelNote.ok
+                      ? 'border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300'
+                      : 'border-error/30 bg-error/8 text-error'
+                  }`}
+                >
+                  {localModelNote.text}
+                </div>
+              )}
+            </div>
+
             {/* Dreaming Memory & Voyager Skills */}
             <div className="muxaro-card p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-content flex items-center gap-2">
+                  <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <Brain className="w-4 h-4 text-brand" aria-hidden="true" />
                     <span>Learned Skills &amp; Dreaming Memory</span>
                   </h2>
@@ -636,7 +1280,19 @@ export default function SettingsPage() {
                     Verified reusable workflows and preferences stored privately on this device. Inspect or delete anything anytime.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs text-content-secondary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={aiSettings.dreamingEnabled}
+                      onChange={(e) => {
+                        saveAiV3Settings({ dreamingEnabled: e.target.checked });
+                        reloadAiPanels();
+                      }}
+                      className="rounded border-line"
+                    />
+                    <span>Memory Enabled</span>
+                  </label>
                   <button
                     type="button"
                     onClick={() => {
@@ -649,6 +1305,101 @@ export default function SettingsPage() {
                     Clear All
                   </button>
                 </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-line">
+                <div className="text-xs font-semibold text-content">
+                  Scoped Copilot Memories &amp; Provenance ({scopedMemories.length})
+                </div>
+                {scopedMemories.length === 0 ? (
+                  <p className="text-xs text-content-secondary p-3 rounded-xl border border-line bg-base">
+                    No scoped Copilot memories stored yet. Explicit &quot;remember&quot; preferences and project rules appear here with source provenance.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {scopedMemories.map((mem) => (
+                      <div key={mem.id} className="p-3 rounded-xl border border-line bg-base space-y-1.5 text-xs">
+                        {editingMemoryId === mem.id ? (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={editingMemoryText}
+                              onChange={(e) => setEditingMemoryText(e.target.value)}
+                              className="flex-1 px-2.5 py-1.5 rounded-lg border border-line bg-surface text-xs text-content"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const store = await createBrowserIndexedDbCopilotStore();
+                                const svc = new CopilotMemoryService(store);
+                                const res = await svc.correctMemory({
+                                  ownerUserId: 'local-workspace-user',
+                                  memoryId: mem.id,
+                                  correctedContent: editingMemoryText,
+                                });
+                                if (res.ok && res.updated) {
+                                  void syncMemoryToServer(res.updated);
+                                }
+                                setEditingMemoryId(null);
+                                await reloadScopedMemories();
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-brand text-white text-xs font-medium"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMemoryId(null)}
+                              className="px-2 py-1.5 rounded-lg border border-line text-xs text-content-secondary"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="text-content font-medium">{mem.content}</div>
+                              <div className="text-[11px] text-content-secondary flex flex-wrap gap-2">
+                                <span>scope: {mem.scopeType}</span>
+                                <span>type: {mem.memoryType}</span>
+                                <span>evidence: {mem.evidenceType}</span>
+                                <span>v{mem.version}</span>
+                                {mem.sourceMessageIds.length > 0 && (
+                                  <span>source: {mem.sourceMessageIds[0]}</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingMemoryId(mem.id);
+                                  setEditingMemoryText(mem.content);
+                                }}
+                                className="px-2 py-1 rounded border border-line text-[11px] text-content-secondary hover:text-content"
+                              >
+                                Correct
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const store = await createBrowserIndexedDbCopilotStore();
+                                  await store.deleteMemory('local-workspace-user', mem.id);
+                                  void deleteMemoryFromServer(mem.id);
+                                  await reloadScopedMemories();
+                                }}
+                                aria-label="Delete scoped memory"
+                                className="p-1 text-content-tertiary hover:text-error"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -737,7 +1488,7 @@ export default function SettingsPage() {
             {/* External MCP Servers (Spec 2026-07-28) */}
             <div className="muxaro-card p-6 space-y-4">
               <div>
-                <h2 className="text-base font-bold text-content flex items-center gap-2">
+                <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                   <Plug className="w-4 h-4 text-brand" aria-hidden="true" />
                   <span>External MCP Servers (Schema-Pinned)</span>
                 </h2>
@@ -829,7 +1580,7 @@ export default function SettingsPage() {
         {activeTab === 'worker' && (
           <div className="muxaro-card p-6 space-y-6">
             <div className="space-y-3">
-              <h2 className="text-base font-bold text-content">Custom media worker URL</h2>
+              <h2 className="text-[1rem] leading-6 font-bold text-content">Custom media worker URL</h2>
               <p className="text-xs text-content-secondary">
                 Optional: point the web workspace to your own self-hosted MUXARO backend endpoint. Leave blank to use the default connected server.
               </p>

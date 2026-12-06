@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Leaf } from 'lucide-react';
-import { useDeviceMode } from '@/lib/device-mode';
+import { AdaptiveGlassButton } from '@/components/glass/AdaptiveGlass';
+import { toggleOffVsGlass, useGlassAppearance } from '@/lib/glass-mode';
 
 export interface EcoModeToggleProps {
   className?: string;
@@ -10,40 +11,35 @@ export interface EcoModeToggleProps {
 }
 
 /**
- * Eco / Low-GPU Mode Switcher.
- * Toggles `<html data-lightweight="true">` across the app to strip GPU-heavy
- * animations, backdrop-blur compositing layers, shadows, and decorative SVGs.
+ * Eco / Glass-Off Switcher.
+ * Toggles between `<html data-glass-mode="off">` (zero blur/WebGL/animations for max battery)
+ * and the user's selected glass tier (Frost / Liquid Glass).
  */
 export function EcoModeToggle({ className = '', showLabel = false }: EcoModeToggleProps) {
-  const { lightweight, manualLightweight, toggleLightweight } = useDeviceMode();
-  const [mounted, setMounted] = useState(false);
+  const { mode, mounted } = useGlassAppearance();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const active = mounted ? lightweight : false;
+  const active = mounted ? mode === 'off' : false;
   const label = active
-    ? 'Eco Mode active (animations & GPU effects off) — click for full motion'
-    : 'Enable Eco Mode (cuts animations, blur & GPU usage)';
+    ? 'Glass Off / Eco active (solid surfaces, zero blur & zero WebGL) — click to restore glass'
+    : 'Turn off liquid glass & blur across the website (max speed & battery)';
 
   return (
-    <button
-      type="button"
-      onClick={toggleLightweight}
+    <AdaptiveGlassButton
+      size="md"
+      material={active ? 'tinted' : 'clear'}
+      onClick={() => toggleOffVsGlass()}
       title={label}
       aria-label={label}
-      aria-pressed={manualLightweight || active}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
-        showLabel ? 'h-9 px-2.5' : 'w-9 h-9 shrink-0'
-      } ${
+      aria-pressed={active}
+      icon={<Leaf aria-hidden="true" />}
+      iconPosition="start"
+      className={`${showLabel ? '!px-3.5 text-xs' : 'w-10 !px-0'} ${
         active
-          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-          : 'border-line bg-surface hover:bg-surface-muted text-content-secondary hover:text-content'
+          ? 'border border-emerald-500/40 bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+          : ''
       } ${className}`}
     >
-      <Leaf className="w-4 h-4 shrink-0" aria-hidden="true" />
-      {showLabel && <span>{active ? 'Eco On' : 'Eco'}</span>}
-    </button>
+      {showLabel ? <span>{active ? 'Glass Off' : 'Eco'}</span> : null}
+    </AdaptiveGlassButton>
   );
 }

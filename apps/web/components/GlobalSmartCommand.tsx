@@ -15,53 +15,28 @@ import {
 } from 'lucide-react';
 import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 import { getToolIcon, TOOL_ICON_TONE } from '@/lib/tool-icons';
-import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { useOpenedArtifact, type OpenedArtifact } from '@/lib/opened-artifact';
 import { recordRecentTool } from '@/lib/recent-tools';
+import { classifyFileSync } from '@/lib/smart-drop-router';
 
 interface SmartSuggestion {
   href: string;
   label: string;
   note: string;
-  domain?: 'video' | 'pdf' | 'audio' | 'image';
+  domain?: OpenedArtifact['domain'];
 }
 
 function getSmartSuggestionsForFile(file: File): SmartSuggestion[] {
-  const ext = file.name.split('.').pop()?.toLowerCase() || '';
-  if (ext === 'pdf' || file.type === 'application/pdf') {
-    return [
-      { href: '/tools/pdf/view?handoff=1', label: 'Read and inspect PDF', note: 'High-DPI canvas viewer with text search', domain: 'pdf' as const },
-      { href: '/tools/pdf/compress?handoff=1', label: 'Compress PDF locally', note: 'Lossless QPDF or balanced shrink (zero upload)', domain: 'pdf' as const },
-      { href: '/tools/pdf/edit?handoff=1', label: 'Edit, sign, or redact PDF', note: 'Add text, shapes, signatures, or blackouts', domain: 'pdf' as const },
-      { href: '/tools/pdf/ocr?handoff=1', label: 'Extract text or Searchable PDF (OCR)', note: 'Local multi-worker Tesseract OCR', domain: 'pdf' as const },
-    ];
-  }
-  if (ext === 'docx') {
-    return [
-      { href: '/tools/pdf/word-to-pdf?handoff=1', label: 'Convert Word (.docx) to PDF', note: 'Preserves headings, styles, lists, and tables', domain: 'pdf' as const },
-    ];
-  }
-  if (ext === 'pptx') {
-    return [
-      { href: '/tools/pdf/powerpoint-to-pdf?handoff=1', label: 'Convert PowerPoint (.pptx) to PDF', note: 'Native aspect ratio slide PDF', domain: 'pdf' as const },
-    ];
-  }
-  if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
-    return [
-      { href: '/tools/pdf/image-to-pdf?handoff=1', label: 'Convert image to PDF', note: 'EXIF-aware photo to A4/Letter/Fit PDF', domain: 'pdf' as const },
-    ];
-  }
-  const isAudio = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus'].includes(ext);
-  if (isAudio) {
-    return [
-      { href: '/tools/audio-normalizer?handoff=1', label: 'Normalize loudness (-14 LUFS)', note: 'Consistent podcast or YouTube volume', domain: 'audio' as const },
-      { href: '/tools/media-converter?handoff=1', label: 'Convert audio format', note: 'MP3, FLAC, WAV, AAC', domain: 'audio' as const },
-      { href: '/tools/metadata-scrubber?handoff=1', label: 'Scrub audio metadata tags', note: 'Inspect codecs and remove ID3 privacy tags', domain: 'audio' as const },
-    ];
+  const match = classifyFileSync(file);
+  if (match) {
+    return match.routes.map((r) => ({
+      ...r,
+      domain: match.artifactDomain,
+    }));
   }
   return [
-    { href: '/tools/video-compressor?handoff=1', label: 'Compress under 10 MB / 16 MB', note: '2-pass target size for Discord and WhatsApp', domain: 'video' as const },
-    { href: '/tools/video-trimmer?handoff=1', label: 'Lossless trim or split 60s parts', note: 'Instant stream-copy cut or Reels ZIP splitter', domain: 'video' as const },
-    { href: ext === 'mkv' ? '/tools/media-converter?handoff=1' : '/tools/aspect-ratio-pad?handoff=1', label: ext === 'mkv' ? 'Instant remux MKV to MP4 (1s)' : 'Reframe to 9:16 Reels / Shorts', note: ext === 'mkv' ? 'Stream copy without re-encoding' : 'Blur fill or center crop', domain: 'video' as const },
+    { href: '/tools/utilities/archive-suite?handoff=1', label: 'Inspect binary & SHA-256 checksums', note: 'Verify signature locally with zero upload', domain: 'document' },
+    { href: '/tools/video-compressor?handoff=1', label: 'Compress video under 10 MB / 16 MB', note: '2-pass target size for Discord and WhatsApp', domain: 'video' },
   ];
 }
 
@@ -183,16 +158,12 @@ export default function GlobalSmartCommand({
   }, [droppedFile, isUrlQuery, query]);
 
   const filteredTools = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q || isUrlQuery) return ALL_STUDIO_TOOLS;
-    return ALL_STUDIO_TOOLS.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.domain.toLowerCase().includes(q) ||
-        t.category.toLowerCase().includes(q) ||
-        t.keywords.some((k) => k.toLowerCase().includes(q))
-    );
+    const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length || isUrlQuery) return ALL_STUDIO_TOOLS;
+    return ALL_STUDIO_TOOLS.filter((t) => {
+      const hay = `${t.title} ${t.description} ${t.domain} ${t.category} ${t.keywords.join(' ')}`.toLowerCase();
+      return tokens.every((tok) => hay.includes(tok));
+    });
   }, [query, isUrlQuery]);
 
   useEffect(() => {
@@ -239,7 +210,7 @@ export default function GlobalSmartCommand({
             <Sparkles className="w-8 h-8 mx-auto text-brand" aria-hidden="true" />
             <div className="text-lg font-semibold text-content">Drop any file to route locally</div>
             <p className="text-xs text-content-secondary">
-              MUXARO detects PDF, Word, PowerPoint, images, audio, and video automatically.
+              MUXARO detects PDF, Word, PowerPoint, images, audio, video, CSV, JSON, and ZIP locally.
             </p>
           </div>
         </div>
@@ -254,10 +225,10 @@ export default function GlobalSmartCommand({
           aria-label="MUXARO Quick Tools and Smart Router"
         >
           <div
-            className="w-full max-w-xl rounded-2xl border border-line bg-surface shadow-md overflow-hidden"
+            className="mac-glass-box w-full max-w-xl rounded-[22px] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3 px-4 py-3 border-b border-line">
+            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-black/[0.06] dark:border-white/[0.10]">
               <Search className="w-4 h-4 text-content-secondary shrink-0" aria-hidden="true" />
               <input
                 ref={inputRef}
@@ -268,8 +239,8 @@ export default function GlobalSmartCommand({
                   if (droppedFile) setDroppedFile(null);
                 }}
                 onKeyDown={handleInputKeyDown}
-                placeholder={`Search ${ALL_STUDIO_TOOLS.length} Video and PDF tools, or paste any video URL…`}
-                className="flex-1 bg-transparent text-sm text-content placeholder:text-content-secondary focus:outline-none"
+                placeholder="Search tools (PDF, Video, Audio, Image, Dev), or paste a URL…"
+                className="flex-1 bg-transparent text-sm text-content placeholder:text-content-tertiary focus:outline-none"
               />
               {query && (
                 <button
@@ -290,7 +261,7 @@ export default function GlobalSmartCommand({
               </button>
             </div>
 
-            <div className="max-h-[65vh] overflow-y-auto p-3 space-y-4">
+            <div className="max-h-[65dvh] overflow-y-auto p-3 space-y-4">
               {query.trim().length > 0 && !isUrlQuery && (
                 <button
                   type="button"
@@ -304,8 +275,8 @@ export default function GlobalSmartCommand({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Sparkles className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">Ask MUXARO AI: {query.trim()}</div>
-                      <div className="text-[11px] text-content-secondary">Open AI Studio with autonomous tools &amp; Python sandbox</div>
+                      <div className="text-xs font-semibold truncate">Ask MUXARO Copilot: {query.trim()}</div>
+                      <div className="text-[11px] text-content-secondary">Open Copilot for offline Excel, PDF tools, &amp; Python sandbox</div>
                     </div>
                   </div>
                   <ArrowRight className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
@@ -409,9 +380,14 @@ export default function GlobalSmartCommand({
               </div>
             </div>
 
-            <div className="px-4 py-2 border-t border-line bg-surface-elevated/60 flex items-center justify-between text-[11px] text-content-secondary">
-              <span>Drop any file anywhere to route automatically</span>
-              <span className="font-mono">Arrows, Enter, Ctrl/Cmd+K, Esc</span>
+            <div className="px-4 py-2.5 border-t border-black/[0.06] dark:border-white/[0.10] bg-black/[0.025] dark:bg-white/[0.04] flex items-center justify-between text-[11px] text-content-secondary">
+              <span>Drop any file anywhere to open directly</span>
+              <span className="inline-flex items-center gap-1 font-mono text-[10px]">
+                <kbd className="px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.12]">↑</kbd>
+                <kbd className="px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.12]">↓</kbd>
+                <kbd className="px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.12]">↵</kbd>
+                <kbd className="px-1.5 py-0.5 rounded bg-black/[0.06] dark:bg-white/[0.12]">Esc</kbd>
+              </span>
             </div>
           </div>
         </div>

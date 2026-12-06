@@ -315,12 +315,12 @@ export default function HomeToolsDirectory() {
       <div className="pt-4 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs sm:text-sm border-y border-line">
           <caption className="sr-only">
-            Comparison between Browser Local WebAssembly execution and Cloud FFmpeg 8 workers
+            Comparison between 100% Offline WebAssembly engines, Network Stream Extractors, and BYO API Keys
           </caption>
           <thead>
             <tr className="border-b border-line text-content-secondary">
               <th scope="col" className="py-3 pr-4 font-medium">Execution tier</th>
-              <th scope="col" className="py-3 px-4 font-medium">Upload behavior</th>
+              <th scope="col" className="py-3 px-4 font-medium">Network behavior</th>
               <th scope="col" className="py-3 px-4 font-medium">Supported suites</th>
               <th scope="col" className="py-3 pl-4 font-medium text-right">Retention &amp; access</th>
             </tr>
@@ -328,19 +328,27 @@ export default function HomeToolsDirectory() {
           <tbody className="divide-y divide-line-subtle">
             <tr>
               <th scope="row" className="py-3.5 pr-4 font-semibold text-content">
-                Browser Local (WASM / QPDF)
+                100% Offline (WASM / QPDF)
               </th>
-              <td className="py-3.5 px-4 text-content-secondary">0 bytes uploaded</td>
-              <td className="py-3.5 px-4 text-content-secondary">All 38 PDF tools plus Tier-1 Video/Audio</td>
-              <td className="py-3.5 pl-4 font-mono text-success text-right">Instant and unlimited</td>
+              <td className="py-3.5 px-4 text-content-secondary">Runs locally in tab memory</td>
+              <td className="py-3.5 px-4 text-content-secondary">PDF Studio, Image, Audio DAW, Dev &amp; Data</td>
+              <td className="py-3.5 pl-4 font-mono text-success text-right">Local only</td>
             </tr>
             <tr>
               <th scope="row" className="py-3.5 pr-4 font-semibold text-content">
-                Cloud FFmpeg 8 Worker
+                Network Extractor / Worker
               </th>
-              <td className="py-3.5 px-4 text-content-secondary">Resumable chunked transfer</td>
-              <td className="py-3.5 px-4 text-content-secondary">8K URLs, 2-pass compression, heavy encodes</td>
+              <td className="py-3.5 px-4 text-content-secondary">Remote stream lookup or heavy encode</td>
+              <td className="py-3.5 px-4 text-content-secondary">8K URL resolution, 2-pass large video</td>
               <td className="py-3.5 pl-4 font-mono text-content text-right">Auto-purged in 60 min</td>
+            </tr>
+            <tr>
+              <th scope="row" className="py-3.5 pr-4 font-semibold text-content">
+                BYO API Key (Optional)
+              </th>
+              <td className="py-3.5 px-4 text-content-secondary">Direct from browser to chosen provider</td>
+              <td className="py-3.5 px-4 text-content-secondary">Copilot cloud models (Gemini, OpenAI, Claude)</td>
+              <td className="py-3.5 pl-4 font-mono text-content text-right">Key stays in your browser</td>
             </tr>
           </tbody>
         </table>

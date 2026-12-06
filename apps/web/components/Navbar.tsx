@@ -2,55 +2,124 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Menu, X, Search } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  Menu,
+  X,
+  Languages,
+  ChevronDown,
+  Check,
+  Clock,
+  Bookmark,
+} from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { EcoModeToggle } from '@/components/EcoModeToggle';
-import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
-
-const NAV_LINKS = [
-  { href: '/', label: 'Studio' },
-  { href: '/ai', label: 'AI Studio' },
-  { href: '/tools', label: 'All tools' },
-  { href: '/tools/pdf', label: 'PDF' },
-  { href: '/downloads', label: 'Downloads' },
-  { href: '/docs', label: 'Docs' },
-  { href: '/settings', label: 'Settings' },
-] as const;
+import { useLocale } from '@/components/LocaleContext';
+import { SUPPORTED_LOCALES } from '@/lib/i18n/locales';
+import { DooSearchIcon } from '@/components/icons/DooIcons';
+import {
+  AdaptiveGlassButton,
+  AdaptiveGlassButtonGroup,
+  AdaptiveGlassButtonGroupItem,
+  AdaptiveGlassDropdownMenu,
+  AdaptiveGlassDropdownMenuContent,
+  AdaptiveGlassDropdownMenuItem,
+  AdaptiveGlassDropdownMenuTrigger,
+  AdaptiveGlassTabs,
+} from '@/components/glass/AdaptiveGlass';
+import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
 
 export default function Navbar() {
-  const pathname = usePathname();
-  const headerRef = useRef<HTMLElement>(null);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const pathname = usePathname() || '/';
+  const router = useRouter();
+  const { locale, setLocale, t } = useLocale();
 
-  const [mounted, setMounted] = useState<boolean>(false);
+  const headerRef = useRef<HTMLElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
-  const linkRefs = useRef<{ [href: string]: HTMLAnchorElement | null }>({});
-  const [sliderStyle, setSliderStyle] = useState<{
-    left: number;
-    width: number;
-    opacity: number;
-  }>({ left: 0, width: 0, opacity: 0 });
-  const [hoveredHref, setHoveredHref] = useState<string | null>(null);
-  const [hasPositioned, setHasPositioned] = useState<boolean>(false);
+  const navLinks = React.useMemo(
+    () => [
+      { href: '/', label: t.navStudio },
+      { href: '/ai', label: t.navAi },
+      { href: '/tools', label: t.navTools },
+      { href: '/tools/pdf', label: t.navPdf },
+      { href: '/downloads', label: t.navDownloads },
+      { href: '/about', label: 'About' },
+    ],
+    [t]
+  );
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mobileLinks = React.useMemo(
+    () => [
+      { href: '/', label: t.navStudio },
+      { href: '/ai', label: t.navAi },
+      { href: '/tools', label: t.navTools },
+      { href: '/all-tools', label: 'All Tools Directory' },
+      { href: '/recent', label: 'Recent' },
+      { href: '/favorites', label: 'Favorites' },
+      { href: '/tools/pdf', label: 'PDF Studio' },
+      { href: '/tools/image', label: 'Image Studio' },
+      { href: '/tools/utilities', label: 'Utilities' },
+      { href: '/downloads', label: t.navDownloads },
+      { href: '/docs', label: t.navDocs },
+      { href: '/about', label: 'About' },
+      { href: '/settings', label: t.navSettings },
+    ],
+    [t]
+  );
+
+  const isLinkActive = useCallback(
+    (href: string) => {
+      if (href === '/') return pathname === '/';
+      if (href === '/tools') {
+        return (
+          pathname === '/tools' ||
+          (pathname.startsWith('/tools/') && !pathname.startsWith('/tools/pdf'))
+        );
+      }
+      return pathname === href || pathname.startsWith(`${href}/`);
+    },
+    [pathname]
+  );
+
+  const derivedNavHref =
+    navLinks.find((link) => isLinkActive(link.href))?.href ?? '';
+  const [activeNavHref, setActiveNavHref] = useState<string>(derivedNavHref);
 
   useEffect(() => {
     setMobileMenuOpen(false);
-  }, [pathname]);
+    setActiveNavHref(derivedNavHref);
+  }, [pathname, derivedNavHref]);
+
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+
+    const prefetchRoutes = () => {
+      for (const link of navLinks) {
+        router.prefetch(link.href);
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(prefetchRoutes, { timeout: 2200 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+
+    const timer = setTimeout(prefetchRoutes, 1200);
+    return () => clearTimeout(timer);
+  }, [navLinks, router]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
-        menuButtonRef.current?.focus();
-      }
+      if (e.key === 'Escape') setMobileMenuOpen(false);
     };
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -68,178 +137,151 @@ export default function Navbar() {
     };
   }, [mobileMenuOpen]);
 
-  const isLinkActive = useCallback(
-    (href: string) => {
-      if (href === '/') return pathname === '/';
-      if (href === '/tools') {
-        return pathname === '/tools' || (pathname.startsWith('/tools/') && !pathname.startsWith('/tools/pdf'));
-      }
-      return pathname === href || pathname.startsWith(`${href}/`);
-    },
-    [pathname]
-  );
-
-  const updateSlider = useCallback(
-    (overrideHref?: string | null) => {
-      const activeItem = NAV_LINKS.find((item) => isLinkActive(item.href));
-      const effectiveHref =
-        overrideHref !== undefined && overrideHref !== null
-          ? overrideHref
-          : activeItem
-          ? activeItem.href
-          : null;
-
-      if (!effectiveHref) {
-        setSliderStyle((prev) => ({ ...prev, opacity: 0 }));
-        return;
-      }
-
-      const targetEl = linkRefs.current[effectiveHref];
-      if (targetEl) {
-        setSliderStyle({
-          left: targetEl.offsetLeft,
-          width: targetEl.offsetWidth,
-          opacity: 1,
-        });
-        setHasPositioned(true);
-      }
-    },
-    [isLinkActive]
-  );
-
-  useEffect(() => {
-    if (!mounted) return;
-    updateSlider();
-    const timer = setTimeout(() => updateSlider(), 50);
-    return () => clearTimeout(timer);
-  }, [pathname, mounted, updateSlider]);
-
-  useEffect(() => {
-    if (!mounted) return;
-    const handleResize = () => updateSlider();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [mounted, updateSlider]);
-
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-40 w-full border-b border-line bg-surface/80 backdrop-blur-xl transition-colors"
+      className="muxaro-refraction-band ios-glass-bar w-full border-b border-black/[0.08] dark:border-white/[0.10] transition-colors"
     >
-      <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
-        {/* Left: Editorial Wordmark + Geometric Mark */}
-        <div className="flex items-center shrink-0">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 rounded-lg whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group"
-            aria-label="MUXARO Home"
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+        {/* Left: Monolithic Prism Monogram & Architectural Wordmark */}
+        <Link
+          href="/"
+          className="flex items-center gap-2 rounded-xl whitespace-nowrap shrink-0 text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group"
+          aria-label="MUXARO Home"
+        >
+          <MuxaroLogo
+            size={24}
+            className="text-content transition-transform duration-150 group-hover:scale-105"
+          />
+          <span className="font-display font-semibold text-[17px] sm:text-[18px] tracking-[-0.04em] text-content">
+            MUXARO
+          </span>
+        </Link>
+
+        {/* Center: WebGL2 Liquid Glass Lens Navigation Pill */}
+        <div className="hidden lg:flex items-center gap-2 min-w-0">
+          <nav
+            aria-label="Main navigation"
+            className="max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full"
           >
-            <svg
-              viewBox="0 0 32 32"
-              fill="none"
-              className="w-6 h-6 text-content shrink-0 transition-colors"
-              aria-hidden="true"
-            >
-              <rect x="3" y="6" width="3" height="20" fill="currentColor" />
-              <rect x="26" y="6" width="3" height="20" fill="currentColor" />
-              <polygon points="3,6 16,20 29,6 29,10 16,26 3,10" fill="currentColor" />
-              <line x1="3" y1="29" x2="29" y2="29" stroke="currentColor" strokeWidth="1" />
-            </svg>
-            <span className="font-display font-medium text-xl tracking-[-0.02em] text-content">
-              MUXARO
-            </span>
-          </Link>
+            <AdaptiveGlassTabs<string>
+              aria-label="Main navigation"
+              size="md"
+              value={activeNavHref || '/'}
+              onValueChange={(nextHref) => {
+                setActiveNavHref(nextHref);
+                if (nextHref && nextHref !== pathname) {
+                  router.push(nextHref);
+                }
+              }}
+              options={navLinks.map((link) => ({
+                value: link.href,
+                label: link.label,
+              }))}
+              className="bg-black/[0.045] dark:bg-white/[0.08] border border-black/[0.05] dark:border-white/[0.09]"
+              highlightClassName="bg-white dark:bg-zinc-800 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.12]"
+            />
+          </nav>
+
+          <AdaptiveGlassButton
+            size="md"
+            material="clear"
+            onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
+            aria-label="Search tools or open command palette"
+            icon={<DooSearchIcon aria-hidden="true" />}
+            iconPosition="start"
+            className="!px-3.5 text-xs font-medium text-content-secondary hover:text-content"
+          >
+            <span>{t.searchPlaceholder}</span>
+            <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.1] ml-0.5">
+              ⌘K
+            </kbd>
+          </AdaptiveGlassButton>
         </div>
 
-        {/* Center: Clean Segmented Navigation (Desktop) */}
-        <nav
-          aria-label="Main navigation"
-          onMouseLeave={() => {
-            setHoveredHref(null);
-            updateSlider(null);
-          }}
-          className="hidden lg:flex items-center relative p-1 rounded-full bg-surface-elevated border border-line"
-        >
-          {sliderStyle.opacity > 0 && (
-            <div
-              aria-hidden="true"
-              className={`absolute top-1 bottom-1 left-0 rounded-full bg-surface border border-line pointer-events-none origin-left ${
-                hasPositioned ? 'transition-[transform,opacity] duration-200 ease-out' : ''
-              }`}
-              style={{
-                width: '100px',
-                transform: `translate3d(${sliderStyle.left}px, 0, 0) scaleX(${Math.max(0.01, sliderStyle.width / 100)})`,
-                opacity: sliderStyle.opacity,
-              }}
-            />
-          )}
+        {/* Right: Uniform 40px Adaptive Glass Controls */}
+        <div className="flex items-center gap-2 shrink-0 relative">
+          <div className="hidden xl:inline-flex">
+            <AdaptiveGlassButtonGroup
+              size="md"
+              material="clear"
+              aria-label="Recent and favorite tools"
+            >
+              <AdaptiveGlassButtonGroupItem asChild aria-label="Recent tools" title="Recent tools">
+                <Link href="/recent">
+                  <Clock aria-hidden="true" />
+                </Link>
+              </AdaptiveGlassButtonGroupItem>
+              <AdaptiveGlassButtonGroupItem asChild aria-label="Favorite tools" title="Favorite tools">
+                <Link href="/favorites">
+                  <Bookmark aria-hidden="true" />
+                </Link>
+              </AdaptiveGlassButtonGroupItem>
+            </AdaptiveGlassButtonGroup>
+          </div>
 
-          {NAV_LINKS.map((link) => {
-            const active = isLinkActive(link.href);
-            const isHovered = hoveredHref === link.href;
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                ref={(el) => {
-                  linkRefs.current[link.href] = el;
-                }}
-                onMouseEnter={() => {
-                  setHoveredHref(link.href);
-                  updateSlider(link.href);
-                }}
-                aria-current={active ? 'page' : undefined}
-                className={`relative z-10 px-3.5 py-1.5 text-sm font-medium rounded-full transition-colors whitespace-nowrap select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                  active || isHovered
-                    ? 'text-content font-semibold'
-                    : 'text-content-secondary hover:text-content'
-                }`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Right: Cmd+K Quick Search, Eco Mode & Theme Switcher */}
-        <div className="flex items-center gap-2 shrink-0 min-h-[36px]">
-          <button
-            type="button"
+          <AdaptiveGlassButton
+            size="md"
+            material="clear"
             onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-            className="hidden sm:inline-flex items-center gap-2 px-3 h-9 rounded-full border border-line bg-surface-elevated hover:border-line-hover transition-colors text-xs text-content-secondary hover:text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            title={`Search all ${ALL_STUDIO_TOOLS.length} Video and PDF tools or drop any file (Ctrl/Cmd + K)`}
+            className="lg:hidden !px-3 text-xs font-medium"
+            icon={<DooSearchIcon aria-hidden="true" />}
+            iconPosition="start"
             aria-label="Search tools or open command palette"
           >
-            <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden lg:inline">Search {ALL_STUDIO_TOOLS.length} tools</span>
-            <span className="inline-flex items-center gap-0.5">
-              <kbd className="font-mono text-[10px] min-w-[20px] h-5 px-1 inline-flex items-center justify-center rounded bg-surface border border-line">
-                ⌘
-              </kbd>
-              <kbd className="font-mono text-[10px] min-w-[20px] h-5 px-1 inline-flex items-center justify-center rounded bg-surface border border-line">
-                K
-              </kbd>
-            </span>
-          </button>
+            <span className="hidden sm:inline font-mono text-[10px]">⌘K</span>
+          </AdaptiveGlassButton>
 
-          <EcoModeToggle className="hidden sm:inline-flex" />
+          {/* Language Switcher (Adaptive Glass Dropdown Menu) */}
+          <AdaptiveGlassDropdownMenu tempo="quick">
+            <AdaptiveGlassDropdownMenuTrigger
+              aria-label="Change language"
+              data-testid="language-selector-btn"
+              className="!px-3 text-xs gap-1.5"
+            >
+              <Languages className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="font-mono text-[11px]">{locale}</span>
+              <ChevronDown className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+            </AdaptiveGlassDropdownMenuTrigger>
+            <AdaptiveGlassDropdownMenuContent
+              align="end"
+              className="w-56 [&_[data-glass-list]]:max-h-72 [&_[data-glass-list]]:overflow-y-auto"
+            >
+              {SUPPORTED_LOCALES.map((opt) => {
+                const selected = locale === opt.code;
+                return (
+                  <AdaptiveGlassDropdownMenuItem
+                    key={opt.code}
+                    onSelect={() => setLocale(opt.code)}
+                    className={`justify-between text-xs h-9 ${selected ? 'text-brand font-semibold' : ''}`}
+                  >
+                    <span className="truncate">{opt.nativeName}</span>
+                    <span className="inline-flex items-center gap-1.5 shrink-0 font-mono text-[10px] opacity-75">
+                      <span>{opt.code}</span>
+                      {selected && <Check className="w-3 h-3 text-brand" aria-hidden="true" />}
+                    </span>
+                  </AdaptiveGlassDropdownMenuItem>
+                );
+              })}
+            </AdaptiveGlassDropdownMenuContent>
+          </AdaptiveGlassDropdownMenu>
+
+          <EcoModeToggle showLabel className="hidden sm:inline-flex" />
           <ThemeToggle />
 
-          <button
-            ref={menuButtonRef}
-            type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-nav-drawer"
-            className="w-9 h-9 shrink-0 flex items-center justify-center lg:hidden rounded-lg border border-line bg-surface text-content hover:bg-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            {mobileMenuOpen ? (
-              <X className="w-5 h-5" aria-hidden="true" />
-            ) : (
-              <Menu className="w-5 h-5" aria-hidden="true" />
-            )}
-          </button>
+          <span className="inline-flex lg:hidden">
+            <AdaptiveGlassButton
+              size="md"
+              material="clear"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+              className="w-10 !px-0"
+            >
+              {mobileMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+            </AdaptiveGlassButton>
+          </span>
         </div>
       </div>
 
@@ -247,10 +289,10 @@ export default function Navbar() {
       {mobileMenuOpen && (
         <div
           id="mobile-nav-drawer"
-          className="lg:hidden border-t border-line bg-surface px-4 py-4 space-y-3 shadow-elevated"
+          className="lg:hidden border-t border-line bg-surface px-4 py-4 space-y-3 shadow-elevated max-h-[82dvh] overflow-y-auto"
         >
-          <nav aria-label="Mobile navigation" className="flex flex-col space-y-1">
-            {NAV_LINKS.map((link) => {
+          <nav aria-label="Mobile navigation" className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+            {mobileLinks.map((link) => {
               const active = isLinkActive(link.href);
               return (
                 <Link
@@ -260,7 +302,7 @@ export default function Navbar() {
                   aria-current={active ? 'page' : undefined}
                   className={`px-3 py-2 text-sm font-medium rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     active
-                      ? 'text-content bg-surface-elevated font-semibold'
+                      ? 'text-content bg-surface-elevated font-semibold border border-line'
                       : 'text-content-secondary hover:text-content hover:bg-surface-muted'
                   }`}
                 >
@@ -270,18 +312,20 @@ export default function Navbar() {
             })}
           </nav>
 
-          <div className="pt-3 border-t border-line flex items-center justify-between">
-            <button
-              type="button"
+          <div className="pt-2 border-t border-line">
+            <AdaptiveGlassButton
+              size="md"
+              material="clear"
               onClick={() => {
                 setMobileMenuOpen(false);
                 window.dispatchEvent(new CustomEvent('muxaro:open-command'));
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content"
+              icon={<DooSearchIcon aria-hidden="true" />}
+              iconPosition="start"
+              className="w-full"
             >
-              <Search className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Search all {ALL_STUDIO_TOOLS.length} tools</span>
-            </button>
+              <span>{t.searchPlaceholder}</span>
+            </AdaptiveGlassButton>
           </div>
         </div>
       )}

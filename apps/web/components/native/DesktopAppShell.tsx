@@ -41,19 +41,27 @@ import {
 } from 'lucide-react';
 import {
   ALL_STUDIO_TOOLS,
+  AUDIO_TOOLS_CATALOG,
   CREATOR_TOOLS_CATALOG,
+  IMAGE_TOOLS_CATALOG,
   PDF_TOOLS_CATALOG,
+  UTILITIES_TOOLS_CATALOG,
   type PdfToolCategory,
 } from '@/lib/tools-catalog';
 import { getToolIcon, TOOL_ICON_TONE } from '@/lib/tool-icons';
 import {
   deleteChatSession,
   deriveChatTitle,
+  detectAiRuntimeStatus,
   exportChatAsMarkdown,
+  getActiveChatSessionId,
   groupSessionsByDate,
+  hydrateChatSessionsFromIdb,
   loadChatSessions,
   saveChatSessions,
+  setActiveChatSessionId,
   upsertChatSession,
+  type AiRuntimeStatus,
   type ChatSessionRecord,
   type SavedAttachmentRef,
   type StoredChatMessage,
@@ -73,7 +81,12 @@ import {
   saveOrShareArtifact,
 } from '@/lib/native-bridge';
 import { matchCopilotActions, type CopilotAction } from '@/lib/native-copilot';
-import { listWorkspaceOutputs, type LocalWorkspaceOutputItem } from '@/lib/pdf/workspace';
+import {
+  listWorkspaceOutputs,
+  deleteWorkspaceOutput,
+  WORKSPACE_UPDATED_EVENT,
+  type LocalWorkspaceOutputItem,
+} from '@/lib/pdf/workspace';
 import { api, extractDisplayError } from '@/lib/api-client';
 import { formatBytes } from '@/lib/formatters';
 import type { MediaManifest, ProcessingJob } from '@/lib/types';
@@ -160,8 +173,9 @@ export default function DesktopAppShell() {
   const [activeJob, setActiveJob] = useState<ProcessingJob | null>(null);
 
   const [driveOpen, setDriveOpen] = useState(false);
-  const [isDark, setIsDark] = useState(true);
+  const [isDark, setIsDark] = useState(false);
   const [desktopEngineOk, setDesktopEngineOk] = useState(false);
+  const [aiRuntime, setAiRuntime] = useState<AiRuntimeStatus | null>(null);
   const [diag, setDiag] = useState<DesktopDiagInfo | null>(null);
   const [desktopJobs, setDesktopJobs] = useState<DesktopJobEntry[]>([]);
   const [recentOutputs, setRecentOutputs] = useState<LocalWorkspaceOutputItem[]>([]);
@@ -189,7 +203,26 @@ export default function DesktopAppShell() {
   useEffect(() => {
     setRecentHrefs(getRecentToolHrefs());
     setPinnedHrefs(getPinnedToolHrefs());
-    setChatSessions(loadChatSessions());
+    const loadedChats = loadChatSessions();
+    setChatSessions(loadedChats);
+    const savedActive = getActiveChatSessionId('desktop');
+    if (savedActive && loadedChats.some((s) => s.id === savedActive)) {
+      setActiveChatId(savedActive);
+    } else if (loadedChats[0]?.id) {
+      setActiveChatId(loadedChats[0].id);
+      setActiveChatSessionId('desktop', loadedChats[0].id);
+    }
+    void hydrateChatSessionsFromIdb().then((merged) => {
+      if (merged.length > 0) {
+        setChatSessions(merged);
+        setActiveChatId((cur) => {
+          if (merged.some((s) => s.id === cur)) return cur;
+          const next = merged[0].id;
+          setActiveChatSessionId('desktop', next);
+          return next;
+        });
+      }
+    });
     const isExe = isDesktopApp();
     setDesktopEngineOk(isExe);
 
@@ -201,9 +234,23 @@ export default function DesktopAppShell() {
     }
     refreshLocalTelemetry();
 
+    const onWorkspaceUpdate = () => {
+      refreshLocalTelemetry();
+    };
+    window.addEventListener('muxaro-workspace-updated', onWorkspaceUpdate);
+    const refreshAiStatus = () => {
+      void detectAiRuntimeStatus().then(setAiRuntime).catch(() => {});
+    };
+    refreshAiStatus();
+    window.addEventListener('muxaro:ai-settings-changed', refreshAiStatus);
+
     try {
       setIsDark(document.documentElement.classList.contains('dark'));
     } catch {}
+    return () => {
+      window.removeEventListener('muxaro-workspace-updated', onWorkspaceUpdate);
+      window.removeEventListener('muxaro:ai-settings-changed', refreshAiStatus);
+    };
   }, [refreshLocalTelemetry]);
 
   useEffect(() => {
@@ -265,11 +312,11 @@ export default function DesktopAppShell() {
     } else if (isSlides) {
       openTool('/tools/pdf/powerpoint-to-pdf?handoff=1');
     } else if (isImage) {
-      openTool('/tools/pdf/make-pdf?handoff=1');
+      openTool('/tools/image?handoff=1');
     } else if (isAudio) {
-      openTool('/tools/audio-extractor?handoff=1');
+      openTool('/tools/audio-editor?handoff=1');
     } else {
-      openTool('/tools/video-trimmer?handoff=1');
+      openTool('/tools/video-editor?handoff=1');
     }
   };
 
@@ -373,9 +420,15 @@ export default function DesktopAppShell() {
   }, [pdfCategory, searchQuery]);
 
   const filteredMedia = useMemo(() => {
+    const combined = [
+      ...CREATOR_TOOLS_CATALOG,
+      ...AUDIO_TOOLS_CATALOG,
+      ...IMAGE_TOOLS_CATALOG,
+      ...UTILITIES_TOOLS_CATALOG,
+    ];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return CREATOR_TOOLS_CATALOG;
-    return CREATOR_TOOLS_CATALOG.filter(
+    if (!q) return combined;
+    return combined.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
         item.tag.toLowerCase().includes(q) ||
@@ -418,14 +471,25 @@ export default function DesktopAppShell() {
     [chatSessions, activeChatId]
   );
 
+  const selectActiveDesktopChat = useCallback((id: string) => {
+    setActiveChatId(id);
+    setActiveChatSessionId('desktop', id);
+  }, []);
+
   const handleChatMessagesChange = useCallback(
     (msgs: StoredChatMessage[], activeRefs: SavedAttachmentRef[]) => {
       if (msgs.length === 0 && activeRefs.length === 0) return;
       const existing = loadChatSessions().find((s) => s.id === activeChatId);
       const firstUser = msgs.find((m) => m.role === 'user')?.text || '';
-      const title = existing?.title && existing.title !== 'New conversation'
-        ? existing.title
-        : deriveChatTitle(firstUser, activeRefs);
+      const title =
+        existing?.title && existing.title !== 'New conversation'
+          ? existing.title
+          : deriveChatTitle(firstUser, activeRefs);
+      const unchanged =
+        Boolean(existing) &&
+        JSON.stringify(existing!.messages) === JSON.stringify(msgs) &&
+        JSON.stringify(existing!.activeFiles || []) === JSON.stringify(activeRefs);
+      if (unchanged) return;
       const record: ChatSessionRecord = {
         id: activeChatId,
         title,
@@ -449,7 +513,8 @@ export default function DesktopAppShell() {
       setTimeout(() => setUndoDeleteToast(null), 5000);
     }
     if (activeChatId === id) {
-      setActiveChatId(`chat-${Date.now()}`);
+      const nextId = updated[0]?.id || `chat-${Date.now()}`;
+      selectActiveDesktopChat(nextId);
       setChatResetCounter((c) => c + 1);
     }
   };
@@ -457,7 +522,7 @@ export default function DesktopAppShell() {
   const handleUndoDeleteChat = () => {
     if (!undoDeleteToast) return;
     setChatSessions(upsertChatSession(undoDeleteToast));
-    setActiveChatId(undoDeleteToast.id);
+    selectActiveDesktopChat(undoDeleteToast.id);
     setUndoDeleteToast(null);
   };
 
@@ -502,7 +567,7 @@ export default function DesktopAppShell() {
 
   return (
     <div
-      className="min-h-screen bg-base text-content flex"
+      className="min-h-[100dvh] bg-base text-content flex"
       onDragOver={(e) => {
         e.preventDefault();
         setDragOverDesk(true);
@@ -570,7 +635,7 @@ export default function DesktopAppShell() {
             <div className="max-h-80 overflow-y-auto space-y-2">
               {paletteChatMatches.length > 0 && (
                 <div className="space-y-0.5">
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wide text-content-tertiary">
+                  <div className="px-2 text-[11px] font-medium text-content-tertiary">
                     Chats
                   </div>
                   {paletteChatMatches.map((c) => (
@@ -594,7 +659,7 @@ export default function DesktopAppShell() {
 
               {paletteFileMatches.length > 0 && (
                 <div className="space-y-0.5">
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wide text-content-tertiary">
+                  <div className="px-2 text-[11px] font-medium text-content-tertiary">
                     Recent Files
                   </div>
                   {paletteFileMatches.map((doc) => (
@@ -619,7 +684,7 @@ export default function DesktopAppShell() {
               )}
 
               <div className="space-y-0.5">
-                <div className="px-2 text-[10px] font-semibold uppercase tracking-wide text-content-tertiary">
+                <div className="px-2 text-[11px] font-medium text-content-tertiary">
                   Tools
                 </div>
                 {paletteMatches.map((tool) => (
@@ -646,21 +711,41 @@ export default function DesktopAppShell() {
         </div>
       )}
 
-      {/* Minimal Tonal Sidebar */}
-      <aside className="w-[228px] shrink-0 border-r border-line bg-surface flex flex-col justify-between p-3.5 sticky top-0 h-screen">
+      {/* Minimal Warm Linen Sidebar */}
+      <aside className="w-[228px] shrink-0 border-r border-line bg-surface-elevated/85 flex flex-col justify-between p-3.5 sticky top-0 h-[100dvh]">
         <div className="space-y-4 min-h-0 flex flex-col">
           {/* App Identity */}
           <div className="px-2 pt-1 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-brand/12 border border-brand/25 flex items-center justify-center text-brand">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-brand/12 border border-brand/25 flex items-center justify-center text-brand shrink-0">
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
               </div>
-              <div>
-                <div className="text-sm font-semibold tracking-tight leading-none text-content">
-                  MUXARO
+              <div className="min-w-0">
+                <div className="text-sm font-display font-medium tracking-tight leading-none text-content">
+                  Muxaro Studio
                 </div>
-                <div className="text-[11px] text-emerald-500 mt-0.5 font-medium">
-                  Ready offline
+                <div
+                  className={`text-[11px] mt-0.5 font-medium truncate ${
+                    aiRuntime?.ollamaAvailable ||
+                    aiRuntime?.lmStudioAvailable ||
+                    aiRuntime?.lanMeshReachable ||
+                    aiRuntime?.webgpuSupported ||
+                    aiRuntime?.byokConfigured
+                      ? 'text-success'
+                      : 'text-content-secondary'
+                  }`}
+                >
+                  {aiRuntime?.ollamaAvailable
+                    ? `Ollama · ${aiRuntime.ollamaModels[0] || 'Ready'}`
+                    : aiRuntime?.lmStudioAvailable
+                      ? 'LM Studio Ready'
+                      : aiRuntime?.lanMeshReachable
+                        ? 'PC AI Mesh'
+                        : aiRuntime?.webgpuSupported
+                          ? 'WebGPU Ready'
+                          : aiRuntime?.byokConfigured
+                            ? `${(aiRuntime.byokProvider || 'Cloud').toUpperCase()} Key`
+                            : 'Local Tools · Tier-0 AI'}
                 </div>
               </div>
             </div>
@@ -673,7 +758,7 @@ export default function DesktopAppShell() {
               setManifest(null);
               setActiveJob(null);
               setProbeError(null);
-              setActiveChatId(`chat-${Date.now()}`);
+              selectActiveDesktopChat(`chat-${Date.now()}`);
               setChatResetCounter((c) => c + 1);
             }}
             className="muxaro-spring-tap w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-elevated hover:bg-surface-interactive border border-line text-xs font-semibold text-content transition-colors"
@@ -706,13 +791,14 @@ export default function DesktopAppShell() {
                     setSection(nav.id);
                     if (nav.id === 'queue' || nav.id === 'home') refreshLocalTelemetry();
                   }}
-                  className={`muxaro-spring-tap w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition-colors ${
+                  className={`muxaro-spring-tap w-full flex items-center gap-2.5 px-3 py-2 rounded-2xl text-xs font-medium text-left transition-colors ${
                     active
-                      ? 'bg-brand/12 text-brand border border-brand/25 font-semibold'
-                      : 'text-content-secondary hover:bg-surface-elevated hover:text-content border border-transparent'
+                      ? 'bg-surface text-content border border-line shadow-sm font-semibold'
+                      : 'text-content-secondary hover:bg-surface/60 hover:text-content border border-transparent'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  {active && <span aria-hidden="true" className="w-1 h-3.5 rounded-full bg-brand shrink-0" />}
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-brand' : ''}`} />
                   <span>{nav.label}</span>
                 </button>
               );
@@ -724,7 +810,7 @@ export default function DesktopAppShell() {
             <div className="pt-3 border-t border-line space-y-3 overflow-y-auto min-h-0 flex-1">
               {groupedChatHistory.map((bucket) => (
                 <div key={bucket.group} className="space-y-0.5">
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wide text-content-tertiary">
+                  <div className="px-2 text-[11px] font-medium text-content-tertiary">
                     {bucket.group}
                   </div>
                   {bucket.items.map((chat) => {
@@ -759,7 +845,7 @@ export default function DesktopAppShell() {
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveChatId(chat.id);
+                              selectActiveDesktopChat(chat.id);
                               setSection('home');
                               setMenuChatId(null);
                             }}
@@ -924,42 +1010,26 @@ export default function DesktopAppShell() {
             </div>
           )}
 
-          {/* WORKSTATION HOME (Unified Gemini-Style Workspace) */}
-          {section === 'home' && (
-            <div className="muxaro-sheet-enter flex flex-col h-[calc(100vh-5rem)] max-w-4xl mx-auto">
-              <MuxaroCopilotPanel
-                variant="embedded"
-                sessionId={activeChatId}
-                initialMessages={activeSessionRecord?.messages}
-                onMessagesChange={handleChatMessagesChange}
-                resetSignal={chatResetCounter}
-                onOpenCamera={() => openTool('/tools/pdf/make-pdf')}
-                onOpenDrive={() => setDriveOpen(true)}
-                onCaptureScreen={() => void handleCaptureScreenToPdf()}
-                externalBottomSlot={
-                  <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
-                    <span className="text-[11px] text-content-tertiary mr-1">Quick Tools:</span>
-                    {[
-                      { href: '/tools/pdf/merge', label: 'Merge PDF' },
-                      { href: '/tools/pdf/sign', label: 'Sign PDF' },
-                      { href: '/tools/pdf/edit', label: 'Edit PDF' },
-                      { href: '/tools/pdf/compress', label: 'Compress PDF' },
-                      { href: '/tools/video-compressor', label: 'Compress Video' },
-                    ].map((qt) => (
-                      <button
-                        key={qt.href}
-                        type="button"
-                        onClick={() => openTool(qt.href)}
-                        className="px-3 py-1 rounded-full border border-line bg-surface-elevated/70 hover:bg-surface-elevated text-[11px] font-medium text-content-secondary hover:text-content"
-                      >
-                        {qt.label}
-                      </button>
-                    ))}
-                  </div>
-                }
-              />
-            </div>
-          )}
+          {/* WORKSTATION HOME (Keep mounted when switching tabs so active streams & RAG never abort) */}
+          <div
+            className={
+              section === 'home'
+                ? 'muxaro-sheet-enter flex flex-col h-[calc(100dvh-5rem)] max-w-4xl mx-auto'
+                : 'hidden'
+            }
+            aria-hidden={section !== 'home'}
+          >
+            <MuxaroCopilotPanel
+              variant="embedded"
+              sessionId={activeChatId}
+              initialMessages={activeSessionRecord?.messages}
+              onMessagesChange={handleChatMessagesChange}
+              resetSignal={chatResetCounter}
+              onOpenCamera={() => openTool('/tools/pdf/make-pdf')}
+              onOpenDrive={() => setDriveOpen(true)}
+              onCaptureScreen={() => void handleCaptureScreenToPdf()}
+            />
+          </div>
 
           {/* PDF SUITE */}
           {section === 'pdf' && (
@@ -988,7 +1058,7 @@ export default function DesktopAppShell() {
                     onClick={() => setPdfCategory(cat)}
                     className={`muxaro-spring-tap px-3.5 py-1.5 rounded-full text-xs font-medium border ${
                       pdfCategory === cat
-                        ? 'bg-brand text-white border-brand'
+                        ? 'bg-brand text-brand-fg border-brand'
                         : 'bg-surface border-line text-content-secondary'
                     }`}
                   >
@@ -1153,10 +1223,18 @@ export default function DesktopAppShell() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setSection('home')}
+                      className="px-3.5 py-2 rounded-xl bg-brand text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Send to Chat</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         void saveOrShareArtifact(artifact.file, artifact.file.name, artifact.file.name)
                       }
-                      className="px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold"
+                      className="px-3 py-2 rounded-xl bg-surface-elevated border border-line text-xs font-medium"
                     >
                       Save Copy
                     </button>
@@ -1172,6 +1250,80 @@ export default function DesktopAppShell() {
               ) : (
                 <div className="rounded-2xl bg-surface border border-line p-5 text-xs text-content-secondary">
                   No active workspace file loaded yet. Open a local file, scan via Camera, or import from Google Drive.
+                </div>
+              )}
+
+              {recentOutputs.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold text-content-secondary">
+                      Saved Local Outputs ({recentOutputs.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => openTool('/tools/pdf/recent')}
+                      className="text-xs font-medium text-brand hover:underline"
+                    >
+                      Manage All
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {recentOutputs.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="rounded-xl bg-surface border border-line px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!doc.blob) return;
+                            setArtifactFromBlob(doc.blob, doc.fileName, doc.domain === 'video' ? 'video' : 'pdf', '/app');
+                            openTool(doc.domain === 'video' ? `${doc.toolHref}?handoff=1` : '/tools/pdf/view?handoff=1');
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="text-xs font-semibold text-content truncate">{doc.fileName}</div>
+                          <div className="text-[11px] text-content-secondary mt-0.5 tabular-nums">
+                            {doc.toolName} · {formatBytes(doc.sizeBytes)} · {new Date(doc.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {doc.blob && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setArtifactFromBlob(doc.blob!, doc.fileName, doc.domain === 'video' ? 'video' : 'pdf', '/app');
+                                  setSection('home');
+                                  showToast(`Sent ${doc.fileName} to Chat`);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-brand/12 border border-brand/25 text-brand text-xs font-semibold inline-flex items-center gap-1.5"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                <span>Send to Chat</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void saveOrShareArtifact(doc.blob!, doc.fileName, doc.fileName)}
+                                className="px-3 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content inline-flex items-center gap-1.5"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Save</span>
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void deleteWorkspaceOutput(doc.id)}
+                            aria-label={`Delete ${doc.fileName}`}
+                            className="p-2 rounded-lg border border-line bg-surface-elevated text-content-tertiary hover:text-error"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1205,7 +1357,7 @@ export default function DesktopAppShell() {
                                   body: JSON.stringify({ jobId: j.id }),
                                 })
                               }
-                              className="px-3 py-1.5 rounded-lg bg-brand text-white text-xs font-semibold hover:opacity-90"
+                              className="px-3 py-1.5 rounded-lg bg-brand text-brand-fg text-xs font-semibold hover:opacity-90"
                             >
                               Open File
                             </button>

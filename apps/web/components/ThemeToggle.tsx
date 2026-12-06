@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Sun, Moon } from 'lucide-react';
+import { AdaptiveGlassButton } from '@/components/glass/AdaptiveGlass';
+import { applyThemeWithSweep } from '@/lib/theme-sweep';
 
 export interface ThemeToggleProps {
   className?: string;
@@ -11,15 +13,13 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
   const [isDark, setIsDark] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
 
-  // Initialize theme from DOM classList and localStorage
   useEffect(() => {
     const root = document.documentElement;
     const stored = typeof window !== 'undefined' ? localStorage.getItem('theme') : null;
     const isDarkMode =
-      root.classList.contains('dark') ||
-      root.getAttribute('data-theme') === 'dark' ||
       stored === 'dark' ||
-      (!stored && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      root.classList.contains('dark') ||
+      root.getAttribute('data-theme') === 'dark';
 
     setIsDark(isDarkMode);
     setMounted(true);
@@ -32,7 +32,7 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
       } else if (themeVal === 'light') {
         setIsDark(false);
       } else {
-        setIsDark(root.classList.contains('dark'));
+        setIsDark(root.classList.contains('dark') || root.getAttribute('data-theme') === 'dark');
       }
     };
 
@@ -53,57 +53,37 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
     };
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setIsDark((prev) => {
-      const next = !prev;
-      const root = document.documentElement;
-      const themeVal = next ? 'dark' : 'light';
+  const btnRef = useRef<HTMLSpanElement | null>(null);
 
-      if (next) {
-        root.classList.add('dark');
-        root.setAttribute('data-theme', 'dark');
-      } else {
-        root.classList.remove('dark');
-        root.setAttribute('data-theme', 'light');
-      }
-
-      try {
-        localStorage.setItem('theme', themeVal);
-        // Synchronize with settings store if existing settings exist
-        const raw = localStorage.getItem('muxaro_user_settings');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          parsed.theme = themeVal;
-          localStorage.setItem('muxaro_user_settings', JSON.stringify(parsed));
-        }
-        window.dispatchEvent(
-          new CustomEvent('muxaro-theme-changed', { detail: { theme: themeVal } })
-        );
-      } catch {}
-
-      return next;
-    });
+  const toggleTheme = useCallback((event?: React.MouseEvent<HTMLElement>) => {
+    const root = document.documentElement;
+    const currentlyDark =
+      root.classList.contains('dark') || root.getAttribute('data-theme') === 'dark';
+    const next = !currentlyDark;
+    const originEl = event?.currentTarget ?? btnRef.current;
+    applyThemeWithSweep(next, originEl, setIsDark);
   }, []);
 
-  // When dark: button action is "Switch to light theme"
-  // When light: button action is "Switch to dark theme"
   const label = isDark ? 'Switch to light theme' : 'Switch to dark theme';
 
   return (
-    <button
-      type="button"
-      onClick={toggleTheme}
-      title={label}
-      aria-label={label}
-      aria-pressed={isDark}
-      className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-surface-muted text-content-secondary hover:text-content transition-colors active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${className}`}
-    >
-      {mounted && isDark ? (
-        <Sun className="w-4 h-4 text-warning" aria-hidden="true" />
-      ) : (
-        <Moon className="w-4 h-4 text-content-secondary" aria-hidden="true" />
-      )}
-    </button>
+    <span ref={btnRef} className="inline-flex shrink-0">
+      <AdaptiveGlassButton
+        size="md"
+        material="clear"
+        onClick={toggleTheme}
+        title={label}
+        aria-label={label}
+        aria-pressed={isDark}
+        className={`w-10 !px-0 ${className}`}
+      >
+        {mounted && isDark ? (
+          <Sun className="text-amber-400" aria-hidden="true" />
+        ) : (
+          <Moon aria-hidden="true" />
+        )}
+      </AdaptiveGlassButton>
+    </span>
   );
 }
 

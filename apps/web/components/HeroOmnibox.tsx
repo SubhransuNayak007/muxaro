@@ -4,27 +4,32 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Link2,
   ClipboardPaste,
-  UploadCloud,
   X,
-  ArrowRight,
   Loader2,
   Check,
   Plus,
-  Film,
-  Music,
-  Minimize2,
-  Sparkles,
 } from 'lucide-react';
+import { AdaptiveGlassButton, AdaptiveGlassTabs } from '@/components/glass/AdaptiveGlass';
+import {
+  DooArrowRightIcon,
+  DooFilmIcon,
+  DooSearchIcon,
+  DooSparkleIcon,
+} from '@/components/icons/DooIcons';
 
 export type SupportedPlatform =
   | 'youtube'
-  | 'instagram'
   | 'x'
-  | 'facebook'
-  | 'pinterest'
+  | 'snapchat'
+  | 'instagram'
   | 'tiktok'
+  | 'facebook'
   | 'reddit'
+  | 'pinterest'
   | 'vimeo'
+  | 'threads'
+  | 'dailymotion'
+  | 'twitch'
   | null;
 
 export type SmartPreset =
@@ -41,7 +46,7 @@ export type SmartPreset =
   | 'mp3'
   | 'lossless';
 
-export type DownloadIntentMode = 'video' | 'audio' | 'compact' | 'ai';
+export type DownloadIntentMode = 'video' | 'ai' | 'tools';
 
 export interface PlatformConfig {
   id: NonNullable<SupportedPlatform>;
@@ -51,13 +56,17 @@ export interface PlatformConfig {
 
 export const SUPPORTED_PLATFORMS: PlatformConfig[] = [
   { id: 'youtube', name: 'YouTube', domainPattern: /youtube\.com|youtu\.be/i },
+  { id: 'x', name: 'X / Twitter', domainPattern: /twitter\.com|x\.com/i },
+  { id: 'snapchat', name: 'Snapchat', domainPattern: /snapchat\.com/i },
   { id: 'instagram', name: 'Instagram', domainPattern: /instagram\.com/i },
-  { id: 'x', name: 'X', domainPattern: /twitter\.com|x\.com/i },
-  { id: 'facebook', name: 'Facebook', domainPattern: /facebook\.com|fb\.watch/i },
-  { id: 'pinterest', name: 'Pinterest', domainPattern: /pinterest\.com|pin\.it/i },
   { id: 'tiktok', name: 'TikTok', domainPattern: /tiktok\.com/i },
+  { id: 'facebook', name: 'Facebook', domainPattern: /facebook\.com|fb\.watch/i },
   { id: 'reddit', name: 'Reddit', domainPattern: /reddit\.com|redd\.it/i },
+  { id: 'pinterest', name: 'Pinterest', domainPattern: /pinterest\.com|pin\.it/i },
   { id: 'vimeo', name: 'Vimeo', domainPattern: /vimeo\.com/i },
+  { id: 'threads', name: 'Threads', domainPattern: /threads\.(net|com)/i },
+  { id: 'dailymotion', name: 'Dailymotion', domainPattern: /dailymotion\.com|dai\.ly/i },
+  { id: 'twitch', name: 'Twitch', domainPattern: /twitch\.tv/i },
 ];
 
 export function detectPlatform(url: string): SupportedPlatform {
@@ -119,12 +128,26 @@ export function PlatformIcon({
           <path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.744c.688 0 1.25.561 1.25 1.249a1.25 1.25 0 0 1-2.498.056l-2.597-.547-.8 3.747c1.824.07 3.48.632 4.674 1.488.308-.309.73-.491 1.207-.491.968 0 1.754.786 1.754 1.754 0 .716-.435 1.333-1.01 1.614a3.111 3.111 0 0 1 .042.52c0 2.694-3.13 4.87-7.004 4.87-3.874 0-7.004-2.176-7.004-4.87 0-.183.015-.366.043-.534A1.748 1.748 0 0 1 4.028 12c0-.968.786-1.754 1.754-1.754.463 0 .898.196 1.207.49 1.207-.883 2.878-1.43 4.744-1.487l.885-4.182a.342.342 0 0 1 .14-.197.35.35 0 0 1 .238-.042l2.906.617a1.214 1.214 0 0 1 1.108-.703zM9.25 12C8.561 12 8 12.562 8 13.25c0 .687.561 1.248 1.25 1.248.687 0 1.248-.561 1.248-1.249 0-.688-.561-1.249-1.249-1.249zm5.5 0c-.687 0-1.248.561-1.248 1.25 0 .687.561 1.248 1.249 1.248.688 0 1.249-.561 1.249-1.249 0-.687-.562-1.249-1.25-1.249zm-5.466 3.99a.327.327 0 0 0-.231.094.33.33 0 0 0 0 .463c.842.842 2.484.913 2.961.913.477 0 2.105-.056 2.961-.913a.361.361 0 0 0 .029-.463.33.33 0 0 0-.464 0c-.547.533-1.684.73-2.512.73-.828 0-1.979-.196-2.512-.73a.326.326 0 0 0-.232-.095z" />
         </svg>
       );
+    case 'snapchat':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M12.206.793c.99 0 4.347.276 5.93 3.821.529 1.193.403 3.219.299 4.847l-.003.06c-.012.18-.022.345-.03.51.075.045.203.09.401.09.3-.016.659-.12 1.033-.301.165-.088.344-.104.464-.104.182 0 .359.029.509.09.45.149.734.479.734.838.015.449-.39.839-1.213 1.168-.089.029-.209.075-.344.119-.45.135-1.139.36-1.333.81-.09.224-.061.524.12.868l.015.015c.06.136 1.526 3.475 4.791 4.014.255.044.435.27.42.509 0 .075-.015.149-.045.225-.24.569-1.273.988-3.146 1.271-.059.091-.12.375-.164.57-.029.179-.074.36-.134.553-.076.271-.27.405-.555.405h-.03c-.135 0-.313-.031-.538-.074-.36-.075-.765-.135-1.273-.135-.3 0-.599.015-.913.074-.6.104-1.123.464-1.723.884-.853.599-1.826 1.288-3.294 1.288-.06 0-.119-.015-.18-.015h-.149c-1.468 0-2.427-.675-3.279-1.288-.599-.42-1.107-.779-1.707-.884-.314-.045-.629-.074-.928-.074-.54 0-.958.089-1.272.149-.211.043-.391.074-.54.074-.374 0-.523-.224-.583-.42-.061-.192-.09-.389-.135-.567-.046-.181-.105-.494-.166-.57-1.918-.222-2.95-.642-3.189-1.226-.031-.063-.052-.15-.055-.225-.015-.243.165-.465.42-.509 3.264-.54 4.73-3.879 4.791-4.02l.016-.029c.18-.345.224-.645.119-.869-.195-.434-.884-.658-1.332-.809-.121-.029-.24-.074-.346-.119-1.107-.435-1.257-.93-1.197-1.273.09-.479.674-.793 1.168-.793.146 0 .27.029.383.074.42.194.789.3 1.104.3.234 0 .384-.06.465-.105l-.046-.569c-.098-1.626-.225-3.651.307-4.837C7.392 1.077 10.739.807 11.727.807l.419-.015h.06z" />
+        </svg>
+      );
+    case 'twitch':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z" />
+        </svg>
+      );
     case 'vimeo':
       return (
         <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
           <path d="M23.977 6.416c-.105 2.338-1.739 5.543-4.894 9.609-3.268 4.247-6.026 6.37-8.29 6.37-1.409 0-2.578-1.294-3.553-3.881L5.322 11.4C4.603 8.816 3.834 7.522 3.01 7.522c-.179 0-.806.378-1.881 1.132L0 7.197c1.185-1.044 2.351-2.084 3.501-3.128 1.581-1.371 2.775-2.086 3.593-2.146 1.944-.146 3.14 1.185 3.593 3.991.536 3.324.908 5.398 1.118 6.222.632 3.037 1.326 4.555 2.087 4.555.599 0 1.341-.825 2.228-2.476.887-1.65 1.37-2.887 1.448-3.712.16-1.503-.42-2.256-1.745-2.256-.628 0-1.275.143-1.94.429 1.289-4.214 3.738-6.243 7.348-6.088 2.681.116 3.929 1.83 3.746 5.146l.001-.018z" />
         </svg>
       );
+    case 'threads':
+    case 'dailymotion':
     default:
       return <Link2 className={className} aria-hidden="true" />;
   }
@@ -138,23 +161,19 @@ interface HeroOmniboxProps {
   mode: DownloadIntentMode;
   onModeChange: (mode: DownloadIntentMode) => void;
   onFocusChange?: (focused: boolean) => void;
-  onFileDropClick?: () => void;
-  uploadingFile?: boolean;
 }
 
 const MODE_PRESET_MAP: Record<DownloadIntentMode, SmartPreset> = {
-  video: '4k',
-  audio: 'audio',
-  compact: '720p',
+  video: '8k',
   ai: 'best',
+  tools: 'best',
 };
 
-const INTENT_MODES = [
-  { id: 'video', label: 'Video', icon: Film },
-  { id: 'audio', label: 'Audio', icon: Music },
-  { id: 'compact', label: 'Compact', icon: Minimize2 },
-  { id: 'ai', label: 'Ask AI', icon: Sparkles },
-] as const;
+const INTENT_MODE_OPTIONS = [
+  { value: 'video' as const, label: 'Video / Audio', icon: <DooFilmIcon /> },
+  { value: 'ai' as const, label: 'Ask AI', icon: <DooSparkleIcon /> },
+  { value: 'tools' as const, label: 'Tools', icon: <DooSearchIcon /> },
+];
 
 export default function HeroOmnibox({
   url,
@@ -164,24 +183,14 @@ export default function HeroOmnibox({
   mode,
   onModeChange,
   onFocusChange,
-  onFileDropClick,
-  uploadingFile = false,
 }: HeroOmniboxProps) {
   const [detectedPlatform, setDetectedPlatform] = useState<SupportedPlatform>(null);
   const [pastedFeedback, setPastedFeedback] = useState<boolean>(false);
   const [showPlatforms, setShowPlatforms] = useState<boolean>(false);
-  const [isMobileWidth, setIsMobileWidth] = useState<boolean>(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   const activePreset = MODE_PRESET_MAP[mode];
-
-  useEffect(() => {
-    const checkWidth = () => setIsMobileWidth(window.innerWidth < 440);
-    checkWidth();
-    window.addEventListener('resize', checkWidth);
-    return () => window.removeEventListener('resize', checkWidth);
-  }, []);
 
   useEffect(() => {
     setDetectedPlatform(detectPlatform(url));
@@ -265,6 +274,12 @@ export default function HeroOmnibox({
   const handleSubmitForm = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = url.trim();
+    if (mode === 'tools') {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('muxaro:open-command', { detail: { query: trimmed } }));
+      }
+      return;
+    }
     if (!trimmed) {
       if (mode === 'ai') {
         onSubmit('', activePreset);
@@ -290,7 +305,7 @@ export default function HeroOmnibox({
   return (
     <div className="w-full max-w-2xl mx-auto space-y-2.5">
       {/* Main Command Bar */}
-      <div className="w-full min-h-[54px] rounded-2xl liquid-glass px-2.5 py-1.5 flex flex-col justify-center relative focus-within:border-line-focus focus-within:ring-2 focus-within:ring-focus/15">
+      <div className="w-full min-h-[56px] rounded-[24px] bg-surface border border-line shadow-sm hover:shadow-md px-3 py-1.5 flex flex-col justify-center relative transition-shadow focus-within:border-line-focus focus-within:ring-2 focus-within:ring-focus/15">
         <form onSubmit={handleSubmitForm} className="flex items-center gap-1.5 w-full">
           <div className="flex items-center pl-1.5 shrink-0">
             {probing ? (
@@ -313,7 +328,7 @@ export default function HeroOmnibox({
           <input
             ref={inputRef}
             type="text"
-            inputMode="url"
+            inputMode={mode === 'video' ? 'url' : 'text'}
             maxLength={512}
             value={url}
             onChange={(e) => onUrlChange(e.target.value)}
@@ -321,140 +336,134 @@ export default function HeroOmnibox({
             onBlur={() => onFocusChange?.(false)}
             placeholder={
               mode === 'ai'
-                ? 'Ask anything, summarize files, or write Python…'
-                : isMobileWidth
-                  ? 'Paste link, ask AI, or drop file…'
-                  : 'Paste video URL, ask MUXARO AI, or drop PDF / MP4…'
+                ? 'Ask Copilot, make Excel, or run Python…'
+                : mode === 'tools'
+                  ? 'Search PDF, image, audio, or dev tools…'
+                  : 'Paste YouTube, X, or IG link…'
             }
-            aria-label="Media link or file input"
-            className="flex-1 min-w-0 bg-transparent border-0 text-content placeholder:text-content-secondary placeholder:truncate truncate text-sm font-sans focus:outline-none focus:ring-0 px-1.5 py-1.5 select-text"
+            aria-label={
+              mode === 'ai'
+                ? 'Ask Copilot prompt'
+                : mode === 'tools'
+                  ? 'Search tools'
+                  : 'Paste media link'
+            }
+            className="flex-1 min-w-0 bg-transparent border-0 text-content placeholder:text-content-secondary text-sm font-sans focus:outline-none focus:ring-0 px-1.5 py-1.5 select-text"
           />
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {url.trim().length > 0 && (
               <button
                 type="button"
                 onClick={handleClear}
-                aria-label="Clear URL input"
-                className="p-1.5 rounded-lg text-content-secondary hover:text-content hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                aria-label="Clear input"
+                className="ios-glass-pill w-9 h-9 rounded-full inline-flex items-center justify-center text-content-secondary hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
-
-            {onFileDropClick && (
-              <button
-                type="button"
-                onClick={onFileDropClick}
-                disabled={uploadingFile}
-                aria-label="Choose local media file"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content hover:border-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap disabled:opacity-50"
-              >
-                <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Drop file</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handlePasteClick}
-              aria-label="Paste URL from clipboard"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content hover:border-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap"
+              aria-label="Paste from clipboard"
+              className="ios-glass-pill h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               {pastedFeedback ? (
                 <Check className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
               ) : (
-                <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
+                <ClipboardPaste className="w-3.5 h-3.5 text-content-secondary" aria-hidden="true" />
               )}
               <span className="hidden xs:inline">{pastedFeedback ? 'Pasted' : 'Paste'}</span>
             </button>
 
-            {/* Primary CTA: Highest Visual Hierarchy Weight on Screen */}
-            <button
+            {/* Primary CTA: Focal Adaptive Glass button */}
+            <AdaptiveGlassButton
               type="submit"
+              size="md"
+              material="tinted"
               disabled={probing}
-              aria-label={probing ? 'Analyzing link' : 'Analyze link'}
-              className="px-4 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-brand text-brand-fg hover:bg-brand-hover flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
+              aria-label={
+                probing
+                  ? 'Fetching streams'
+                  : mode === 'ai'
+                    ? 'Ask Copilot'
+                    : mode === 'tools'
+                      ? 'Open tool search'
+                      : 'Fetch media link'
+              }
+              icon={<DooArrowRightIcon />}
+              iconPosition="end"
+              className="bg-brand text-white"
             >
-              <span>{probing ? 'Wait' : 'Go'}</span>
-              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            </button>
+              {probing
+                ? 'Fetching…'
+                : mode === 'ai'
+                  ? 'Ask'
+                  : mode === 'tools'
+                    ? 'Open'
+                    : 'Fetch'}
+            </AdaptiveGlassButton>
           </div>
         </form>
       </div>
 
-      {/* MUXARO Output Intent Modes (Soft Active Tint + Strict Monochrome Icons) + Supported Services */}
+      {/* Adaptive Glass Mode Tabs + Minimal Supported Services Pill */}
       <div className="flex flex-wrap items-center justify-between gap-2 relative" ref={popoverRef}>
-        <div
-          role="listbox"
+        <AdaptiveGlassTabs<DownloadIntentMode>
           aria-label="Output mode"
-          className="inline-flex items-center rounded-xl border border-line bg-surface p-0.5"
-        >
-          {INTENT_MODES.map((item) => {
-            const Icon = item.icon;
-            const selected = mode === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => onModeChange(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap ${
-                  selected
-                    ? 'bg-brand/12 border-brand/30 text-brand font-semibold'
-                    : 'border-transparent text-content-secondary hover:text-content'
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    selected ? 'text-brand' : 'text-content-secondary'
-                  }`}
-                  aria-hidden={true}
-                />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+          size="md"
+          value={mode}
+          onValueChange={onModeChange}
+          options={INTENT_MODE_OPTIONS}
+          highlightClassName="bg-white dark:bg-neutral-800"
+        />
 
-        <button
-          type="button"
-          onClick={() => setShowPlatforms((v) => !v)}
-          aria-expanded={showPlatforms}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface hover:border-line-hover text-xs font-medium text-content-secondary hover:text-content transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap"
-        >
-          <Plus
-            className={`w-3.5 h-3.5 transition-transform duration-150 ${
-              showPlatforms ? 'rotate-45 text-brand' : ''
-            }`}
-            aria-hidden="true"
-          />
-          <span>Supported services</span>
-        </button>
-
-        {showPlatforms && (
-          <div
-            role="dialog"
-            aria-label="Supported video platforms"
-            className="absolute right-0 top-full mt-2 z-30 w-full sm:w-80 rounded-xl border border-line bg-surface p-3.5 shadow-card"
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowPlatforms((v) => !v)}
+            aria-expanded={showPlatforms}
+            className="ios-glass-pill h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-content-secondary hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <div className="grid grid-cols-2 gap-1.5 mb-2.5">
-              {SUPPORTED_PLATFORMS.map((platform) => (
-                <div
-                  key={platform.id}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-elevated border border-line-subtle text-xs text-content"
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Supported services</span>
+          </button>
+
+          {showPlatforms && (
+            <div
+              role="dialog"
+              aria-label="Supported services"
+              className="absolute right-0 top-11 w-72 sm:w-80 rounded-2xl border border-black/[0.08] dark:border-white/[0.14] bg-white/[0.97] dark:bg-[#131620]/[0.96] backdrop-blur-2xl p-4 shadow-2xl z-50 space-y-3 text-xs"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-content">Supported services</span>
+                <button
+                  type="button"
+                  onClick={() => setShowPlatforms(false)}
+                  aria-label="Close"
+                  className="p-1 rounded-full text-content-tertiary hover:text-content"
                 >
-                  <PlatformIcon platform={platform.id} className="w-3.5 h-3.5 text-content-secondary shrink-0" />
-                  <span>{platform.name}</span>
-                </div>
-              ))}
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <p className="text-content-secondary leading-relaxed">
+                Direct media URLs, local uploads up to 2 GB, and browser-local PDF &amp; audio routing.
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {SUPPORTED_PLATFORMS.map((platform) => (
+                  <div
+                    key={platform.id}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-elevated text-xs text-content"
+                  >
+                    <PlatformIcon platform={platform.id} className="w-3.5 h-3.5 shrink-0" />
+                    <span>{platform.name}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <p className="text-[11px] text-content-secondary leading-snug">
-              Supports direct media URLs and local uploads up to 2 GB, plus instant browser-local PDF and audio routing.
-            </p>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

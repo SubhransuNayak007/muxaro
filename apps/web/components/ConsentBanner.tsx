@@ -24,7 +24,14 @@ export function ConsentBanner() {
 
   useEffect(() => {
     setMounted(true);
-    if (isNativeAppRuntime() || pathname?.startsWith('/m') || pathname?.startsWith('/app')) {
+    const isImmersiveStudio =
+      pathname?.startsWith('/m') ||
+      pathname?.startsWith('/app') ||
+      pathname?.startsWith('/ai') ||
+      pathname?.startsWith('/tools/pdf/view') ||
+      pathname?.startsWith('/tools/video-editor');
+    const isNative = isNativeAppRuntime() || isImmersiveStudio;
+    if (isNative) {
       setVisible(false);
       return;
     }
@@ -38,6 +45,10 @@ export function ConsentBanner() {
     }
 
     const handleOpen = () => {
+      if (isNativeAppRuntime() || pathname?.startsWith('/m') || pathname?.startsWith('/app')) {
+        setVisible(false);
+        return;
+      }
       const current = getStoredConsent();
       setAnalyticsEnabled(Boolean(current?.analytics));
       setRewardedAdsEnabled(Boolean(current?.rewardedAds));
@@ -82,9 +93,9 @@ export function ConsentBanner() {
     <aside
       role="region"
       aria-label="Privacy and cookie preferences"
-      className="fixed bottom-4 inset-x-4 z-40 pointer-events-none flex justify-center"
+      className="muxaro-native-hide-website fixed bottom-3 right-3 left-3 sm:left-auto z-40 pointer-events-none flex justify-end"
     >
-      <div className="pointer-events-auto w-full max-w-3xl rounded-2xl bg-surface border border-line shadow-elevated p-4 sm:p-5 text-content">
+      <div className="pointer-events-auto w-full sm:max-w-md rounded-2xl bg-surface border border-line shadow-elevated p-4 text-content">
         <div className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">

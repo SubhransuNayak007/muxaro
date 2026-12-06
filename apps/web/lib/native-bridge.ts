@@ -109,17 +109,55 @@ export function isCapacitorApp(): boolean {
   }
 }
 
+function getDeclaredNativeMode(): 'exe' | 'apk' | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const appParam = new URLSearchParams(window.location.search).get('app');
+    if (appParam === 'exe' || appParam === 'apk') return appParam;
+  } catch {
+    // Ignore malformed query strings
+  }
+  try {
+    const attr = document.documentElement.getAttribute('data-native-app');
+    if (attr === 'exe' || attr === 'apk') return attr;
+  } catch {
+    // Ignore DOM read errors
+  }
+  try {
+    const stored = window.sessionStorage.getItem('muxaro_native_mode');
+    if (stored === 'exe' || stored === 'apk') return stored;
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
 /**
- * Returns true ONLY inside the standalone Windows .exe or Android .apk native apps.
+ * Returns true inside the standalone Windows .exe, Android .apk native apps,
+ * or explicit native app routes/contexts (/m, /app, ?app=apk|exe).
  * Web browsers always return false cleanly.
  */
 export function isNativeAppRuntime(): boolean {
-  return isDesktopApp() || isCapacitorApp();
+  if (isDesktopApp() || isCapacitorApp()) return true;
+  if (getDeclaredNativeMode() !== null) return true;
+  if (typeof window !== 'undefined') {
+    const pathname = window.location.pathname || '';
+    if (pathname.startsWith('/m') || pathname.startsWith('/app')) return true;
+  }
+  return false;
 }
 
 export function getRuntimePlatform(): 'desktop-exe' | 'android-apk' | 'web' {
   if (isDesktopApp()) return 'desktop-exe';
   if (isCapacitorApp()) return 'android-apk';
+  const mode = getDeclaredNativeMode();
+  if (mode === 'exe') return 'desktop-exe';
+  if (mode === 'apk') return 'android-apk';
+  if (typeof window !== 'undefined') {
+    const pathname = window.location.pathname || '';
+    if (pathname.startsWith('/app')) return 'desktop-exe';
+    if (pathname.startsWith('/m')) return 'android-apk';
+  }
   return 'web';
 }
 
@@ -384,4 +422,14 @@ export async function saveOrShareArtifact(
   }
 
   return { ok: false, method: 'web' };
+}
+
+export async function downloadUrlAsArtifact(
+  url: string,
+  filename: string,
+  title?: string
+): Promise<{ ok: boolean; method: 'desktop' | 'capacitor' | 'web'; path?: string }> {
+  const resp = await fetch(url);
+  const blob = await resp.blob();
+  return saveOrShareArtifact(blob, filename, title);
 }

@@ -175,6 +175,7 @@ export default function TurnstileChallenge({
   const [status, setStatus] = useState<'ready' | 'verifying' | 'verified' | 'error'>('verifying');
   const [solveMs, setSolveMs] = useState<number | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const [isNativeApp, setIsNativeApp] = useState(false);
 
   const runPowVerification = useCallback(async () => {
@@ -241,6 +242,7 @@ export default function TurnstileChallenge({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    setHydrated(true);
     if (isNativeAppRuntime()) {
       setIsNativeApp(true);
       setStatus('verified');
@@ -356,7 +358,7 @@ export default function TurnstileChallenge({
     void runPowVerification();
   };
 
-  if (isNativeApp) {
+  if (!hydrated || isNativeApp) {
     return null;
   }
 

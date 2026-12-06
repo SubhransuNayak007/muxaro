@@ -142,7 +142,7 @@ export default function ValueProposition() {
                   </Link>
                 ) : (
                   <div className="text-[11px] font-mono text-content-muted pt-3 border-t border-line-subtle select-none">
-                    Native web — Always available
+                    Native web: always available
                   </div>
                 )}
               </div>

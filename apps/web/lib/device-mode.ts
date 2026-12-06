@@ -16,6 +16,7 @@ interface NavigatorWithConnection extends Navigator {
   connection?: NetworkInformationLike;
   mozConnection?: NetworkInformationLike;
   webkitConnection?: NetworkInformationLike;
+  deviceMemory?: number;
 }
 
 export interface DeviceModeState {
@@ -35,6 +36,8 @@ export interface DeviceModeState {
   tabHidden: boolean;
   /** True only when lightweight is false and the tab is visible. */
   shouldAnimateAurora: boolean;
+  /** True when hardware hints indicate <= 4 GB RAM or <= 4 CPU cores. */
+  lowEnd: boolean;
 }
 
 function getNetworkInfo(): NetworkInformationLike | undefined {
@@ -102,6 +105,24 @@ function syncHtmlLightweightAttribute(isLightweight: boolean): void {
   }
 }
 
+function readLowEndHardware(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as NavigatorWithConnection;
+  const dm = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 0;
+  const hc = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 0;
+  return (dm > 0 && dm <= 4) || (hc > 0 && hc <= 4);
+}
+
+function syncHtmlLowEndAttribute(isLowEnd: boolean): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (isLowEnd) {
+    root.setAttribute('data-low-end', 'true');
+  } else {
+    root.removeAttribute('data-low-end');
+  }
+}
+
 /**
  * Adaptive device & network hook for MUXARO low-end optimisation.
  * Safely feature-detects Save-Data, slow 2G connections, reduced motion,
@@ -113,12 +134,16 @@ export function useDeviceMode(): DeviceModeState {
   const [saveData, setSaveData] = useState(false);
   const [slowConnection, setSlowConnection] = useState(false);
   const [tabHidden, setTabHidden] = useState(false);
+  const [lowEnd, setLowEnd] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // 1. Initial manual toggle from localStorage
+    // 1. Initial manual toggle from localStorage & hardware tier check
     setManualLightweight(readManualLightweight());
+    const detectedLowEnd = readLowEndHardware();
+    setLowEnd(detectedLowEnd);
+    syncHtmlLowEndAttribute(detectedLowEnd);
 
     // 2. prefers-reduced-motion media query
     let mql: MediaQueryList | null = null;
@@ -221,5 +246,6 @@ export function useDeviceMode(): DeviceModeState {
     reducedMotion,
     tabHidden,
     shouldAnimateAurora,
+    lowEnd,
   };
 }
