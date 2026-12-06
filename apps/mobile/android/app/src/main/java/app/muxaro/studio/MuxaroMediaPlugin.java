@@ -30,9 +30,16 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -45,7 +52,11 @@ public class MuxaroMediaPlugin extends Plugin {
     private static final String ANDROID_YT_UA =
         "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
     private static final String ANDROID_VR_UA =
-        "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+    private static final int PROBE_CONNECT_TIMEOUT_MS = 4000;
+    private static final int PROBE_READ_TIMEOUT_MS = 4500;
+    private static final int DOWNLOAD_CONNECT_TIMEOUT_MS = 12000;
+    private static final int DOWNLOAD_READ_TIMEOUT_MS = 25000;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -76,6 +87,28 @@ public class MuxaroMediaPlugin extends Plugin {
         String acceptHeader,
         String rangeHeader
     ) throws Exception {
+        return openConnectionWithRedirects(
+            rawUrl,
+            method,
+            ua,
+            extraReferer,
+            acceptHeader,
+            rangeHeader,
+            PROBE_CONNECT_TIMEOUT_MS,
+            PROBE_READ_TIMEOUT_MS
+        );
+    }
+
+    private HttpURLConnection openConnectionWithRedirects(
+        String rawUrl,
+        String method,
+        String ua,
+        String extraReferer,
+        String acceptHeader,
+        String rangeHeader,
+        int connectTimeoutMs,
+        int readTimeoutMs
+    ) throws Exception {
         String current = rawUrl;
         for (int hops = 0; hops < 6; hops++) {
             URL url = new URL(current);
@@ -85,8 +118,8 @@ public class MuxaroMediaPlugin extends Plugin {
             }
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(25000);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setRequestMethod(method);
             conn.setRequestProperty("User-Agent", ua != null && !ua.isEmpty() ? ua : MOBILE_UA);
             conn.setRequestProperty("Accept", acceptHeader != null && !acceptHeader.isEmpty() ? acceptHeader : "*/*");
@@ -127,8 +160,8 @@ public class MuxaroMediaPlugin extends Plugin {
         URL url = new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false");
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("POST");
-        conn.setConnectTimeout(12000);
-        conn.setReadTimeout(20000);
+        conn.setConnectTimeout(PROBE_CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(PROBE_READ_TIMEOUT_MS);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setRequestProperty("User-Agent", userAgent);
@@ -252,6 +285,19 @@ public class MuxaroMediaPlugin extends Plugin {
         });
     }
 
+    private static final class InnerTubeRaceHit {
+        final JSONObject player;
+        final String ua;
+        final int maxHeight;
+        final String reason;
+        InnerTubeRaceHit(JSONObject player, String ua, int maxHeight, String reason) {
+            this.player = player;
+            this.ua = ua;
+            this.maxHeight = maxHeight;
+            this.reason = reason;
+        }
+    }
+
     @PluginMethod
     public void probeYouTube(PluginCall call) {
         String rawUrl = call.getString("url", "");
@@ -279,50 +325,85 @@ public class MuxaroMediaPlugin extends Plugin {
                 androidExtra.put("osVersion", "14");
 
                 String[][] clients = new String[][] {
-                    { "ANDROID_VR", "1.56.21", ANDROID_VR_UA },
-                    { "ANDROID", "20.10.38", ANDROID_YT_UA },
+                    { "ANDROID_VR", "1.60.19", ANDROID_VR_UA },
                     { "IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X;)" },
+                    { "ANDROID", "20.10.38", ANDROID_YT_UA },
                     { "TVHTML5_EMBEDDED_PLAYER", "2.0", MOBILE_UA }
                 };
+                String matchedUa = ANDROID_VR_UA;
 
+                CompletionService<InnerTubeRaceHit> cs = new ExecutorCompletionService<>(executor);
+                List<Future<InnerTubeRaceHit>> futures = new ArrayList<>();
                 for (int cIdx = 0; cIdx < clients.length; cIdx++) {
-                    try {
-                        JSONObject extra = cIdx == 0 ? vrExtra : (cIdx == 1 ? androidExtra : null);
-                        JSONObject candidate = callInnerTubePlayer(videoId, clients[cIdx][0], clients[cIdx][1], clients[cIdx][2], extra);
-                        if (candidate == null) continue;
+                    final int idx = cIdx;
+                    final JSONObject extra = idx == 0 ? vrExtra : (idx == 2 ? androidExtra : null);
+                    futures.add(cs.submit(() -> {
+                        JSONObject candidate = callInnerTubePlayer(videoId, clients[idx][0], clients[idx][1], clients[idx][2], extra);
+                        if (candidate == null) return null;
                         JSONObject streaming = candidate.optJSONObject("streamingData");
+                        boolean hasDirect = false;
+                        int maxH = 0;
                         if (streaming != null) {
                             JSONArray fmts = streaming.optJSONArray("formats");
                             JSONArray afmts = streaming.optJSONArray("adaptiveFormats");
-                            boolean hasDirect = false;
                             if (fmts != null) {
                                 for (int i = 0; i < fmts.length(); i++) {
-                                    if (!fmts.getJSONObject(i).optString("url", "").isEmpty()) {
+                                    JSONObject f = fmts.getJSONObject(i);
+                                    if (!f.optString("url", "").isEmpty()) {
                                         hasDirect = true;
-                                        break;
+                                        maxH = Math.max(maxH, f.optInt("height", 0));
                                     }
                                 }
                             }
-                            if (!hasDirect && afmts != null) {
+                            if (afmts != null) {
                                 for (int i = 0; i < afmts.length(); i++) {
-                                    if (!afmts.getJSONObject(i).optString("url", "").isEmpty()) {
+                                    JSONObject f = afmts.getJSONObject(i);
+                                    if (!f.optString("url", "").isEmpty()) {
                                         hasDirect = true;
-                                        break;
+                                        maxH = Math.max(maxH, f.optInt("height", 0));
                                     }
                                 }
                             }
-                            if (hasDirect) {
-                                player = candidate;
-                                break;
-                            }
+                        }
+                        if (hasDirect) {
+                            return new InnerTubeRaceHit(candidate, clients[idx][2], maxH, "");
                         }
                         JSONObject ps = candidate.optJSONObject("playabilityStatus");
                         if (ps != null && !ps.optString("reason", "").isEmpty()) {
-                            lastReason = ps.optString("reason", "");
+                            return new InnerTubeRaceHit(null, "", 0, ps.optString("reason", ""));
+                        }
+                        return null;
+                    }));
+                }
+
+                long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(5200);
+                int bestHeight = -1;
+                for (int received = 0; received < futures.size(); received++) {
+                    long remMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime());
+                    if (remMs <= 0) break;
+                    // Once we have a valid hit, wait at most 700ms more if searching for >= 2160p/4320p
+                    long waitMs = player != null ? Math.min(remMs, 700) : remMs;
+                    Future<InnerTubeRaceHit> fut = cs.poll(waitMs, TimeUnit.MILLISECONDS);
+                    if (fut == null) break;
+                    try {
+                        InnerTubeRaceHit r = fut.get();
+                        if (r == null) continue;
+                        if (r.player != null) {
+                            if (player == null || r.maxHeight > bestHeight) {
+                                player = r.player;
+                                matchedUa = r.ua != null && !r.ua.isEmpty() ? r.ua : ANDROID_VR_UA;
+                                bestHeight = r.maxHeight;
+                            }
+                            if (bestHeight >= 2160) break;
+                        } else if (r.reason != null && !r.reason.isEmpty()) {
+                            lastReason = r.reason;
                         }
                     } catch (Exception innerEx) {
                         lastReason = innerEx.getMessage() != null ? innerEx.getMessage() : lastReason;
                     }
+                }
+                for (Future<InnerTubeRaceHit> f : futures) {
+                    if (!f.isDone()) f.cancel(true);
                 }
 
                 if (player == null) {
@@ -407,12 +488,12 @@ public class MuxaroMediaPlugin extends Plugin {
                                 as.put("notes", mime.contains("mp4a") ? "m4a" : "webm");
                                 as.put("url", sUrl);
                                 audioStreams.put(as);
-                            } else if (mime.startsWith("video/") && (mime.contains("mp4") || mime.contains("avc") || mime.contains("hev"))) {
+                            } else if (mime.startsWith("video/") && (mime.contains("mp4") || mime.contains("webm") || mime.contains("avc") || mime.contains("hev") || mime.contains("vp9") || mime.contains("vp09") || mime.contains("av01"))) {
                                 int h = f.optInt("height", 0);
                                 if (h <= 0) continue;
                                 int w = f.optInt("width", Math.round((h * 16f) / 9f));
-                                String codec = mime.contains("av01") ? "av1" : mime.contains("hev") || mime.contains("hvc") ? "hevc" : "h264";
-                                // Android MediaMuxer supports AVC/HEVC in MP4 cleanly; keep compatible MP4 tracks
+                                String codec = mime.contains("av01") ? "av1" : (mime.contains("vp9") || mime.contains("vp09")) ? "vp9" : (mime.contains("hev") || mime.contains("hvc")) ? "hevc" : "h264";
+                                // Android MediaMuxer supports H264/HEVC/AV1(API29+) in MP4 and VP8/VP9 in WebM natively
                                 if ("av1".equals(codec) && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) continue;
                                 JSObject vs = new JSObject();
                                 vs.put("streamIndex", videoStreams.length());
@@ -421,7 +502,7 @@ public class MuxaroMediaPlugin extends Plugin {
                                 vs.put("formatId", String.valueOf(f.optInt("itag", 137)));
                                 vs.put("width", w);
                                 vs.put("height", h);
-                                vs.put("resolutionLabel", h + "p");
+                                vs.put("resolutionLabel", h >= 4320 ? "8K" : h >= 2160 ? "4K" : (h + "p"));
                                 vs.put("fps", f.optInt("fps", 30));
                                 vs.put("hdr", f.optJSONObject("colorInfo") != null && mime.contains("10"));
                                 vs.put("bitrateKbps", Math.round(f.optLong("bitrate", 2500000L) / 1000f));
@@ -446,6 +527,7 @@ public class MuxaroMediaPlugin extends Plugin {
                 result.put("ok", true);
                 result.put("id", "yt_" + videoId);
                 result.put("platform", "youtube");
+                result.put("clientUserAgent", matchedUa);
                 result.put("title", title);
                 result.put("author", author);
                 result.put("durationSeconds", duration);
@@ -470,19 +552,65 @@ public class MuxaroMediaPlugin extends Plugin {
         notifyListeners("muxaroMediaProgress", payload);
     }
 
-    private void downloadStreamToFile(String rawUrl, File dest, String jobId, int basePct, int spanPct, String label) throws Exception {
-        HttpURLConnection conn = openConnectionWithRedirects(rawUrl, "GET", MOBILE_UA, "", "*/*", "");
-        int code = conn.getResponseCode();
-        if (code >= 400) {
+    private void downloadStreamToFile(
+        String rawUrl,
+        File dest,
+        String jobId,
+        int basePct,
+        int spanPct,
+        String label,
+        String preferredUa
+    ) throws Exception {
+        String iosUa = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X;)";
+        String[] candidates = new String[] {
+            (preferredUa != null && !preferredUa.trim().isEmpty()) ? preferredUa.trim() : ANDROID_VR_UA,
+            ANDROID_VR_UA,
+            ANDROID_YT_UA,
+            iosUa,
+            MOBILE_UA
+        };
+        HttpURLConnection conn = null;
+        int code = 0;
+        for (int i = 0; i < candidates.length; i++) {
+            String ua = candidates[i];
+            boolean duplicate = false;
+            for (int j = 0; j < i; j++) {
+                if (candidates[j].equals(ua)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+
+            conn = openConnectionWithRedirects(
+                rawUrl,
+                "GET",
+                ua,
+                "",
+                "*/*",
+                "",
+                DOWNLOAD_CONNECT_TIMEOUT_MS,
+                DOWNLOAD_READ_TIMEOUT_MS
+            );
+            code = conn.getResponseCode();
+            if (code >= 200 && code < 400) {
+                break;
+            }
             conn.disconnect();
-            throw new Exception("Server responded with HTTP " + code + " while downloading stream.");
+            conn = null;
+            if (code != 403) {
+                throw new Exception("Server responded with HTTP " + code + " while downloading stream.");
+            }
+        }
+        if (conn == null) {
+            throw new Exception("Server responded with HTTP " + (code > 0 ? code : 403) + " while downloading stream.");
         }
         long total = conn.getContentLengthLong();
         long read = 0L;
         int lastEmitted = -1;
-        try (InputStream is = new BufferedInputStream(conn.getInputStream());
+        try (InputStream is = new BufferedInputStream(conn.getInputStream(), 131072);
              FileOutputStream fos = new FileOutputStream(dest)) {
-            byte[] buf = new byte[32768];
+            byte[] buf = new byte[131072];
             int n;
             while ((n = is.read(buf)) != -1) {
                 fos.write(buf, 0, n);
@@ -504,7 +632,7 @@ public class MuxaroMediaPlugin extends Plugin {
         }
     }
 
-    private void muxMp4TracksNatively(File videoFile, File audioFile, File outputFile) throws Exception {
+    private void muxMp4TracksNatively(File videoFile, File audioFile, File outputFile, boolean isWebm) throws Exception {
         MediaExtractor vExtractor = new MediaExtractor();
         MediaExtractor aExtractor = new MediaExtractor();
         MediaMuxer muxer = null;
@@ -538,7 +666,10 @@ public class MuxaroMediaPlugin extends Plugin {
 
             if (vFormat == null) throw new Exception("No valid video track found for muxing.");
 
-            muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int muxFormat = isWebm
+                ? MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+                : MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4;
+            muxer = new MediaMuxer(outputFile.getAbsolutePath(), muxFormat);
             int outVTrack = muxer.addTrack(vFormat);
             int outATrack = aFormat != null ? muxer.addTrack(aFormat) : -1;
             muxer.start();
@@ -632,6 +763,8 @@ public class MuxaroMediaPlugin extends Plugin {
         String jobId = call.getString("jobId", "apk_" + System.currentTimeMillis());
         String videoUrl = call.getString("videoUrl", "");
         String audioUrl = call.getString("audioUrl", "");
+        String clientUa = call.getString("userAgent", ANDROID_VR_UA);
+        String sourceUrl = call.getString("sourceUrl", "");
         String rawFilename = call.getString("filename", "muxaro_video.mp4");
         String mimeType = call.getString("mimeType", "video/mp4");
 
@@ -645,20 +778,103 @@ public class MuxaroMediaPlugin extends Plugin {
         final String finalName = safeName;
 
         executor.execute(() -> {
+            boolean isWebmOut = (mimeType != null && mimeType.toLowerCase().contains("webm"))
+                || finalName.toLowerCase().endsWith(".webm");
             File tmpVideo = new File(getContext().getCacheDir(), jobId + "_v.tmp");
             File tmpAudio = new File(getContext().getCacheDir(), jobId + "_a.tmp");
-            File tmpMuxed = new File(getContext().getCacheDir(), jobId + "_mux.mp4");
+            File tmpMuxed = new File(getContext().getCacheDir(), jobId + (isWebmOut ? "_mux.webm" : "_mux.mp4"));
             try {
                 emitProgress(jobId, 4, "DOWNLOADING", "Connecting to media stream…");
                 boolean needsMux = audioUrl != null && !audioUrl.trim().isEmpty() && !audioUrl.equals(videoUrl);
 
-                if (needsMux) {
-                    downloadStreamToFile(videoUrl.trim(), tmpVideo, jobId, 5, 55, "Downloading video track");
-                    downloadStreamToFile(audioUrl.trim(), tmpAudio, jobId, 60, 28, "Downloading audio track");
-                    emitProgress(jobId, 90, "MERGING", "Muxing video + audio natively on device…");
-                    muxMp4TracksNatively(tmpVideo, tmpAudio, tmpMuxed);
-                } else {
-                    downloadStreamToFile(videoUrl.trim(), tmpMuxed, jobId, 5, 85, "Downloading media");
+                try {
+                    if (needsMux) {
+                        downloadStreamToFile(videoUrl.trim(), tmpVideo, jobId, 5, 55, "Downloading video track", clientUa);
+                        downloadStreamToFile(audioUrl.trim(), tmpAudio, jobId, 60, 28, "Downloading audio track", clientUa);
+                        emitProgress(jobId, 90, "MERGING", "Muxing video + audio natively on device…");
+                        muxMp4TracksNatively(tmpVideo, tmpAudio, tmpMuxed, isWebmOut);
+                    } else {
+                        downloadStreamToFile(videoUrl.trim(), tmpMuxed, jobId, 5, 85, "Downloading media", clientUa);
+                    }
+                } catch (Exception firstDlErr) {
+                    String msg = firstDlErr.getMessage() != null ? firstDlErr.getMessage() : "";
+                    String vid = extractYouTubeVideoId(sourceUrl);
+                    if (!msg.contains("403") || vid == null) {
+                        throw firstDlErr;
+                    }
+                    // Re-extract fresh InnerTube stream URLs from Android/iOS client if signed CDN URL expired or returned 403
+                    emitProgress(jobId, 8, "DOWNLOADING", "Refreshing stream authorization…");
+                    String iosUa = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X;)";
+                    String[][] retryClients = new String[][] {
+                        { "ANDROID", "20.10.38", ANDROID_YT_UA },
+                        { "IOS", "20.10.4", iosUa }
+                    };
+                    JSONObject androidExtra = new JSONObject();
+                    androidExtra.put("androidSdkVersion", 34);
+                    androidExtra.put("osName", "Android");
+                    androidExtra.put("osVersion", "14");
+                    boolean recovered = false;
+                    for (int idx = 0; idx < retryClients.length && !recovered; idx++) {
+                        try {
+                            JSONObject cand = callInnerTubePlayer(
+                                vid,
+                                retryClients[idx][0],
+                                retryClients[idx][1],
+                                retryClients[idx][2],
+                                idx == 0 ? androidExtra : null
+                            );
+                            if (cand == null) continue;
+                            JSONObject sd = cand.optJSONObject("streamingData");
+                            if (sd == null) continue;
+                            String freshVideo = "";
+                            String freshAudio = "";
+                            boolean expectAudioOnly = mimeType.startsWith("audio/");
+                            JSONArray adaptive = sd.optJSONArray("adaptiveFormats");
+                            if (adaptive != null) {
+                                int bestH = -1;
+                                for (int i = 0; i < adaptive.length(); i++) {
+                                    JSONObject f = adaptive.getJSONObject(i);
+                                    String u = f.optString("url", "");
+                                    String m = f.optString("mimeType", "").toLowerCase();
+                                    if (u.isEmpty()) continue;
+                                    if (m.startsWith("audio/") && m.contains("mp4a") && freshAudio.isEmpty()) {
+                                        freshAudio = u;
+                                    } else if (!expectAudioOnly && m.startsWith("video/") && m.contains("avc")) {
+                                        int h = f.optInt("height", 0);
+                                        if (h > bestH && h <= 1080) {
+                                            bestH = h;
+                                            freshVideo = u;
+                                        }
+                                    }
+                                }
+                            }
+                            JSONArray prog = sd.optJSONArray("formats");
+                            if (freshVideo.isEmpty() && !expectAudioOnly && prog != null) {
+                                for (int i = prog.length() - 1; i >= 0; i--) {
+                                    String u = prog.getJSONObject(i).optString("url", "");
+                                    if (!u.isEmpty()) {
+                                        freshVideo = u;
+                                        freshAudio = "";
+                                        break;
+                                    }
+                                }
+                            }
+                            if (expectAudioOnly && !freshAudio.isEmpty()) {
+                                downloadStreamToFile(freshAudio, tmpMuxed, jobId, 10, 80, "Downloading audio", retryClients[idx][2]);
+                                recovered = true;
+                            } else if (!freshVideo.isEmpty() && !freshAudio.isEmpty()) {
+                                downloadStreamToFile(freshVideo, tmpVideo, jobId, 10, 50, "Downloading video track", retryClients[idx][2]);
+                                downloadStreamToFile(freshAudio, tmpAudio, jobId, 60, 28, "Downloading audio track", retryClients[idx][2]);
+                                emitProgress(jobId, 90, "MERGING", "Muxing video + audio natively on device…");
+                                muxMp4TracksNatively(tmpVideo, tmpAudio, tmpMuxed, false);
+                                recovered = true;
+                            } else if (!freshVideo.isEmpty()) {
+                                downloadStreamToFile(freshVideo, tmpMuxed, jobId, 10, 80, "Downloading video", retryClients[idx][2]);
+                                recovered = true;
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    if (!recovered) throw firstDlErr;
                 }
 
                 emitProgress(jobId, 96, "VERIFYING", "Saving to Downloads/MUXARO…");

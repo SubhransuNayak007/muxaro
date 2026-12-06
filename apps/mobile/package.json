@@ -7,14 +7,17 @@
   "scripts": {
     "prepare:www": "node scripts/sync-www.mjs",
     "sync": "npx cap sync android",
-    "build:apk": "npm run prepare:www && npx cap sync android && cd android && gradlew.bat assembleDebug"
+    "build:apk": "npm run prepare:www && npx cap sync android && cd android && gradlew.bat assembleRelease",
+    "build:apk:debug": "npm run prepare:www && npx cap sync android && cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.4",
+    "@capacitor/app": "^7.1.2",
     "@capacitor/camera": "^7.0.2",
     "@capacitor/core": "^7.4.4",
     "@capacitor/filesystem": "^7.1.5",
     "@capacitor/haptics": "^7.0.2",
+    "@capacitor/keyboard": "^7.0.6",
     "@capacitor/share": "^7.0.2",
     "@capacitor/splash-screen": "^7.0.3",
     "@capacitor/status-bar": "^7.0.3"

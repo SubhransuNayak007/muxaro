@@ -27,7 +27,7 @@ if (fs.existsSync(rootIndex)) {
   fs.copyFileSync(rootIndex, path.join(wwwDir, 'desktop-home.html'));
 }
 let mobileHtml = fs.readFileSync(mobileIndex, 'utf8');
-const bootScript = `<script>(function(){try{if(window.location.pathname==='/'||window.location.pathname==='/index.html'){window.history.replaceState(null,'','/m/');}}catch(e){}})();</script>`;
+const bootScript = `<script>(function(){try{document.documentElement.setAttribute('data-native-app','apk');sessionStorage.setItem('muxaro_native_mode','apk');if(window.location.pathname==='/'||window.location.pathname==='/index.html'){window.history.replaceState(null,'','/m/');}}catch(e){}})();</script>`;
 if (mobileHtml.includes('<head>')) {
   mobileHtml = mobileHtml.replace('<head>', `<head>${bootScript}`);
 } else {
