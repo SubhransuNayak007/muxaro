@@ -1,5 +1,3 @@
-import { jsPDF } from 'jspdf';
-import { renderBusinessDocumentPdf } from '@/lib/pdf/business-docs';
 import { sanitizeFilenameStem } from '@/lib/pdf/errors';
 
 /**
@@ -37,7 +35,7 @@ export async function generatePdfFromChatPrompt(prompt: string): Promise<{
     const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
     const kind = isQuote ? 'quote' : isReceipt ? 'receipt' : 'invoice';
     const hasGst = /\bgst\b/i.test(clean);
-
+    const { renderBusinessDocumentPdf } = await import('@/lib/pdf/business-docs');
     const res = await renderBusinessDocumentPdf({
       kind,
       templateSize: 'a4',
@@ -77,6 +75,7 @@ export async function generatePdfFromChatPrompt(prompt: string): Promise<{
   // Generic styled PDF note / report
   const titleMatch = clean.replace(/^(?:create|make|generate|write|export)\s+(?:a|an)?\s*(?:pdf|report|notes|summary)?\s*(?:about|on|for)?/i, '').trim();
   const title = (titleMatch || 'Document Notes').slice(0, 64);
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
@@ -99,6 +98,7 @@ export async function generateStructuredNotesPdf(
   subtitle = 'Generated locally by MUXARO Studio'
 ): Promise<{ file: File; summary: string }> {
   const cleanTitle = (title.trim() || 'Transcript Notes').slice(0, 72);
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();

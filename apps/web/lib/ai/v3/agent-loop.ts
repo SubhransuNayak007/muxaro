@@ -1,5 +1,17 @@
 import type { ChatToolCall, ChatToolDef, NormalizedChatMessage } from '../server/provider-adapters.ts';
 import { AgentEventStream } from './event-stream.ts';
+import {
+  canonicalCallSignature,
+  deriveInitialPlanChecklist,
+  evaluateFinalResponseQuality,
+  evaluateToolPostcondition,
+  saveHarnessCheckpoint,
+  synthesizeReflexionLesson,
+  type HarnessPhase,
+  type HarnessPlanItem,
+  type HarnessTelemetrySummary,
+  type HarnessVerificationRecord,
+} from './agent-harness.ts';
 
 export interface ReActTurnResponse {
   text: string;
@@ -28,6 +40,7 @@ export interface ReActLoopResult {
   };
   turnsUsed: number;
   engineLabel?: string;
+  harnessState: HarnessTelemetrySummary;
 }
 
 /**
@@ -37,6 +50,7 @@ export interface ReActLoopResult {
 export async function runBoundedReActLoop(params: {
   userInput: string;
   fileNames?: string[];
+  sessionId?: string;
   systemPrompt: string;
   tools: ChatToolDef[];
   priorMessages?: NormalizedChatMessage[];
@@ -60,11 +74,43 @@ export async function runBoundedReActLoop(params: {
   ) => string | null;
   onToken?: (partialText: string) => void;
   onStepTrace?: (label: string) => void;
+  onHarnessUpdate?: (snapshot: HarnessTelemetrySummary) => void;
   signal?: AbortSignal;
 }): Promise<ReActLoopResult> {
   const maxTurns = Math.min(16, Math.max(1, params.maxTurns || 8));
   const maxErrs = params.maxConsecutiveErrors || 3;
   const stream = new AgentEventStream();
+  const checkpointId = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+  // 1. Plan-and-Solve initialization (Anthropic outer harness checklist)
+  const planItems: HarnessPlanItem[] = deriveInitialPlanChecklist(params.userInput, params.fileNames);
+  const reflexionLessons: string[] = [];
+  const verifications: HarnessVerificationRecord[] = [];
+  const seenCallCounts = new Map<string, number>();
+  let phase: HarnessPhase = 'planning';
+  let stagnationBlockedCount = 0;
+  let refinedOnce = false;
+
+  const emitHarness = (nextPhase: HarnessPhase, detail: string) => {
+    phase = nextPhase;
+    stream.append({ kind: 'harness_phase', phase: nextPhase, detail });
+    const snap: HarnessTelemetrySummary = {
+      phase,
+      planItems: planItems.map((p) => ({ ...p })),
+      reflexionLessons: [...reflexionLessons],
+      verifications: [...verifications],
+      qualityScore:
+        verifications.length > 0
+          ? Number(
+              (verifications.filter((v) => v.passed).length / verifications.length).toFixed(2)
+            )
+          : 1,
+      stagnationBlockedCount,
+      checkpointId,
+    };
+    params.onHarnessUpdate?.(snap);
+    return snap;
+  };
 
   // Seed prior concise turn history BEFORE appending current turn to keep prompt prefix cache-friendly
   const prior = (params.priorMessages || []).slice(-8);
@@ -73,6 +119,8 @@ export async function runBoundedReActLoop(params: {
     text: params.userInput,
     fileNames: params.fileNames,
   });
+  stream.append({ kind: 'plan_update', items: planItems });
+  emitHarness('planning', `Initialized ${planItems.length}-step verification checklist.`);
 
   const reasoningSteps: string[] = [];
   let consecutiveErrors = 0;
@@ -84,6 +132,7 @@ export async function runBoundedReActLoop(params: {
       throw new DOMException('Aborted', 'AbortError');
     }
 
+    emitHarness('executing', `Executing reasoning turn ${turn}/${maxTurns}…`);
     const activeMessages: NormalizedChatMessage[] = [...prior, ...stream.toChatMessages()];
     const modelRes = await params.modelTurn({
       systemPrompt: params.systemPrompt,
@@ -98,7 +147,43 @@ export async function runBoundedReActLoop(params: {
     const calls = modelRes.toolCalls || [];
     if (calls.length === 0) {
       finalText = modelRes.text.trim();
+      emitHarness('verifying', 'Running final answer postcondition evaluation…');
+      const evalGate = evaluateFinalResponseQuality({
+        userInput: params.userInput,
+        finalText,
+        events: stream.getAll(),
+        verifications,
+      });
+
+      if (!evalGate.passed && !refinedOnce && turn < maxTurns) {
+        refinedOnce = true;
+        const lesson = `[Self-Refine Evaluator] ${evalGate.issues.join(' ')} Provide an accurate grounded response before finishing.`;
+        reflexionLessons.push(lesson);
+        stream.append({ kind: 'reflexion', toolName: 'self_evaluator', lesson });
+        emitHarness('refining', 'Evaluator requested 1 Self-Refine correction pass.');
+        continue;
+      }
+
+      planItems.forEach((p) => {
+        p.done = true;
+      });
+      stream.append({ kind: 'plan_update', items: planItems });
       stream.append({ kind: 'assistant_final', text: finalText });
+      const finalSnap = emitHarness('completed', 'Verification checks completed.');
+      finalSnap.qualityScore = evalGate.score;
+      if (params.sessionId) {
+        saveHarnessCheckpoint({
+          id: checkpointId,
+          sessionId: params.sessionId,
+          phase: 'completed',
+          userInput: params.userInput,
+          planItems,
+          reflexionLessons,
+          verifications,
+          turnsUsed: turn,
+          updatedAt: Date.now(),
+        });
+      }
       return {
         finalText,
         reasoningSteps,
@@ -106,6 +191,7 @@ export async function runBoundedReActLoop(params: {
         tainted: stream.tainted,
         turnsUsed: turn,
         engineLabel: lastEngineLabel,
+        harnessState: finalSnap,
       };
     }
 
@@ -117,6 +203,20 @@ export async function runBoundedReActLoop(params: {
       );
       if (approvalReason) {
         stream.append({ kind: 'hitl_request', toolName: call.name, reason: approvalReason });
+        const haltedSnap = emitHarness('halted_hitl', `Paused for approval on ${call.name}.`);
+        if (params.sessionId) {
+          saveHarnessCheckpoint({
+            id: checkpointId,
+            sessionId: params.sessionId,
+            phase: 'halted_hitl',
+            userInput: params.userInput,
+            planItems,
+            reflexionLessons,
+            verifications,
+            turnsUsed: turn,
+            updatedAt: Date.now(),
+          });
+        }
         return {
           finalText:
             modelRes.text.trim() ||
@@ -131,7 +231,52 @@ export async function runBoundedReActLoop(params: {
           },
           turnsUsed: turn,
           engineLabel: lastEngineLabel,
+          harnessState: haltedSnap,
         };
+      }
+
+      // Duplicate / stagnation loop detector
+      const sig = canonicalCallSignature(call.name, call.arguments || {});
+      const prevHits = seenCallCounts.get(sig) || 0;
+      seenCallCounts.set(sig, prevHits + 1);
+      if (prevHits >= 1) {
+        stagnationBlockedCount += 1;
+        const lesson = synthesizeReflexionLesson({
+          toolName: call.name,
+          observation: 'Duplicate call blocked',
+          duplicateDetected: true,
+        });
+        reflexionLessons.push(lesson);
+        stream.append({ kind: 'tool_call', call });
+        stream.append({
+          kind: 'tool_result',
+          callId: call.id,
+          toolName: call.name,
+          ok: false,
+          summary: lesson,
+          taintSource: 'trusted_user',
+        });
+        stream.append({ kind: 'reflexion', toolName: call.name, lesson });
+        verifications.push({
+          checkName: `${call.name}:stagnation_guard`,
+          passed: false,
+          detail: 'Intercepted duplicate identical tool invocation.',
+          score: 0,
+        });
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= maxErrs) {
+          const budgetSnap = emitHarness('failed_budget', 'Stopped on repeated duplicate errors.');
+          return {
+            finalText: `Stopped after repeated identical attempts of **${call.name}**.\n\n${lesson}`,
+            reasoningSteps,
+            events: stream.getAll(),
+            tainted: stream.tainted,
+            turnsUsed: turn,
+            engineLabel: lastEngineLabel,
+            harnessState: budgetSnap,
+          };
+        }
+        continue;
       }
 
       stream.append({ kind: 'tool_call', call });
@@ -147,9 +292,24 @@ export async function runBoundedReActLoop(params: {
         taintSource: outcome.taintSource,
       });
 
-      if (!outcome.ok) {
+      const postCheck = evaluateToolPostcondition(call.name, outcome);
+      verifications.push(postCheck);
+
+      if (!outcome.ok || !postCheck.passed) {
         consecutiveErrors += 1;
-        params.onStepTrace?.(`${call.name} hit an error — adjusting…`);
+        const lesson = synthesizeReflexionLesson({
+          toolName: call.name,
+          observation: outcome.observation,
+        });
+        reflexionLessons.push(lesson);
+        stream.append({ kind: 'reflexion', toolName: call.name, lesson });
+        stream.append({
+          kind: 'verification',
+          ok: false,
+          checkName: postCheck.checkName,
+          detail: postCheck.detail,
+        });
+        params.onStepTrace?.(`${call.name} hit an error — reflecting & adjusting…`);
         if (consecutiveErrors >= maxErrs) {
           stream.append({
             kind: 'verification',
@@ -157,6 +317,7 @@ export async function runBoundedReActLoop(params: {
             checkName: 'error_budget',
             detail: `Stopped after ${consecutiveErrors} consecutive tool errors.`,
           });
+          const budgetSnap = emitHarness('failed_budget', 'Error budget exhausted.');
           return {
             finalText:
               `Stopped after ${consecutiveErrors} tool failures while trying **${call.name}**:\n\n` +
@@ -166,20 +327,26 @@ export async function runBoundedReActLoop(params: {
             tainted: stream.tainted,
             turnsUsed: turn,
             engineLabel: lastEngineLabel,
+            harnessState: budgetSnap,
           };
         }
       } else {
         consecutiveErrors = 0;
+        const pendingItem = planItems.find((p) => !p.done && p.id !== 'p-verify');
+        if (pendingItem) pendingItem.done = true;
+        stream.append({ kind: 'plan_update', items: planItems });
         stream.append({
           kind: 'verification',
           ok: true,
-          checkName: call.name,
-          detail: 'Tool executed cleanly.',
+          checkName: postCheck.checkName,
+          detail: postCheck.detail,
         });
+        emitHarness('verifying', `Verified ${call.name}: ${postCheck.detail}`);
       }
     }
   }
 
+  const maxSnap = emitHarness('failed_budget', 'Reached maximum step budget.');
   return {
     finalText:
       finalText ||
@@ -189,5 +356,6 @@ export async function runBoundedReActLoop(params: {
     tainted: stream.tainted,
     turnsUsed: maxTurns,
     engineLabel: lastEngineLabel,
+    harnessState: maxSnap,
   };
 }

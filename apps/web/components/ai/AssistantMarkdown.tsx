@@ -73,6 +73,7 @@ function renderInlineSegments(text: string): React.ReactNode[] {
 
 function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const lineCount = code.split(/\r?\n/).length;
 
   const handleCopy = () => {
     void navigator.clipboard?.writeText(code).catch(() => {});
@@ -81,19 +82,22 @@ function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface-elevated overflow-hidden my-2">
-      <div className="px-3 py-1.5 border-b border-line flex items-center justify-between text-[11px] text-content-secondary">
-        <span className="font-mono">{lang || 'code'}</span>
+    <div className="rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-surface overflow-hidden my-2.5">
+      <div className="px-3 py-1.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between text-[11px] text-content-secondary">
+        <span className="inline-flex items-center gap-2 font-mono">
+          <span className="font-semibold text-content">{lang || 'code'}</span>
+          <span className="text-[10px] text-content-tertiary tabular-nums">{lineCount} lines</span>
+        </span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded px-1"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-line bg-base hover:border-brand text-[11px] hover:text-content transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto text-xs font-mono text-content leading-relaxed">
+      <pre className="p-3.5 overflow-x-auto text-xs font-mono text-content leading-relaxed bg-white dark:bg-[#0D1017]">
         <code>{code}</code>
       </pre>
     </div>
@@ -104,7 +108,7 @@ function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
  * Cleanly renders structured Markdown in AI assistant bubbles (headings, tables,
  * fenced code blocks with copy, lists, safe links, while blocking external image beacons).
  */
-export default function AssistantMarkdown({ content }: { content: string }) {
+function AssistantMarkdown({ content }: { content: string }) {
   const lines = (content || '').split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let listItems: { ordered: boolean; text: string }[] = [];
@@ -139,12 +143,12 @@ export default function AssistantMarkdown({ content }: { content: string }) {
       const headers = rows[0];
       const body = rows.slice(1);
       blocks.push(
-        <div key={`tbl-${keyBase}`} className="overflow-x-auto rounded-xl border border-line my-2">
+        <div key={`tbl-${keyBase}`} className="overflow-x-auto rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-surface my-2.5">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-surface-elevated border-b border-line">
+              <tr className="bg-base/60 border-b border-black/[0.06] dark:border-white/[0.08]">
                 {headers.map((h, hi) => (
-                  <th key={hi} className="px-2.5 py-1.5 font-semibold text-content whitespace-nowrap">
+                  <th key={hi} className="px-3 py-2 font-semibold text-content whitespace-nowrap">
                     {renderInlineSegments(h)}
                   </th>
                 ))}
@@ -152,9 +156,9 @@ export default function AssistantMarkdown({ content }: { content: string }) {
             </thead>
             <tbody>
               {body.map((row, ri) => (
-                <tr key={ri} className="border-b last:border-b-0 border-line">
+                <tr key={ri} className="border-b last:border-b-0 border-black/[0.05] dark:border-white/[0.06]">
                   {row.map((cell, ci) => (
-                    <td key={ci} className="px-2.5 py-1.5 text-content-secondary">
+                    <td key={ci} className="px-3 py-1.5 text-content-secondary">
                       {renderInlineSegments(cell)}
                     </td>
                   ))}
@@ -247,3 +251,5 @@ export default function AssistantMarkdown({ content }: { content: string }) {
 
   return <div className="space-y-2 text-[13.5px] leading-relaxed">{blocks}</div>;
 }
+
+export default React.memo(AssistantMarkdown);

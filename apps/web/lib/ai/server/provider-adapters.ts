@@ -369,10 +369,13 @@ export async function streamProviderChat(params: {
   if (provider === 'gemini') {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
-    )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    )}:streamGenerateContent?alt=sse`;
     const resp = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify(buildGeminiPayload(req)),
       signal,
     });
@@ -414,13 +417,17 @@ export async function streamProviderChat(params: {
   }
 
   if (provider === 'anthropic') {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    };
+    if (typeof window !== 'undefined') {
+      headers['anthropic-dangerous-direct-browser-access'] = 'true';
+    }
     const resp = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
+      headers,
       body: JSON.stringify(buildAnthropicPayload(req, model, true)),
       signal,
     });

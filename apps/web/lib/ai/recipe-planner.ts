@@ -51,7 +51,10 @@ export function planRecipeFromPrompt(
     });
   }
 
-  if (/\b(pii|redact|sensitive|mask|ssn|email|card|privacy)\b/i.test(clean)) {
+  if (
+    /\b(pii|redact|anonymize|censor|black\s*out)\b/i.test(clean) ||
+    /\b(mask|remove|hide|strip|scrub|erase|burn)\s+(?:all\s+|my\s+)?(sensitive|ssn|email|emails|card|cards|pii|private|privacy)\b/i.test(clean)
+  ) {
     pushStep({
       toolId: 'smart_redact_pii',
       title: 'Smart PII Redact (Permanent Burn)',
@@ -84,7 +87,10 @@ export function planRecipeFromPrompt(
     });
   }
 
-  if (/\b(watermark|stamp|confidential|draft)\b/i.test(clean)) {
+  if (
+    /\bwatermark\b/i.test(clean) ||
+    /\b(add|apply|put|stamp)\b.{0,18}\b(stamp|confidential|draft)\b/i.test(clean)
+  ) {
     const quoted = clean.match(/["']([^"']{2,40})["']/);
     pushStep({
       toolId: 'add_watermark',
@@ -116,7 +122,11 @@ export function planRecipeFromPrompt(
     });
   }
 
-  if (/\b(compress|shrink|smaller|reduce|optimize|size)\b/i.test(clean)) {
+  if (
+    /\b(compress|shrink)\b/i.test(clean) ||
+    /\b(make|reduce|optimize|lower)\b.{0,18}\b(smaller|size|pdf|file)\b/i.test(clean) ||
+    /\bfile\s*size\b/i.test(clean)
+  ) {
     const mode = /\b(lossless|qpdf)\b/i.test(clean)
       ? 'lossless'
       : /\b(gray|grey|grayscale)\b/i.test(clean)

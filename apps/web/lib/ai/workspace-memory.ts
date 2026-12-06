@@ -1,6 +1,6 @@
 import type { NormalizedUtterance } from './intent-normalizer.ts';
 
-export type WorkspaceFileDomain = 'pdf' | 'video' | 'audio' | 'image';
+export type WorkspaceFileDomain = 'pdf' | 'video' | 'audio' | 'image' | 'document';
 
 export interface WorkspaceEntity {
   id: string;
@@ -54,7 +54,13 @@ export function inferWorkspaceDomain(file: File): WorkspaceFileDomain {
   if (file.type.startsWith('audio/') || /\.(mp3|wav|flac|aac|m4a|opus|ogg)$/i.test(name)) {
     return 'audio';
   }
-  return 'video';
+  if (
+    file.type.startsWith('video/') ||
+    /\.(mp4|mov|mkv|webm|avi|m4v|flv|wmv|3gp|ts|mts)$/i.test(name)
+  ) {
+    return 'video';
+  }
+  return 'document';
 }
 
 export function resolveContextualTargets(

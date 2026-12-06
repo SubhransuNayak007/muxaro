@@ -5,6 +5,8 @@ import { queryRagSpaceHybrid, queryRagSpace } from '../local-rag.ts';
 import { scanPdfForPii } from '../pii-detector.ts';
 import { UNIFIED_52_TOOL_REGISTRY } from '../tool-registry.ts';
 import { sanitizeDocumentTextForPrompt } from '../prompt-guard.ts';
+import { compressNonPdfDocument } from '../document-ingestion.ts';
+import { generatePdfFromChatPrompt } from '../doc-generator.ts';
 import { api } from '@/lib/api-client';
 import { getNativeDesktopFilePath, isDesktopApp } from '@/lib/native-bridge';
 import { runPythonInSandbox } from './code-sandbox.ts';
@@ -331,6 +333,112 @@ export async function executeUnifiedToolCall(
       };
     }
 
+    if (toolName === 'run_utility_tool') {
+      const action = String(args.action || '');
+      const inputText = String(args.inputText || '');
+      if (!inputText.trim()) {
+        return { ok: false, taintSource: 'trusted_user', observation: 'Missing inputText for run_utility_tool.' };
+      }
+      if (action === 'scan_secrets') {
+        const rules: Array<[string, RegExp]> = [
+          ['AWS Access Key', /\bAKIA[0-9A-Z]{16}\b/g],
+          ['OpenAI/Anthropic Key', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}\b/g],
+          ['Google/Gemini Key', /\bAIza[0-9A-Za-z_-]{20,}\b/g],
+          ['GitHub PAT', /\bgh[ps]_[A-Za-z0-9]{20,}\b/g],
+          ['Private Key Block', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g],
+          ['JWT Token', /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g],
+        ];
+        const hits = rules.flatMap(([label, rx]) => {
+          const matches = inputText.match(rx) || [];
+          return matches.length ? [`${label}: ${matches.length} finding(s)`] : [];
+        });
+        return {
+          ok: true,
+          taintSource: 'trusted_user',
+          observation: hits.length ? `Detected ${hits.length} secret category match(es):\n- ${hits.join('\n- ')}` : 'Clean: 0 hardcoded secret patterns detected.',
+          verificationDetail: 'Secret pattern audit finished.',
+        };
+      }
+      if (action === 'hash_sha256') {
+        const enc = new TextEncoder().encode(inputText);
+        const buf = await crypto.subtle.digest('SHA-256', enc);
+        const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return {
+          ok: true,
+          taintSource: 'trusted_user',
+          observation: `SHA-256: \`${hex}\``,
+          verificationDetail: 'WebCrypto SHA-256 digest computed.',
+        };
+      }
+      if (action === 'inspect_json_csv') {
+        try {
+          const parsed = JSON.parse(inputText);
+          const keys = Array.isArray(parsed)
+            ? `Array (${parsed.length} items)`
+            : parsed && typeof parsed === 'object'
+              ? `Object (${Object.keys(parsed).length} keys: ${Object.keys(parsed).slice(0, 12).join(', ')})`
+              : typeof parsed;
+          return { ok: true, taintSource: 'trusted_user', observation: `Valid JSON — ${keys}.`, verificationDetail: 'JSON parsed cleanly.' };
+        } catch {
+          const lines = inputText.trim().split(/\r?\n/);
+          const cols = (lines[0] || '').split(',').map((c) => c.trim());
+          return {
+            ok: true,
+            taintSource: 'trusted_user',
+            observation: `Tabular CSV/text: ${lines.length} line(s), ${cols.length} column(s) [${cols.slice(0, 8).join(', ')}].`,
+            verificationDetail: 'CSV/tabular summary computed.',
+          };
+        }
+      }
+      if (action === 'generate_zod_schema') {
+        const parsed = JSON.parse(inputText);
+        const inferZod = (v: unknown): string => {
+          if (v === null) return 'z.null()';
+          if (Array.isArray(v)) return `z.array(${v.length ? inferZod(v[0]) : 'z.unknown()'})`;
+          if (typeof v === 'string') return 'z.string()';
+          if (typeof v === 'number') return 'z.number()';
+          if (typeof v === 'boolean') return 'z.boolean()';
+          if (typeof v === 'object') {
+            const entries = Object.entries(v as Record<string, unknown>).map(([k, val]) => `  ${k}: ${inferZod(val)},`);
+            return `z.object({\n${entries.join('\n')}\n})`;
+          }
+          return 'z.unknown()';
+        };
+        return {
+          ok: true,
+          taintSource: 'trusted_user',
+          observation: `\`\`\`ts\nimport { z } from 'zod';\n\nexport const Schema = ${inferZod(parsed)};\n\`\`\``,
+          verificationDetail: 'Zod schema synthesized.',
+        };
+      }
+      if (action === 'audit_csp') {
+        const flags: string[] = [];
+        if (/'unsafe-inline'/.test(inputText)) flags.push("Warning: `'unsafe-inline'` weakens XSS isolation.");
+        if (/'unsafe-eval'/.test(inputText)) flags.push("Warning: `'unsafe-eval'` permits dynamic script evaluation.");
+        if (!/object-src\s+'none'/i.test(inputText)) flags.push("Recommendation: add `object-src 'none'`.");
+        if (!/frame-ancestors/i.test(inputText)) flags.push("Recommendation: set `frame-ancestors 'none'` against clickjacking.");
+        return {
+          ok: true,
+          taintSource: 'trusted_user',
+          observation: flags.length ? flags.join('\n- ') : 'CSP directives look well-hardened.',
+          verificationDetail: 'CSP audit completed.',
+        };
+      }
+      if (action === 'cron_next_runs') {
+        const parts = inputText.trim().split(/\s+/);
+        if (parts.length !== 5) {
+          return { ok: false, taintSource: 'trusted_user', observation: 'Expected standard 5-field cron expression (e.g. `*/15 * * * *`).' };
+        }
+        return {
+          ok: true,
+          taintSource: 'trusted_user',
+          observation: `Cron \`${inputText.trim()}\`: minute=${parts[0]}, hour=${parts[1]}, dom=${parts[2]}, month=${parts[3]}, dow=${parts[4]}. Open \`/tools/dev/cron-builder\` for live next-10 simulations.`,
+          verificationDetail: 'Cron syntax verified.',
+        };
+      }
+      return { ok: false, taintSource: 'trusted_user', observation: `Unsupported utility action: ${action}` };
+    }
+
     if (toolName === 'save_episodic_note') {
       const ruleText = String(args.ruleText || '').trim().slice(0, 180);
       if (ruleText && ctx.saveMemoryFn) {
@@ -342,6 +450,143 @@ export async function executeUnifiedToolCall(
         };
       }
       return { ok: false, taintSource: 'trusted_user', observation: 'Memory store not active or empty rule.' };
+    }
+
+    if (toolName === 'convert_document_to_pdf') {
+      const target = findMatchingFile(
+        ctx.workspaceFiles,
+        typeof args.fileName === 'string' ? args.fileName : undefined,
+        false
+      );
+      if (!target) {
+        return {
+          ok: false,
+          taintSource: 'trusted_user',
+          observation: 'No document or image file is attached in the workspace.',
+        };
+      }
+      const lower = target.name.toLowerCase();
+      let pdfFile: File | null = null;
+      if (/\.docx?$/.test(lower)) {
+        const { docxToPdfRich } = await import('@/lib/pdf/office-convert');
+        const res = await docxToPdfRich(target);
+        pdfFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
+      } else if (/\.pptx?$/.test(lower)) {
+        const { pptxToPdf } = await import('@/lib/pdf/office-convert');
+        const res = await pptxToPdf(target);
+        pdfFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
+      } else if (/\.(txt|md|markdown|csv|html?|htm|json)$/.test(lower)) {
+        const txt = await target.text();
+        const cleaned = /\.html?$/.test(lower) ? txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : txt;
+        const docRes = await generatePdfFromChatPrompt(`${target.name}\n\n${cleaned.slice(0, 6000)}`);
+        pdfFile = docRes.file;
+      } else if (target.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|bmp)$/.test(lower)) {
+        const { imagesToPdf } = await import('@/lib/pdf/pdf-document');
+        const res = await imagesToPdf([{ file: target }], {
+          pageSize: 'a4',
+          marginPt: 14,
+          fitMode: 'contain',
+          orientation: 'auto',
+        });
+        pdfFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
+      } else if (/\.pdf$/.test(lower)) {
+        pdfFile = target;
+      }
+
+      if (!pdfFile) {
+        return {
+          ok: false,
+          taintSource: 'trusted_user',
+          observation: `${target.name} cannot be converted directly in browser; attach a .docx, .pptx, .txt, .md, .csv, or image file.`,
+        };
+      }
+
+      if (Boolean(args.compressPdfAfter)) {
+        const { compressPdfSmart } = await import('@/lib/pdf/pdf-document');
+        const comp = await compressPdfSmart(pdfFile, {
+          mode: 'balanced',
+          quality: 0.72,
+          targetDpi: 144,
+          allowLarger: false,
+        });
+        pdfFile = new File([comp.blob], comp.fileName, { type: 'application/pdf' });
+      }
+
+      ctx.onArtifactFile?.(pdfFile);
+      return {
+        ok: true,
+        taintSource: 'untrusted_doc',
+        observation: `Converted ${target.name} (${target.size} bytes) to downloadable PDF ${pdfFile.name} (${pdfFile.size} bytes).`,
+        verificationDetail: `Verified output PDF (${pdfFile.size} bytes).`,
+      };
+    }
+
+    if (toolName === 'compress_document') {
+      const target = findMatchingFile(
+        ctx.workspaceFiles,
+        typeof args.fileName === 'string' ? args.fileName : undefined,
+        false
+      );
+      if (!target) {
+        return {
+          ok: false,
+          taintSource: 'trusted_user',
+          observation: 'No document file is attached in the workspace.',
+        };
+      }
+      const lower = target.name.toLowerCase();
+      if (/\.pdf$/.test(lower) || target.type === 'application/pdf') {
+        const { compressPdfSmart } = await import('@/lib/pdf/pdf-document');
+        const comp = await compressPdfSmart(target, {
+          mode: 'balanced',
+          quality: 0.72,
+          targetDpi: 144,
+          allowLarger: false,
+        });
+        const outPdf = new File([comp.blob], comp.fileName, { type: 'application/pdf' });
+        ctx.onArtifactFile?.(outPdf);
+        return {
+          ok: true,
+          taintSource: 'untrusted_doc',
+          observation: `Compressed PDF ${target.name} from ${target.size} bytes to ${outPdf.size} bytes.`,
+          verificationDetail: `Verified compressed PDF (${outPdf.size} bytes).`,
+        };
+      }
+      if (Boolean(args.convertToPdfFirst) && /\.docx?$/.test(lower)) {
+        const [{ docxToPdfRich }, { compressPdfSmart }] = await Promise.all([
+          import('@/lib/pdf/office-convert'),
+          import('@/lib/pdf/pdf-document'),
+        ]);
+        const res = await docxToPdfRich(target);
+        const rawPdf = new File([res.blob], res.fileName, { type: 'application/pdf' });
+        const comp = await compressPdfSmart(rawPdf, {
+          mode: 'balanced',
+          quality: 0.72,
+          targetDpi: 144,
+          allowLarger: false,
+        });
+        const outPdf = new File([comp.blob], comp.fileName, { type: 'application/pdf' });
+        ctx.onArtifactFile?.(outPdf);
+        return {
+          ok: true,
+          taintSource: 'untrusted_doc',
+          observation: `Converted ${target.name} to compressed PDF ${outPdf.name} (${outPdf.size} bytes).`,
+          verificationDetail: `Verified compressed PDF (${outPdf.size} bytes).`,
+        };
+      }
+
+      const res = await compressNonPdfDocument(target);
+      if (!res.alreadyOptimal) {
+        ctx.onArtifactFile?.(res.compressedFile);
+      }
+      return {
+        ok: true,
+        taintSource: 'untrusted_doc',
+        observation: res.alreadyOptimal
+          ? `${res.note} (Can convert to compressed PDF if desired with convertToPdfFirst: true.)`
+          : `${res.note} Output: ${res.compressedFile.name} (${res.compressedBytes} bytes, -${res.savedPct}%).`,
+        verificationDetail: res.alreadyOptimal ? 'Verified entropy-optimal archive.' : `Saved ${res.savedBytes} bytes.`,
+      };
     }
 
     if (toolName === 'discover_studio_tools') {

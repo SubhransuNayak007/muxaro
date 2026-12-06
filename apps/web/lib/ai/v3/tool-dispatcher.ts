@@ -105,6 +105,29 @@ const CORE_META_TOOLS: ChatToolDef[] = [
     },
   },
   {
+    name: 'run_utility_tool',
+    description:
+      'Execute a deterministic local utility operation directly in browser memory (scan_secrets, hash_sha256, inspect_json_csv, cron_next_runs, generate_zod_schema, audit_csp).',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'scan_secrets',
+            'hash_sha256',
+            'inspect_json_csv',
+            'cron_next_runs',
+            'generate_zod_schema',
+            'audit_csp',
+          ],
+        },
+        inputText: { type: 'string', description: 'Text, JSON, CSV, Cron expression, or CSP policy to inspect.' },
+      },
+      required: ['action', 'inputText'],
+    },
+  },
+  {
     name: 'save_episodic_note',
     description:
       'Save a concise, user-visible workflow preference or factual note (e.g. default bitrate, preferred export format) into local Dreaming memory.',
@@ -114,6 +137,30 @@ const CORE_META_TOOLS: ChatToolDef[] = [
         ruleText: { type: 'string', description: 'Short declarative preference under 140 chars.' },
       },
       required: ['ruleText'],
+    },
+  },
+  {
+    name: 'convert_document_to_pdf',
+    description:
+      'Convert an attached Word (.docx), PowerPoint (.pptx), Markdown/text, CSV, or image file cleanly into a downloadable PDF locally.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fileName: { type: 'string', description: 'Optional attached target file name.' },
+        compressPdfAfter: { type: 'boolean', description: 'Set true to also optimize the resulting PDF size.' },
+      },
+    },
+  },
+  {
+    name: 'compress_document',
+    description:
+      'Compress an attached PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), or JSON file cleanly with verified before/after byte sizes.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fileName: { type: 'string', description: 'Optional attached target file name.' },
+        convertToPdfFirst: { type: 'boolean', description: 'Set true if converting an Office document to a compressed PDF.' },
+      },
     },
   },
   {
@@ -137,21 +184,34 @@ const CORE_META_TOOLS: ChatToolDef[] = [
 export function selectActiveToolDefinitions(options: {
   userGoal: string;
   hasPdfAttached: boolean;
+  hasDocumentAttached?: boolean;
   hasMediaAttached: boolean;
   allowWebTools: boolean;
   hasConnectedMcp: boolean;
 }): { tools: ChatToolDef[]; matchedCatalogHints: RegisteredToolSpec[] } {
   const selected: ChatToolDef[] = [];
   const lower = options.userGoal.toLowerCase();
+  const hasDoc = Boolean(options.hasPdfAttached || options.hasDocumentAttached);
 
-  if (options.hasPdfAttached || /\b(pdf|ocr|redact|watermark|table|document|contract|merge)\b/.test(lower)) {
-    selected.push(CORE_META_TOOLS.find((t) => t.name === 'run_pdf_tool')!);
+  if (hasDoc || /\b(pdf|docx?|pptx?|xlsx?|resume|ocr|redact|watermark|table|document|contract|merge|summarize|review)\b/.test(lower)) {
     selected.push(CORE_META_TOOLS.find((t) => t.name === 'query_workspace_docs')!);
+    if (options.hasPdfAttached || /\bpdf\b/.test(lower)) {
+      selected.push(CORE_META_TOOLS.find((t) => t.name === 'run_pdf_tool')!);
+    }
+    if (options.hasDocumentAttached || /\b(convert|docx?|pptx?|to\s*pdf)\b/.test(lower)) {
+      selected.push(CORE_META_TOOLS.find((t) => t.name === 'convert_document_to_pdf')!);
+    }
+    if (hasDoc || /\b(compress|shrink|reduce|smaller)\b/.test(lower)) {
+      selected.push(CORE_META_TOOLS.find((t) => t.name === 'compress_document')!);
+    }
   }
-  if (options.hasMediaAttached || /\b(video|audio|mp4|mp3|trim|compress|reels|youtube|loudness)\b/.test(lower)) {
+  if (options.hasMediaAttached || (!hasDoc && /\b(video|audio|mp4|mp3|trim|reels|youtube|loudness)\b/.test(lower))) {
     selected.push(CORE_META_TOOLS.find((t) => t.name === 'run_media_tool')!);
   }
   selected.push(CORE_META_TOOLS.find((t) => t.name === 'python_exec')!);
+  if (/\b(json|csv|cron|zod|hash|sha|secret|token|csp|security|schema)\b/.test(lower)) {
+    selected.push(CORE_META_TOOLS.find((t) => t.name === 'run_utility_tool')!);
+  }
 
   if (options.allowWebTools) {
     selected.push(CORE_META_TOOLS.find((t) => t.name === 'web_search')!);

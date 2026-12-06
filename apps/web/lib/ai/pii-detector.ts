@@ -1,8 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
-import { getPageTextSpans, loadPdfJsDocument, renderPdfPageToCanvas } from '@/lib/pdf/pdf-browser';
 import { sanitizeFilenameStem } from '@/lib/pdf/errors';
-import { sanitizePdfDeep } from '@/lib/pdf/pdf-document';
-import { purgeOrphanObjectsWithQpdf } from '@/lib/pdf/qpdf-browser';
 import type { PdfProcessResult } from '@/lib/pdf/types';
 import type { NormalizedRect, PiiCategory, PiiFinding } from './types';
 
@@ -124,6 +120,7 @@ const PII_PATTERNS: PatternSpec[] = [
 ];
 
 export async function scanPdfForPii(file: File): Promise<PiiFinding[]> {
+  const { getPageTextSpans, loadPdfJsDocument } = await import('@/lib/pdf/pdf-browser');
   const pdf = await loadPdfJsDocument(file);
   const pageCount = pdf.numPages;
 
@@ -233,6 +230,10 @@ export async function applyDestructivePiiRedaction(
   }
 
   const srcBytes = await file.arrayBuffer();
+  const [{ PDFDocument }, { loadPdfJsDocument, renderPdfPageToCanvas }] = await Promise.all([
+    import('pdf-lib'),
+    import('@/lib/pdf/pdf-browser'),
+  ]);
   const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
   const renderPdf = await loadPdfJsDocument(file);
   const outDoc = await PDFDocument.create();
@@ -287,10 +288,12 @@ export async function applyDestructivePiiRedaction(
   onProgress?.(85, 'Sanitizing metadata & purging orphaned streams…');
   const draftBytes = await outDoc.save({ useObjectStreams: true });
   const draftFile = new File([new Uint8Array(draftBytes)], file.name, { type: 'application/pdf' });
+  const { sanitizePdfDeep } = await import('@/lib/pdf/pdf-document');
   const sanitized = await sanitizePdfDeep(draftFile);
 
   let finalBytes: Uint8Array = new Uint8Array(await sanitized.blob.arrayBuffer());
   try {
+    const { purgeOrphanObjectsWithQpdf } = await import('@/lib/pdf/qpdf-browser');
     finalBytes = await purgeOrphanObjectsWithQpdf(finalBytes);
   } catch {
     // Non-fatal fallback if QPDF WASM is busy

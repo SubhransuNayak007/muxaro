@@ -1,6 +1,6 @@
-import type { CitationRef, DocumentLayoutIR, RagChunk, RagSpaceIndex } from './types';
-import { embedTextsOffline } from './semantic-router';
-import { computeReciprocalRankFusion } from './v3/rrf';
+import type { CitationRef, DocumentLayoutIR, RagChunk, RagSpaceIndex } from './types.ts';
+import { embedTextsOffline } from './semantic-router.ts';
+import { computeReciprocalRankFusion } from './v3/rrf.ts';
 
 const STOP_WORDS = new Set([
   'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with',
@@ -8,6 +8,8 @@ const STOP_WORDS = new Set([
   'these', 'those', 'it', 'its', 'as', 'if', 'can', 'will', 'would', 'should', 'could',
   'what', 'which', 'who', 'whom', 'when', 'where', 'why', 'how', 'please', 'tell',
   'show', 'give', 'find', 'me', 'about', 'summarize', 'summary', 'document', 'pdf',
+  'explain', 'overview', 'highlights', 'takeaways', 'key', 'points', 'main', 'topic',
+  'topics', 'contents', 'does', 'do', 'did', 'has', 'have', 'had', 'file', 'page', 'pages',
 ]);
 
 export function tokenizeForRag(text: string): string[] {
@@ -117,6 +119,7 @@ export function buildRagSpaceIndex(spaceId: string, layouts: DocumentLayoutIR[])
 
 function cleanSnippetText(raw: string): string {
   return raw
+    .replace(/\[Doc:\s*[^\]]+\]\s*/gi, '')
     .replace(/-\r?\n\s*/g, '')
     .replace(/\s+/g, ' ')
     .trim();

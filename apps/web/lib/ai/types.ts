@@ -84,7 +84,8 @@ export type PiiCategory =
   | 'API Key / Secret'
   | 'JWT Token'
   | 'Date of Birth'
-  | 'Passport / Tax ID';
+  | 'Passport / Tax ID'
+  | 'Custom Sensitive Term';
 
 export interface PiiFinding {
   id: string;
@@ -116,21 +117,43 @@ export interface MindMapNode {
 
 export type AiEngineMode = 'tier0-offline' | 'local-slm' | 'lan-mesh' | 'byok-cloud';
 
+export type AiConnectionState =
+  | 'connected'
+  | 'connecting'
+  | 'not_configured'
+  | 'unreachable'
+  | 'auth_failed'
+  | 'model_unavailable'
+  | 'rate_limited';
+
 export interface AiRuntimeStatus {
   mode: AiEngineMode;
   platform: 'desktop-exe' | 'android-apk' | 'web';
   ollamaAvailable: boolean;
   ollamaModels: string[];
+  ollamaUrl?: string;
   llamaServerAvailable: boolean;
   lmStudioAvailable: boolean;
+  lmStudioModels?: string[];
+  lmStudioUrl?: string;
   activeLocalModel?: string;
   lanMeshEnabled: boolean;
   lanMeshUrl?: string;
+  lanMeshReachable?: boolean;
+  lanMeshModels?: string[];
+  lanMeshError?: string;
   byokConfigured: boolean;
-  byokProvider?: 'gemini' | 'openai' | 'anthropic' | 'openrouter';
+  byokProvider?: 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'groq';
   androidNativeTts: boolean;
   androidLocalSlmReady: boolean;
+  webgpuSupported?: boolean;
+  webgpuAdapter?: string;
   totalRamMb?: number;
+  connectionState?: AiConnectionState;
+  lastCheckedAt?: number;
+  lastLatencyMs?: number;
+  lastError?: string;
+  discoveredCloudModels?: string[];
 }
 
 export type AgentStepToolId =
@@ -169,6 +192,7 @@ export interface ClarificationOption {
   label: string;
   promptText: string;
   entityId?: string;
+  href?: string;
 }
 
 export interface ThoughtTraceStep {
@@ -183,3 +207,27 @@ export interface CopilotExecutionResult {
   steps: AgentRecipeStep[];
   elapsedMs: number;
 }
+
+export type {
+  ChatMessageStatus,
+  ChatSessionRecord,
+  SavedAttachmentRef,
+  StoredChatMessage,
+} from './chat-history';
+export type {
+  DesktopVoiceStatus,
+  VoiceCapabilities,
+  VoiceLifecycleState,
+  VoiceSessionController,
+} from './speech-engine';
+export type { AttachedMediaMeta, SmartSuggestionChip } from './suggestions';
+export type { OfflineMultiPhasePlan } from './multiphase-planner';
+export type {
+  AiDiagnosticSnapshot,
+  AiProviderId,
+  AiRuntimePreference,
+  MuxaroAiV3Settings,
+} from './v3/settings-store';
+export type { EpisodicMemoryRule } from './v3/memory-dreamer';
+export type { WebGpuAvailability } from './v3/webgpu-runtime';
+export type { HarnessTelemetrySummary } from './v3/agent-harness';

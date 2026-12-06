@@ -81,6 +81,32 @@ let speechQueueAborted = false;
 let browserWhisperPipelinePromise: Promise<((audio: Float32Array) => Promise<string>) | null> | null = null;
 let browserWhisperReady = false;
 
+export function registerExternalAudioElement(audio: HTMLAudioElement | null): void {
+  if (activeAudioElement && activeAudioElement !== audio) {
+    try {
+      activeAudioElement.pause();
+    } catch {}
+  }
+  activeAudioElement = audio;
+}
+
+async function detectCachedBrowserWhisper(): Promise<boolean> {
+  if (browserWhisperReady) return true;
+  if (typeof window === 'undefined' || !('caches' in window)) return false;
+  try {
+    const cacheNames = await window.caches.keys();
+    for (const name of cacheNames) {
+      const cache = await window.caches.open(name);
+      const reqs = await cache.keys();
+      if (reqs.some((r) => r.url.includes('whisper-tiny'))) {
+        browserWhisperReady = true;
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
 function getSpeechCtor(): (new () => SpeechRecognitionLike) | null {
   if (typeof window === 'undefined') return null;
   const w = window as unknown as {
@@ -126,6 +152,14 @@ export async function getDesktopVoiceStatus(): Promise<DesktopVoiceStatus | null
   }
 }
 
+function extractErrorString(rawErr: unknown, fallback: string): string {
+  if (typeof rawErr === 'string' && rawErr.trim()) return rawErr.trim();
+  if (rawErr && typeof rawErr === 'object' && typeof (rawErr as any).message === 'string') {
+    return (rawErr as any).message;
+  }
+  return fallback;
+}
+
 export async function installDesktopVoicePack(packId: string): Promise<DesktopVoiceStatus> {
   if (!isDesktopApp() || !window.muxaroDesktop?.localPort) {
     throw new Error('Desktop offline voice packs are available inside the Windows Desktop app.');
@@ -137,7 +171,7 @@ export async function installDesktopVoicePack(packId: string): Promise<DesktopVo
   });
   const json = await resp.json().catch(() => null);
   if (!resp.ok || !json?.ok) {
-    throw new Error(json?.error || 'Could not install voice pack.');
+    throw new Error(extractErrorString(json?.error, `Could not install voice pack (HTTP ${resp.status}).`));
   }
   return json.data as DesktopVoiceStatus;
 }
@@ -153,15 +187,22 @@ export async function removeDesktopVoicePack(packId: string): Promise<DesktopVoi
   });
   const json = await resp.json().catch(() => null);
   if (!resp.ok || !json?.ok) {
-    throw new Error(json?.error || 'Could not remove voice pack.');
+    throw new Error(extractErrorString(json?.error, 'Could not remove voice pack.'));
   }
   return json.data as DesktopVoiceStatus;
+}
+
+let lastBrowserWhisperError: string | null = null;
+
+export function getLastBrowserWhisperError(): string | null {
+  return lastBrowserWhisperError;
 }
 
 export async function getBrowserOfflineWhisper(): Promise<((audio: Float32Array) => Promise<string>) | null> {
   if (typeof window === 'undefined') return null;
   if (browserWhisperPipelinePromise) return browserWhisperPipelinePromise;
 
+  lastBrowserWhisperError = null;
   browserWhisperPipelinePromise = (async () => {
     try {
       const { pipeline, env } = await import('@huggingface/transformers');
@@ -177,7 +218,9 @@ export async function getBrowserOfflineWhisper(): Promise<((audio: Float32Array)
         const out = (await transcriber(audio)) as { text?: string };
         return String(out?.text || '').trim();
       };
-    } catch {
+    } catch (err) {
+      lastBrowserWhisperError = err instanceof Error ? err.message : 'Could not download offline Whisper model.';
+      browserWhisperPipelinePromise = null;
       return null;
     }
   })();
@@ -191,6 +234,7 @@ export async function probeVoiceCapabilities(): Promise<VoiceCapabilities> {
   const speechCtor = getSpeechCtor();
   const hasBrowserTts = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const hasMicApi = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+  const whisperCached = await detectCachedBrowserWhisper();
 
   if (hasApk) {
     let ttsSupported = hasBrowserTts;
@@ -206,8 +250,8 @@ export async function probeVoiceCapabilities(): Promise<VoiceCapabilities> {
       platform: 'android-apk',
       sttSupported,
       ttsSupported,
-      offlineSttReady: androidOnDeviceStt,
-      browserWhisperCached: browserWhisperReady,
+      offlineSttReady: androidOnDeviceStt || whisperCached,
+      browserWhisperCached: whisperCached,
       androidOnDeviceStt,
       reason: sttSupported ? undefined : 'Install Android On-Device Speech Pack or use the keyboard.',
     };
@@ -215,13 +259,13 @@ export async function probeVoiceCapabilities(): Promise<VoiceCapabilities> {
 
   if (hasDesktop) {
     const desktopStatus = (await getDesktopVoiceStatus()) || undefined;
-    const offlineSttReady = Boolean(desktopStatus?.whisperReady || browserWhisperReady);
+    const offlineSttReady = Boolean(desktopStatus?.whisperReady || whisperCached);
     return {
       platform: 'desktop-exe',
       sttSupported: Boolean(hasMicApi),
       ttsSupported: true,
       offlineSttReady,
-      browserWhisperCached: browserWhisperReady,
+      browserWhisperCached: whisperCached,
       desktopStatus,
       reason: hasMicApi ? undefined : 'Connect a microphone or switch to text input.',
     };
@@ -231,8 +275,8 @@ export async function probeVoiceCapabilities(): Promise<VoiceCapabilities> {
     platform: 'web',
     sttSupported: Boolean(speechCtor || hasMicApi),
     ttsSupported: hasBrowserTts,
-    offlineSttReady: browserWhisperReady,
-    browserWhisperCached: browserWhisperReady,
+    offlineSttReady: whisperCached,
+    browserWhisperCached: whisperCached,
     reason: !speechCtor && !hasMicApi ? 'Live dictation requires Chromium / Edge or MUXARO Desktop.' : undefined,
   };
 }
@@ -373,7 +417,6 @@ async function startLocalPcmVadCapture(
     }
 
     callbacks.onLifecycleChange?.('transcribing');
-    callbacks.onInterim('Transcribing privately on device…');
     try {
       let transcript = '';
       if (mode === 'desktop-whisper' && window.muxaroDesktop?.localPort) {
@@ -390,7 +433,9 @@ async function startLocalPcmVadCapture(
         transcript = String(json.text || '').trim();
       } else {
         const fn = await getBrowserOfflineWhisper();
-        if (!fn) throw new Error('In-browser offline speech engine failed to initialize.');
+        if (!fn) {
+          throw new Error(getLastBrowserWhisperError() || 'In-browser offline speech engine failed to initialize.');
+        }
         transcript = await fn(joined);
       }
 
@@ -398,7 +443,7 @@ async function startLocalPcmVadCapture(
       if (transcript) {
         callbacks.onFinal(transcript);
       } else {
-        callbacks.onError('Could not catch any clear words — please try again.', 'error');
+        callbacks.onError('Could not catch any clear words — please speak slightly closer and try again.', 'error');
       }
     } catch (err) {
       callbacks.onLifecycleChange?.('error');
@@ -497,7 +542,12 @@ export async function startVoiceCapture(
           await nativePlugin.addListener('voiceFinal', (ev: { text?: string }) => {
             cleanupAndroid();
             callbacks.onLifecycleChange?.('ready');
-            if (ev?.text?.trim()) callbacks.onFinal(ev.text.trim());
+            const finalText = ev?.text?.trim() || '';
+            if (finalText) {
+              callbacks.onFinal(finalText);
+            } else {
+              callbacks.onError('No clear speech detected — tap mic and try again.', 'error');
+            }
           })
         );
         handles.push(
@@ -533,18 +583,21 @@ export async function startVoiceCapture(
     return startLocalPcmVadCapture(liveTalkMode, callbacks, 'desktop-whisper');
   }
 
-  // 3. Cached In-Browser Offline Whisper (Transformers.js WebGPU / WASM)
-  if (browserWhisperReady) {
+  // 3. Cached In-Browser Offline Whisper OR non-Google browsers missing SpeechRecognition
+  const SpeechCtor = getSpeechCtor();
+  if (
+    browserWhisperReady ||
+    (!SpeechCtor && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function')
+  ) {
     return startLocalPcmVadCapture(liveTalkMode, callbacks, 'browser-whisper');
   }
 
-  // 4. Online Chromium SpeechRecognition fallback OR offer 1-tap Offline Voice activation
-  const SpeechCtor = getSpeechCtor();
+  // 4. Chromium SpeechRecognition + Parallel Local PCM Ring Buffer (seamless fallback for Vivaldi / Brave / Offline)
   if (!SpeechCtor) {
     if (caps.platform === 'desktop-exe') {
       callbacks.onLifecycleChange?.('unsupported');
       callbacks.onError(
-        'Offline speech pack not installed yet. Open Settings -> Voice & Offline Smarts to install Fast Offline Speech (~45 MB), or switch on In-Browser Offline Voice.',
+        'Offline speech pack not installed yet. Open Settings -> Voice & Offline Smarts to install Fast Offline Speech (~45 MB).',
         'unsupported'
       );
       return { stop: () => {} };
@@ -554,17 +607,76 @@ export async function startVoiceCapture(
     return { stop: () => {} };
   }
 
+  let micStream: MediaStream | null = null;
+  let audioCtx: AudioContext | null = null;
+  let processor: ScriptProcessorNode | null = null;
+  let mediaSource: MediaStreamAudioSourceNode | null = null;
+  const recorded16k: Float32Array[] = [];
+  let speechAudioDetected = false;
+  let speechStartAt = 0;
+
   if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
     callbacks.onLifecycleChange?.('requesting_permission');
     try {
-      const testStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      testStream.getTracks().forEach((t) => t.stop());
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
     } catch (permErr) {
       const name = permErr instanceof Error ? permErr.name : '';
       const stage: VoiceLifecycleState = name === 'NotAllowedError' ? 'denied' : 'error';
       callbacks.onLifecycleChange?.(stage);
-      callbacks.onError('Microphone permission denied or unavailable.', stage);
+      callbacks.onError(
+        name === 'NotAllowedError'
+          ? 'Microphone permission denied. Allow microphone access in browser site settings.'
+          : 'No working microphone input detected.',
+        stage
+      );
       return { stop: () => {} };
+    }
+  }
+
+  const cleanupMicPipeline = () => {
+    try {
+      processor?.disconnect();
+      mediaSource?.disconnect();
+    } catch {}
+    micStream?.getTracks().forEach((t) => t.stop());
+    if (audioCtx) void audioCtx.close().catch(() => {});
+    processor = null;
+    mediaSource = null;
+    micStream = null;
+    audioCtx = null;
+  };
+
+  if (micStream) {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioCtx = new AudioCtx();
+      mediaSource = audioCtx.createMediaStreamSource(micStream);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      processor.onaudioprocess = (ev) => {
+        if (!micStream) return;
+        const raw = ev.inputBuffer.getChannelData(0);
+        const pcm16k = downsampleBuffer(raw, audioCtx?.sampleRate || 48000, 16000);
+        if (recorded16k.length < 360) recorded16k.push(pcm16k);
+        let sumSq = 0;
+        for (let i = 0; i < pcm16k.length; i += 1) sumSq += pcm16k[i] * pcm16k[i];
+        const rms = Math.sqrt(sumSq / Math.max(1, pcm16k.length));
+        callbacks.onLevel?.(Math.min(1, rms * 11));
+        if (rms > 0.005) {
+          if (!speechAudioDetected) speechStartAt = Date.now();
+          speechAudioDetected = true;
+        }
+      };
+      mediaSource.connect(processor);
+      processor.connect(audioCtx.destination);
+    } catch {
+      cleanupMicPipeline();
     }
   }
 
@@ -575,8 +687,63 @@ export async function startVoiceCapture(
 
   let finalized = '';
   let manuallyStopped = false;
+  let receivedSpeechApiResult = false;
+  let fallbackTriggered = false;
+
+  const triggerWhisperFallback = async () => {
+    if (fallbackTriggered) return;
+    fallbackTriggered = true;
+    try {
+      rec.abort?.();
+    } catch {}
+    const capturedChunks = [...recorded16k];
+    cleanupMicPipeline();
+    callbacks.onStateChange(false);
+
+    const joined = concatFloat32(capturedChunks);
+    if (joined.length < 1600 || !speechAudioDetected) {
+      callbacks.onLifecycleChange?.('error');
+      callbacks.onError('No speech audio detected — check your microphone input device.', 'error');
+      return;
+    }
+
+    callbacks.onLifecycleChange?.('transcribing');
+    try {
+      const fn = await getBrowserOfflineWhisper();
+      if (!fn) {
+        throw new Error(getLastBrowserWhisperError() || 'Offline speech fallback could not initialize.');
+      }
+      const transcript = await fn(joined);
+      callbacks.onLifecycleChange?.('ready');
+      if (transcript) {
+        callbacks.onFinal(transcript);
+      } else {
+        callbacks.onError('Could not recognize clear words — please speak closer and try again.', 'error');
+      }
+    } catch (err) {
+      callbacks.onLifecycleChange?.('error');
+      callbacks.onError(
+        err instanceof Error ? err.message : 'Speech recognition is blocked in this browser.',
+        'error'
+      );
+    }
+  };
+
+  // Watchdog: browsers like Vivaldi/Brave expose webkitSpeechRecognition without Google keys and hang silently
+  const watchdogId = setInterval(() => {
+    if (manuallyStopped || fallbackTriggered || receivedSpeechApiResult) {
+      clearInterval(watchdogId);
+      return;
+    }
+    if (speechAudioDetected && speechStartAt > 0 && Date.now() - speechStartAt > 2800) {
+      clearInterval(watchdogId);
+      void triggerWhisperFallback();
+    }
+  }, 500);
 
   rec.onresult = (ev) => {
+    receivedSpeechApiResult = true;
+    clearInterval(watchdogId);
     let interim = '';
     for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
       const item = ev.results[i];
@@ -584,35 +751,56 @@ export async function startVoiceCapture(
       if (item.isFinal) finalized += `${txt} `;
       else interim += txt;
     }
-    callbacks.onLevel?.(0.55);
     if (interim) callbacks.onInterim(`${finalized}${interim}`.trim());
     if (finalized.trim() && !interim) {
-      callbacks.onFinal(finalized.trim());
-      if (liveTalkMode) finalized = '';
+      const committed = finalized.trim();
+      finalized = '';
+      cleanupMicPipeline();
+      callbacks.onFinal(committed);
     }
   };
 
   rec.onerror = (ev) => {
+    clearInterval(watchdogId);
+    if (fallbackTriggered) return;
     if (manuallyStopped && ev?.error === 'aborted') return;
-    if (ev?.error === 'network') {
-      const hint =
-        caps.platform === 'desktop-exe'
-          ? 'Browser cloud dictation is offline. Install "Fast Offline Speech (~45 MB)" in Engine Settings for 100% offline dictation.'
-          : 'Cloud dictation is unreachable offline.';
-      callbacks.onLifecycleChange?.('error');
-      callbacks.onStateChange(false);
-      callbacks.onError(hint, 'error');
+    if (
+      (ev?.error === 'network' || ev?.error === 'service-not-allowed' || ev?.error === 'language-not-supported') &&
+      recorded16k.length > 0 &&
+      speechAudioDetected
+    ) {
+      void triggerWhisperFallback();
       return;
     }
+    if (ev?.error === 'network' || ev?.error === 'service-not-allowed') {
+      void triggerWhisperFallback();
+      return;
+    }
+    cleanupMicPipeline();
     callbacks.onLifecycleChange?.('error');
     callbacks.onStateChange(false);
     callbacks.onError(ev?.message || `Voice input paused (${ev?.error || 'unknown'}).`, 'error');
   };
 
   rec.onend = () => {
+    clearInterval(watchdogId);
+    if (fallbackTriggered) return;
+    if (finalized.trim()) {
+      const committed = finalized.trim();
+      finalized = '';
+      cleanupMicPipeline();
+      callbacks.onStateChange(false);
+      callbacks.onLifecycleChange?.('ready');
+      callbacks.onFinal(committed);
+      return;
+    }
+    if (!manuallyStopped && speechAudioDetected && !receivedSpeechApiResult) {
+      void triggerWhisperFallback();
+      return;
+    }
+    cleanupMicPipeline();
     callbacks.onStateChange(false);
     callbacks.onLifecycleChange?.('ready');
-    if (finalized.trim() && !liveTalkMode) callbacks.onFinal(finalized.trim());
   };
 
   try {
@@ -620,14 +808,22 @@ export async function startVoiceCapture(
     callbacks.onLifecycleChange?.('listening');
     callbacks.onStateChange(true);
   } catch (err) {
-    callbacks.onLifecycleChange?.('error');
-    callbacks.onStateChange(false);
-    callbacks.onError(err instanceof Error ? err.message : 'Unable to start speech capture.', 'error');
+    clearInterval(watchdogId);
+    if (micStream) {
+      void triggerWhisperFallback();
+    } else {
+      cleanupMicPipeline();
+      callbacks.onLifecycleChange?.('error');
+      callbacks.onStateChange(false);
+      callbacks.onError(err instanceof Error ? err.message : 'Unable to start speech capture.', 'error');
+    }
   }
 
   return {
     stop: () => {
       manuallyStopped = true;
+      clearInterval(watchdogId);
+      cleanupMicPipeline();
       try {
         rec.stop();
       } catch {
@@ -635,6 +831,33 @@ export async function startVoiceCapture(
           rec.abort?.();
         } catch {}
       }
+      callbacks.onStateChange(false);
+    },
+    finishAndTranscribe: () => {
+      clearInterval(watchdogId);
+      if (finalized.trim()) {
+        manuallyStopped = true;
+        cleanupMicPipeline();
+        try {
+          rec.stop();
+        } catch {}
+        const committed = finalized.trim();
+        finalized = '';
+        callbacks.onStateChange(false);
+        callbacks.onLifecycleChange?.('ready');
+        callbacks.onFinal(committed);
+        return;
+      }
+      if (!receivedSpeechApiResult && recorded16k.length > 0 && speechAudioDetected) {
+        manuallyStopped = true;
+        void triggerWhisperFallback();
+        return;
+      }
+      manuallyStopped = true;
+      cleanupMicPipeline();
+      try {
+        rec.stop();
+      } catch {}
       callbacks.onStateChange(false);
     },
   };
@@ -724,17 +947,29 @@ export async function speakAssistantConfirmation(
       return;
     }
 
-    // Standard browser Web Speech fallback
+    // Standard browser Web Speech fallback with safety timeout so cancelled utterances never hang Promises
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       for (const sentence of sentences) {
         if (speechQueueAborted) break;
         await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(watchdog);
+            resolve();
+          };
+          const watchdog = setTimeout(finish, Math.max(4000, sentence.length * 95));
           const utter = new SpeechSynthesisUtterance(sentence);
           utter.rate = 1.04;
-          utter.onend = () => resolve();
-          utter.onerror = () => resolve();
-          window.speechSynthesis.speak(utter);
+          utter.onend = finish;
+          utter.onerror = finish;
+          try {
+            window.speechSynthesis.speak(utter);
+          } catch {
+            finish();
+          }
         });
       }
     }

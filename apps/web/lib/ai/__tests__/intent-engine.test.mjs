@@ -166,3 +166,131 @@ test('requires voice confirmation handshake on voice-triggered destructive PDF r
   assert.equal(res.kind, 'pdf_recipe');
   assert.equal(res.requiresHandshake, true);
 });
+
+test('routes PDF to Excel and convert to PDF accurately even with stale video memory', () => {
+  const vid = fakeFile('Sample.mp4', 'video/mp4');
+  const staleMemory = {
+    entities: [{ id: 'v1', file: vid, domain: 'video', attachedAt: 1 }],
+    activeEntityId: 'v1',
+  };
+
+  const xlNoFile = resolveAgentIntent({
+    rawText: 'convert PDF to Excel',
+    composerAttachments: [],
+    memory: staleMemory,
+  });
+  assert.equal(xlNoFile.kind, 'make_excel');
+  assert.equal(xlNoFile.mode, 'from_pdf');
+
+  const toPdf = resolveAgentIntent({
+    rawText: 'convert to PDF',
+    composerAttachments: [],
+    memory: staleMemory,
+  });
+  assert.equal(toPdf.kind, 'convert_to_pdf');
+});
+
+test('routes make the excel directly and builds multi-phase plan awaiting allow', () => {
+  const directXl = resolveAgentIntent({
+    rawText: 'make the excel for monthly budget',
+    composerAttachments: [],
+    memory: { entities: [] },
+  });
+  assert.equal(directXl.kind, 'make_excel');
+  assert.equal(directXl.mode, 'from_prompt');
+
+  const pdf = fakeFile('Invoice-Jan.pdf', 'application/pdf');
+  const phased = resolveAgentIntent({
+    rawText: 'first redact personal info then convert this pdf to excel',
+    composerAttachments: [pdf],
+    memory: {
+      entities: [{ id: 'p1', file: pdf, domain: 'pdf', attachedAt: 1 }],
+      activeEntityId: 'p1',
+    },
+  });
+  assert.equal(phased.kind, 'multi_phase_plan');
+  assert.equal(phased.plan.requiresAllow, true);
+  assert.ok(phased.plan.steps.length >= 2);
+
+  const compoundNoFile = resolveAgentIntent({
+    rawText: 'convert PDF to Excel and compress it',
+    composerAttachments: [],
+    memory: { entities: [] },
+  });
+  assert.equal(compoundNoFile.kind, 'multi_phase_plan');
+  assert.equal(compoundNoFile.plan.requiresAllow, true);
+  assert.ok(compoundNoFile.plan.steps.length >= 2);
+
+  const allowNorm = normalizeUserUtterance('allow');
+  assert.equal(allowNorm.isAffirmation, true);
+});
+
+test('never routes attached .docx "compress" into PDF recipe or video crop', () => {
+  const docx = fakeFile(
+    'Subhransu_Nayak_Resume.docx',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    39720
+  );
+  const res = resolveAgentIntent({
+    rawText: 'compress',
+    composerAttachments: [docx],
+    memory: {
+      entities: [{ id: 'd1', file: docx, domain: 'document', attachedAt: 1 }],
+      activeEntityId: 'd1',
+    },
+  });
+  assert.equal(res.kind, 'document_compress');
+  assert.equal(res.targetPdfOutput, false);
+  assert.equal(res.targetFile.name, 'Subhransu_Nayak_Resume.docx');
+
+  const resPdf = resolveAgentIntent({
+    rawText: 'compress to pdf',
+    composerAttachments: [],
+    memory: {
+      entities: [{ id: 'd1', file: docx, domain: 'document', attachedAt: 1 }],
+      activeEntityId: 'd1',
+    },
+  });
+  assert.equal(resPdf.kind, 'document_compress');
+  assert.equal(resPdf.targetPdfOutput, true);
+});
+
+test('routes nuanced AI resume review requests to active LLM + Context Compiler rather than static shortcuts', () => {
+  const docx = fakeFile(
+    'Subhransu_Nayak_Resume.docx',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    39720
+  );
+  const res = resolveAgentIntent({
+    rawText: 'review my resume, summarize my AI experience, and suggest improvements',
+    composerAttachments: [docx],
+    preferGenerativeAi: true,
+    memory: {
+      entities: [{ id: 'd1', file: docx, domain: 'document', attachedAt: 1 }],
+      activeEntityId: 'd1',
+    },
+  });
+  assert.equal(res.kind, 'qa_or_chat');
+  assert.equal(res.targetFile?.name, 'Subhransu_Nayak_Resume.docx');
+});
+
+test('routes image compression to image compressor and bare compress with no file to format clarification', () => {
+  const img = fakeFile('diagram.png', 'image/png', 240_000);
+  const imgRes = resolveAgentIntent({
+    rawText: 'compress',
+    composerAttachments: [img],
+    memory: {
+      entities: [{ id: 'i1', file: img, domain: 'image', attachedAt: 1 }],
+      activeEntityId: 'i1',
+    },
+  });
+  assert.equal(imgRes.kind, 'tool_launch');
+  assert.equal(imgRes.tool.domain, 'image');
+
+  const bareRes = resolveAgentIntent({
+    rawText: 'compress',
+    composerAttachments: [],
+    memory: { entities: [] },
+  });
+  assert.equal(bareRes.kind, 'clarification');
+});

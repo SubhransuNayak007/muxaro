@@ -97,10 +97,15 @@ type EmbedFn = (text: string) => Promise<number[]>;
 
 let extractorPromise: Promise<EmbedFn | null> | null = null;
 let encoderStatus: 'unloaded' | 'loading' | 'ready-webgpu' | 'ready-wasm' | 'fallback' = 'unloaded';
+let lastSemanticError: string | null = null;
 let cachedRouteVectors: Map<string, number[][]> | null = null;
 
 export function getSemanticEncoderStatus(): string {
   return encoderStatus;
+}
+
+export function getLastSemanticEncoderError(): string | null {
+  return lastSemanticError;
 }
 
 function dotCosine(a: number[], b: number[]): number {
@@ -136,6 +141,7 @@ export async function getOfflineEmbeddingFn(allowModelDownload = true): Promise<
   if (extractorPromise) return extractorPromise;
   if (!allowModelDownload) return null;
 
+  lastSemanticError = null;
   encoderStatus = 'loading';
   extractorPromise = (async () => {
     try {
@@ -154,8 +160,10 @@ export async function getOfflineEmbeddingFn(allowModelDownload = true): Promise<
         const res = await pipe(text, { pooling: 'mean', normalize: true });
         return Array.from(res.data as Float32Array);
       };
-    } catch {
+    } catch (err) {
+      lastSemanticError = err instanceof Error ? err.message : 'Semantic embeddings model download failed.';
       encoderStatus = 'fallback';
+      extractorPromise = null;
       return null;
     }
   })();

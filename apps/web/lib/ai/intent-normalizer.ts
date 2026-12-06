@@ -181,7 +181,9 @@ export function normalizeUserUtterance(rawInput: string): NormalizedUtterance {
   if (!extractedSizeMb && /\bdiscord\b/i.test(normalizedEnglish)) extractedSizeMb = 10;
   if (!extractedSizeMb && /\bwhatsapp\b/i.test(normalizedEnglish)) extractedSizeMb = 16;
 
-  const fmtMatch = normalizedEnglish.match(/\b(mp3|flac|wav|aac|ogg|m4a|mp4|mkv|mov|webm|docx|pdf|png|jpg|csv)\b/i);
+  const fmtMatch = normalizedEnglish.match(
+    /\b(mp3|flac|wav|aac|ogg|m4a|mp4|mkv|mov|webm|docx|word|xlsx|xls|excel|pdf|png|jpg|jpeg|webp|avif|svg|csv)\b/i
+  );
   const extractedFormat = fmtMatch ? fmtMatch[1].toLowerCase() : undefined;
 
   let extractedAspect: NormalizedUtterance['extractedAspect'];
@@ -211,7 +213,7 @@ export function normalizeUserUtterance(rawInput: string): NormalizedUtterance {
       normalizedEnglish
     ) || Boolean(ordinalRef === 'previous_output');
 
-  const isAffirmation = /^(?:yes|yeah|yep|yup|sure|go\s*ahead|do\s*it|proceed|confirm|ok|okay|haan|kar\s*do)[!.\s]*$/i.test(
+  const isAffirmation = /^(?:yes|yeah|yep|yup|sure|allow|allowed|allow\s*(?:&|and)?\s*run|start|run(?:\s*it)?|execute|go\s*ahead|do\s*it|proceed|confirm|ok|okay|haan|kar\s*do)[!.\s]*$/i.test(
     cleaned
   );
   const isNegation = /^(?:no|nope|cancel|stop|don'?t|abort|wait|ruko|mat\s*karo)[!.\s]*$/i.test(cleaned);

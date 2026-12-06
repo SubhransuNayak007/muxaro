@@ -6,6 +6,13 @@ import {
   type WorkspaceMemorySnapshot,
 } from './workspace-memory.ts';
 import { planRecipeFromPrompt } from './recipe-planner.ts';
+import {
+  buildOfflineMultiPhasePlan,
+  isExplicitMultiPhaseRequest,
+  matchStudioToolIntent,
+  type MatchedStudioTool,
+  type OfflineMultiPhasePlan,
+} from './multiphase-planner.ts';
 import type { AgentRecipeStep, ClarificationOption, ThoughtTraceStep } from './types.ts';
 
 export type QuickActionKind = 'summarize' | 'hide-info' | 'tables' | 'mindmap' | 'audio' | 'action-items';
@@ -87,6 +94,47 @@ export type ResolvedIntent =
       confidence: number;
     }
   | {
+      kind: 'make_excel';
+      mode: 'from_pdf' | 'from_prompt';
+      targetFile?: File;
+      prompt: string;
+      needsOcrFirst: boolean;
+      trace: ThoughtTraceStep[];
+      confidence: number;
+    }
+  | {
+      kind: 'convert_to_pdf';
+      targetFile?: File;
+      sourceType: 'docx' | 'pptx' | 'image' | 'text' | 'unknown';
+      prompt: string;
+      trace: ThoughtTraceStep[];
+      confidence: number;
+    }
+  | {
+      kind: 'document_compress';
+      targetFile: File;
+      targetPdfOutput: boolean;
+      prompt: string;
+      trace: ThoughtTraceStep[];
+      confidence: number;
+    }
+  | {
+      kind: 'multi_phase_plan';
+      plan: OfflineMultiPhasePlan;
+      targetFile?: File;
+      prompt: string;
+      trace: ThoughtTraceStep[];
+      confidence: number;
+    }
+  | {
+      kind: 'tool_launch';
+      tool: MatchedStudioTool;
+      targetFile?: File;
+      prompt: string;
+      trace: ThoughtTraceStep[];
+      confidence: number;
+    }
+  | {
       kind: 'qa_or_chat';
       question: string;
       targetFile?: File;
@@ -106,6 +154,7 @@ export interface IntentRoutingContext {
   composerAttachments: File[];
   fromVoice?: boolean;
   semanticCandidates?: SemanticCandidate[];
+  preferGenerativeAi?: boolean;
 }
 
 function buildTrace(
@@ -251,11 +300,14 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     }
   }
 
-  // 5. Image batch -> Validated PDF
+  // 5. Image batch -> Validated PDF (only when explicitly asking for PDF conversion/OCR/bundle or empty prompt)
   const attachedImages = ctx.composerAttachments.filter(
     (f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|bmp|svg|heic|tif|tiff)$/i.test(f.name)
   );
-  if (attachedImages.length > 0 || (domain === 'image' && primary)) {
+  const wantsImageToPdf =
+    !text.trim() ||
+    /\b(pdf|convert|merge|combine|bundle|make\s+pdf|ocr|searchable|scan|document)\b/i.test(text);
+  if ((attachedImages.length > 0 || (domain === 'image' && primary)) && wantsImageToPdf) {
     const imgs = attachedImages.length > 0 ? attachedImages : [primary!.file];
     return {
       kind: 'images_to_pdf',
@@ -263,6 +315,140 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
       withOcrAndSummary: /\b(ocr|searchable|summar|study|read|note|chapter|extract)\b/i.test(text),
       trace: buildTrace(normalized, primary, [`Bundling ${imgs.length} image(s) into PDF`]),
       confidence: 0.95,
+    };
+  }
+
+  // 5b. Explicit Document / Spreadsheet / Studio Conversion Intents (strictly isolated from Audio/Video!)
+  const explicitDocOrSheetPrompt =
+    /\b(excel|xlsx|xls|spreadsheet|workbook|word|docx?|pptx?|powerpoint|pdf\s*(?:to|into|->)|(?:word|docx?|excel|xlsx?|pptx?|html|markdown|csv)\s*(?:to|into|->)\s*pdf|convert\s+(?:this\s+|it\s+|a\s+|file\s+)?to\s*pdf|make\s+(?:the\s+|a\s+)?(?:excel|spreadsheet|workbook|pdf)|create\s+(?:a\s+|the\s+)?(?:excel|spreadsheet|workbook))\b/i.test(
+      text
+    );
+
+  const attachedDocx = [...ctx.composerAttachments, ...ctx.memory.entities.map((e) => e.file)].find((f) =>
+    /\.docx?$/i.test(f.name)
+  );
+  const attachedPptx = [...ctx.composerAttachments, ...ctx.memory.entities.map((e) => e.file)].find((f) =>
+    /\.pptx?$/i.test(f.name)
+  );
+  const attachedPlainDoc = [...ctx.composerAttachments, ...ctx.memory.entities.map((e) => e.file)].find((f) =>
+    /\.(txt|md|markdown|csv|html?|htm)$/i.test(f.name)
+  );
+  const activePdfEntity =
+    domain === 'pdf' && primary
+      ? primary
+      : ctx.memory.entities.find((e) => e.domain === 'pdf' && !e.isOutput);
+  const scannedPages = activePdfEntity?.pdfMeta?.scannedPagesCount || 0;
+
+  // Explicit multi-phase plan (non-video or PDF->Excel multi-step): "Phase 1... Phase 2... Allow?"
+  if (
+    isExplicitMultiPhaseRequest(text) &&
+    (domain !== 'video' && domain !== 'audio' || explicitDocOrSheetPrompt)
+  ) {
+    const plan = buildOfflineMultiPhasePlan(text, {
+      hasPdf: Boolean(activePdfEntity),
+      hasImage: attachedImages.length > 0 || domain === 'image',
+      hasDocx: Boolean(attachedDocx),
+      hasPptx: Boolean(attachedPptx),
+      scannedPagesCount: scannedPages,
+    });
+    if (plan) {
+      return {
+        kind: 'multi_phase_plan',
+        plan,
+        targetFile: activePdfEntity?.file || attachedDocx || attachedPptx || attachedImages[0] || primary?.file,
+        prompt: normalized.cleaned,
+        trace: buildTrace(
+          normalized,
+          activePdfEntity || primary,
+          plan.steps.map((s) => `${s.phaseLabel}: ${s.title}`)
+        ),
+        confidence: 0.94,
+      };
+    }
+  }
+
+  // Excel / Spreadsheet Creation or PDF -> Excel Conversion
+  const isPdfToExcel =
+    /\b(pdf\s*(?:to|into|->)\s*(?:excel|xlsx|csv|spreadsheet)|convert\b.*\bpdf\b.*\b(?:excel|xlsx|csv|spreadsheet)|(?:extract|pull|export)\b.*\b(?:tables?|data)\b.*\b(?:excel|xlsx))\b/i.test(
+      text
+    );
+  const isCreateExcel =
+    /\b(make|create|build|generate|write|prepare|draft|open)\b.*\b(excel|xlsx|spreadsheet|workbook|sheet)\b|\b(make\s+(?:the\s+)?excel|create\s+excel|new\s+excel)\b/i.test(
+      text
+    ) && !/\b(excel|xlsx|xls|csv)\s*(?:to|into|->)\s*pdf\b/i.test(text);
+
+  if (isPdfToExcel || isCreateExcel) {
+    const mode = isPdfToExcel || Boolean(activePdfEntity && /\b(this|attached|from\s+pdf|document|extract)\b/i.test(text))
+      ? 'from_pdf'
+      : 'from_prompt';
+    return {
+      kind: 'make_excel',
+      mode,
+      targetFile: mode === 'from_pdf' ? activePdfEntity?.file : undefined,
+      prompt: normalized.cleaned,
+      needsOcrFirst: Boolean(mode === 'from_pdf' && activePdfEntity && scannedPages > 0),
+      trace: buildTrace(
+        normalized,
+        mode === 'from_pdf' ? activePdfEntity : undefined,
+        [
+          mode === 'from_pdf'
+            ? activePdfEntity
+              ? 'Extracting tables into Excel (.xlsx) offline'
+              : 'Preparing PDF to Excel workflow'
+            : 'Building structured Excel (.xlsx) workbook offline',
+        ]
+      ),
+      confidence: 0.96,
+    };
+  }
+
+  // Convert to PDF (Word / PPTX / Excel / Images / HTML / generic "convert to pdf")
+  const wantsConvertToPdf =
+    (/\b(convert\b.*\b(?:to|into)\s*pdf|(?:word|docx?|doc|excel|xlsx?|xls|csv|pptx?|ppt|html|markdown|md|txt|text)\s*(?:to|into|->)\s*pdf|convert\s+(?:this\s+|it\s+|a\s+|file\s+)?to\s+pdf|to\s+pdf)\b/i.test(
+      text
+    ) &&
+      !/\bpdf\s*(?:to|into|->)\b/i.test(text) &&
+      !/\b(video|audio|mp3|mp4|wav|clip|transcript|voice|podcast|recording)\b/i.test(text) &&
+      !/\b(compress|shrink|reduce\s*(?:file\s*)?size|smaller|optimize\s*size)\b/i.test(text));
+
+  if (wantsConvertToPdf) {
+    if (attachedDocx) {
+      return {
+        kind: 'convert_to_pdf',
+        targetFile: attachedDocx,
+        sourceType: 'docx',
+        prompt: normalized.cleaned,
+        trace: buildTrace(normalized, primary, ['Converting Word (.docx) to PDF offline']),
+        confidence: 0.96,
+      };
+    }
+    if (attachedPptx) {
+      return {
+        kind: 'convert_to_pdf',
+        targetFile: attachedPptx,
+        sourceType: 'pptx',
+        prompt: normalized.cleaned,
+        trace: buildTrace(normalized, primary, ['Converting PowerPoint (.pptx) to PDF offline']),
+        confidence: 0.96,
+      };
+    }
+    if (attachedPlainDoc) {
+      return {
+        kind: 'convert_to_pdf',
+        targetFile: attachedPlainDoc,
+        sourceType: 'text',
+        prompt: normalized.cleaned,
+        trace: buildTrace(normalized, primary, [`Rendering ${attachedPlainDoc.name} into clean PDF`]),
+        confidence: 0.94,
+      };
+    }
+    return {
+      kind: 'convert_to_pdf',
+      targetFile: undefined,
+      sourceType: 'unknown',
+      prompt: normalized.cleaned,
+      trace: buildTrace(normalized, undefined, ['Preparing document to PDF converter options']),
+      confidence: 0.93,
     };
   }
 
@@ -278,8 +464,8 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  // 7. Media / Video / Audio Pipelines (including Multi-Step Media & Cross-Domain Media->PDF!)
-  if (primary && (domain === 'video' || domain === 'audio')) {
+  // 7. Media / Video / Audio Pipelines (STRICTLY guard against explicit Document/PDF/Excel prompts!)
+  if (primary && (domain === 'video' || domain === 'audio') && !explicitDocOrSheetPrompt) {
     const steps: MediaPipelineStep[] = [];
     const wantsCrossNotesPdf =
       /\b(notes|pdf|transcript|transcribe|summarize\s*(?:it|this|to\s*pdf)|study\s*notes)\b/i.test(text);
@@ -453,13 +639,71 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  // 9. Quick PDF Actions & Compound PDF Recipes (multi-step recipes always win over single shortcuts!)
-  const scannedPages = primary?.pdfMeta?.scannedPagesCount || 0;
-  const needsOcrFirst = Boolean(domain === 'pdf' && scannedPages > 0);
-  const plannedSteps = planRecipeFromPrompt(text, { scannedPagesCount: scannedPages });
-  const isCompoundRecipe = plannedSteps.length >= 2;
+  // 9. Document & Image Compression (never hijack non-PDF files into "Choose a PDF file")
+  if (
+    primary &&
+    domain === 'document' &&
+    /\b(compress|shrink|reduce\s*(?:file\s*)?size|smaller|make\s*small|optimize\s*size|lightweight)\b/i.test(text) &&
+    !/\b(merge|redact|watermark|sign|password|encrypt|split|rotate)\b/i.test(text)
+  ) {
+    const wantsPdfOut = /\bpdf\b/i.test(text);
+    return {
+      kind: 'document_compress',
+      targetFile: primary.file,
+      targetPdfOutput: wantsPdfOut,
+      prompt: normalized.cleaned,
+      trace: buildTrace(
+        normalized,
+        primary,
+        [
+          wantsPdfOut
+            ? `Converting ${primary.file.name} to compressed PDF locally`
+            : `Compressing ${primary.file.name} cleanly without converting to video or forcing PDF`,
+        ]
+      ),
+      confidence: 0.94,
+    };
+  }
 
-  if (!isCompoundRecipe && /\b(hide\s*personal|black\s*out|redact|sensitive\s*info|pii|(?:hide|remove)\s+(?:my\s+)?(?:phone|aadhaar|card|email))\b/i.test(text)) {
+  if (
+    primary &&
+    domain === 'image' &&
+    /\b(compress|shrink|reduce\s*(?:file\s*)?size|smaller|optimize)\b/i.test(text)
+  ) {
+    return {
+      kind: 'tool_launch',
+      tool: {
+        title: 'Compress Image',
+        href: '/tools/image/compress?handoff=1',
+        domain: 'image',
+        description: `Shrink ${primary.file.name} size locally while preserving image crispness.`,
+      },
+      targetFile: primary.file,
+      prompt: normalized.cleaned,
+      trace: buildTrace(normalized, primary, [`Prepared image compression for ${primary.file.name}`]),
+      confidence: 0.93,
+    };
+  }
+
+  // Nuanced AI questions/reviews/rewrites should go straight to the active generative AI + Context Compiler + RAG
+  const hasNuancedAiAsk = Boolean(
+    ctx.preferGenerativeAi &&
+      /\b(review|critique|improve|tailor|suggest|rewrite|rephrase|feedback|recommend|evaluate|explain|why|how|compare|ats|score|fix|edit|update|add|change|tell\s+me|what\s+is)\b/i.test(
+        text
+      )
+  );
+
+  // Quick PDF / Document Actions & Compound PDF Recipes (scoped strictly to valid file domains)
+  const allowPdfPlan = domain === 'pdf' || (!primary && (!domain || domain !== 'document'));
+  const plannedSteps =
+    allowPdfPlan && !hasNuancedAiAsk
+      ? planRecipeFromPrompt(text, { scannedPagesCount: scannedPages })
+      : [];
+  const isCompoundRecipe = plannedSteps.length >= 2;
+  const needsOcrFirst = Boolean(domain === 'pdf' && scannedPages > 0);
+  const canQuickDocAction = Boolean(primary && (domain === 'pdf' || (domain === 'document' && !hasNuancedAiAsk)));
+
+  if (!isCompoundRecipe && !hasNuancedAiAsk && /\b(hide\s*personal|black\s*out|redact|sensitive\s*info|pii|(?:hide|remove)\s+(?:my\s+)?(?:phone|aadhaar|card|email))\b/i.test(text) && (domain !== 'image' && domain !== 'video' && domain !== 'audio')) {
     return {
       kind: 'pdf_quick_action',
       action: 'hide-info',
@@ -475,7 +719,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  if (!isCompoundRecipe && /\b(extract\s*tables?|to\s*csv|to\s*excel|spreadsheet|tabular)\b/i.test(text)) {
+  if (!isCompoundRecipe && !hasNuancedAiAsk && /\b(extract\s*tables?|to\s*csv|to\s*excel|spreadsheet|tabular)\b/i.test(text)) {
     return {
       kind: 'pdf_quick_action',
       action: 'tables',
@@ -487,7 +731,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  if (!isCompoundRecipe && /\b(mind\s*map|topic\s*map|visual\s*outline|outline\s*tree)\b/i.test(text)) {
+  if (!isCompoundRecipe && !hasNuancedAiAsk && /\b(mind\s*map|topic\s*map|visual\s*outline|outline\s*tree)\b/i.test(text)) {
     return {
       kind: 'pdf_quick_action',
       action: 'mindmap',
@@ -499,7 +743,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  if (!isCompoundRecipe && /\b(audio\s*(?:summary|briefing|overview)|listen|read\s*aloud|podcast)\b/i.test(text)) {
+  if (!isCompoundRecipe && !hasNuancedAiAsk && /\b(audio\s*(?:summary|briefing|overview)|listen|read\s*aloud|podcast)\b/i.test(text)) {
     return {
       kind: 'pdf_quick_action',
       action: 'audio',
@@ -511,7 +755,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  if (!isCompoundRecipe && /\b(action\s*items|risks|deadlines|obligations|clauses)\b/i.test(text) && primary && domain === 'pdf') {
+  if (!isCompoundRecipe && !hasNuancedAiAsk && /\b(action\s*items|risks|deadlines|obligations|clauses)\b/i.test(text) && canQuickDocAction && primary) {
     return {
       kind: 'pdf_quick_action',
       action: 'action-items',
@@ -523,12 +767,13 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  // Standalone Summarize request when a PDF is active
+  // Standalone Summarize request when a PDF or extracted Document (.docx/.pptx/.md/.txt) is active
   if (
     !isCompoundRecipe &&
+    !hasNuancedAiAsk &&
     /\b(summarize|summary|tldr|tl;dr|key\s*points|overview|main\s*takeaways|highlights)\b/i.test(text) &&
-    primary &&
-    domain === 'pdf'
+    canQuickDocAction &&
+    primary
   ) {
     return {
       kind: 'pdf_quick_action',
@@ -545,20 +790,50 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
+  // Bare "compress" with no file attached -> clarify format instead of assuming PDF
+  if (!primary && plannedSteps.length === 1 && plannedSteps[0].toolId === 'compress_pdf' && !/\bpdf\b/i.test(text)) {
+    return {
+      kind: 'clarification',
+      promptQuestion: 'What type of file would you like to compress?',
+      options: [
+        { id: 'cmp-attach', label: 'Attach File to Compress', promptText: '__pick_file__:auto' },
+        { id: 'cmp-vid', label: 'Open Video Compressor', promptText: '', href: '/tools/video-compressor' },
+        { id: 'cmp-pdf', label: 'Open PDF Compressor', promptText: '', href: '/tools/pdf/compress' },
+        { id: 'cmp-img', label: 'Open Image Compressor', promptText: '', href: '/tools/image/compress' },
+      ],
+      trace: buildTrace(normalized, undefined, ['No file attached — asking target format for compression']),
+      confidence: 0.85,
+    };
+  }
+
   // 10. Compound PDF Editing Recipe (with automatic scanned-page OCR insertion!)
-  if (plannedSteps.length > 0) {
+  if (plannedSteps.length > 0 && (!primary || domain === 'pdf')) {
     const hasDestructive = plannedSteps.some((s) => s.destructive);
+    const wantsPlanConfirm = Boolean(ctx.fromVoice && hasDestructive) || isExplicitMultiPhaseRequest(text);
     return {
       kind: 'pdf_recipe',
       targetFile: primary?.file,
       steps: plannedSteps,
-      requiresHandshake: Boolean(ctx.fromVoice && hasDestructive),
+      requiresHandshake: wantsPlanConfirm,
       trace: buildTrace(
         normalized,
         primary,
-        [`Prepared ${plannedSteps.length}-step PDF plan${hasDestructive ? ' (confirmation gated)' : ''}`]
+        [`Prepared ${plannedSteps.length}-step PDF plan${wantsPlanConfirm ? ' (awaiting Allow)' : ''}`]
       ),
       confidence: 0.9,
+    };
+  }
+
+  // 10b. Direct Offline Studio Tool Resolution (skip when user asked a nuanced generative AI question with active LLM)
+  const matchedTool = hasNuancedAiAsk ? null : matchStudioToolIntent(text);
+  if (matchedTool) {
+    return {
+      kind: 'tool_launch',
+      tool: matchedTool,
+      targetFile: primary?.file,
+      prompt: normalized.cleaned,
+      trace: buildTrace(normalized, primary, [`Matched ${matchedTool.title} workspace (${matchedTool.href})`]),
+      confidence: 0.92,
     };
   }
 

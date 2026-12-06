@@ -1,17 +1,3 @@
-import {
-  addPageNumbersToPdf,
-  addWatermarkToPdf,
-  compressPdfSmart,
-  detectBlankPages,
-  removeBlankPagesFromPdf,
-  repairPdfMultiEngine,
-  rotatePdfPages,
-  sanitizePdfDeep,
-} from '@/lib/pdf/pdf-document';
-import { loadPdfJsDocument } from '@/lib/pdf/pdf-browser';
-import { runPdfOcr } from '@/lib/pdf/ocr-engine';
-import { pdfToDocxRich, pdfToImagesZip } from '@/lib/pdf/office-convert';
-import { protectPdfWithQpdf } from '@/lib/pdf/qpdf-browser';
 import { sanitizeFilenameStem } from '@/lib/pdf/errors';
 import { applyDestructivePiiRedaction, scanPdfForPii } from './pii-detector';
 import { allTablesToJson, extractTablesFromPdf, tableToCsv } from './table-extractor';
@@ -48,6 +34,7 @@ export async function executeAgentRecipe(
     try {
       switch (step.toolId) {
         case 'ocr_pdf': {
+          const { runPdfOcr } = await import('@/lib/pdf/ocr-engine');
           const ocr = await runPdfOcr(
             currentFile,
             {
@@ -63,6 +50,7 @@ export async function executeAgentRecipe(
           break;
         }
         case 'remove_blank_pages': {
+          const { detectBlankPages, removeBlankPagesFromPdf } = await import('@/lib/pdf/pdf-document');
           const check = await detectBlankPages(currentFile, 0.0005, undefined, signal);
           if (check.blankPages.length > 0 && check.blankPages.length < check.totalPages) {
             const res = await removeBlankPagesFromPdf(currentFile, check.blankPages, undefined, signal);
@@ -85,6 +73,7 @@ export async function executeAgentRecipe(
           break;
         }
         case 'sanitize_metadata': {
+          const { sanitizePdfDeep } = await import('@/lib/pdf/pdf-document');
           const res = await sanitizePdfDeep(currentFile, {
             stripJavaScript: true,
             stripEmbeddedFiles: true,
@@ -97,6 +86,10 @@ export async function executeAgentRecipe(
         }
         case 'rotate_pages': {
           const deg = Number(step.params.degrees || 90);
+          const [{ loadPdfJsDocument }, { rotatePdfPages }] = await Promise.all([
+            import('@/lib/pdf/pdf-browser'),
+            import('@/lib/pdf/pdf-document'),
+          ]);
           const pdf = await loadPdfJsDocument(currentFile);
           const total = pdf.numPages;
           await pdf.destroy().catch(() => {});
@@ -109,6 +102,7 @@ export async function executeAgentRecipe(
         }
         case 'add_watermark': {
           const text = String(step.params.text || 'CONFIDENTIAL').trim() || 'CONFIDENTIAL';
+          const { addWatermarkToPdf } = await import('@/lib/pdf/pdf-document');
           const res = await addWatermarkToPdf(currentFile, {
             kind: 'text',
             text,
@@ -124,6 +118,7 @@ export async function executeAgentRecipe(
           break;
         }
         case 'add_page_numbers': {
+          const { addPageNumbersToPdf } = await import('@/lib/pdf/pdf-document');
           const res = await addPageNumbersToPdf(currentFile, {
             format: String(step.params.format || 'Page {page} of {total}'),
             position: 'bottom-center',
@@ -138,6 +133,7 @@ export async function executeAgentRecipe(
         }
         case 'compress_pdf': {
           const mode = (String(step.params.mode || 'balanced') as 'balanced' | 'lossless' | 'grayscale');
+          const { compressPdfSmart } = await import('@/lib/pdf/pdf-document');
           const res = await compressPdfSmart(
             currentFile,
             { mode, quality: 0.72, targetDpi: 150, allowLarger: false },
@@ -167,18 +163,21 @@ export async function executeAgentRecipe(
           break;
         }
         case 'pdf_to_word': {
+          const { pdfToDocxRich } = await import('@/lib/pdf/office-convert');
           const res = await pdfToDocxRich(currentFile, undefined, signal);
           currentFile = new File([res.blob], res.fileName, { type: res.mimeType });
           step.detail = res.summary || 'Exported Word (.docx)';
           break;
         }
         case 'pdf_to_images': {
+          const { pdfToImagesZip } = await import('@/lib/pdf/office-convert');
           const res = await pdfToImagesZip(currentFile, { format: 'png', dpi: 150, quality: 0.92 }, undefined, signal);
           currentFile = new File([res.blob], res.fileName, { type: res.mimeType });
           step.detail = res.summary || 'Exported PNG Zip';
           break;
         }
         case 'repair_pdf': {
+          const { repairPdfMultiEngine } = await import('@/lib/pdf/pdf-document');
           const res = await repairPdfMultiEngine(currentFile, undefined, signal);
           currentFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
           step.detail = res.summary || 'Repaired PDF structure & cross-reference tables';
@@ -190,6 +189,7 @@ export async function executeAgentRecipe(
             throw new Error('Password must be at least 4 characters to encrypt.');
           }
           const rawBytes = new Uint8Array(await currentFile.arrayBuffer());
+          const { protectPdfWithQpdf } = await import('@/lib/pdf/qpdf-browser');
           const encBytes = await protectPdfWithQpdf(rawBytes, {
             userPassword: pw,
             keyBits: 256,

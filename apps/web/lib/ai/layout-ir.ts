@@ -1,5 +1,3 @@
-import { getPageTextSpans, loadPdfJsDocument } from '@/lib/pdf/pdf-browser';
-import { runPdfOcr } from '@/lib/pdf/ocr-engine';
 import type { PdfTextSpan } from '@/lib/pdf/types';
 import type { DocumentLayoutIR, LayoutBlock, NormalizedRect } from './types';
 
@@ -251,6 +249,7 @@ export async function extractDocumentLayoutIR(
   }
 ): Promise<DocumentLayoutIR> {
   const docId = await computeFileQuickHash(file);
+  const { getPageTextSpans, loadPdfJsDocument } = await import('@/lib/pdf/pdf-browser');
   const pdf = await loadPdfJsDocument(file);
   const pageCount = pdf.numPages;
 
@@ -291,6 +290,7 @@ export async function extractDocumentLayoutIR(
 
   if (options?.autoOcrScanned && scannedPages.length > 0 && scannedPages.length <= (options.maxOcrPages ?? 15)) {
     options?.onProgress?.(72, `Running local Tesseract OCR on ${scannedPages.length} scanned page(s)…`);
+    const { runPdfOcr } = await import('@/lib/pdf/ocr-engine');
     const ocrOut = await runPdfOcr(
       file,
       { mode: 'ocr', maxPages: options.maxOcrPages ?? 15, outputFormat: 'txt' },

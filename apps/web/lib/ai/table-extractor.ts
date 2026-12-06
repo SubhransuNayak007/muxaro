@@ -1,4 +1,3 @@
-import { getPageTextSpans, loadPdfJsDocument } from '@/lib/pdf/pdf-browser';
 import type { PdfTextSpan } from '@/lib/pdf/types';
 import type { ExtractedTable } from './types';
 
@@ -53,6 +52,7 @@ function groupPageRows(spans: PdfTextSpan[]): GroupedRow[] {
  * Identifies multi-column tabular bands using repeating X-column alignments across consecutive Y rows.
  */
 export async function extractTablesFromPdf(file: File, maxPages = 35): Promise<ExtractedTable[]> {
+  const { getPageTextSpans, loadPdfJsDocument } = await import('@/lib/pdf/pdf-browser');
   const pdf = await loadPdfJsDocument(file);
   const pageCount = Math.min(pdf.numPages, maxPages);
 

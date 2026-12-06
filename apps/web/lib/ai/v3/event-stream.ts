@@ -1,11 +1,14 @@
 import type { NormalizedChatMessage, ChatToolCall } from '../server/provider-adapters.ts';
+import type { HarnessPhase } from './agent-harness.ts';
 
 export type TaintSourceKind = 'trusted_user' | 'untrusted_doc' | 'untrusted_web' | 'untrusted_mcp';
 
 export type AgentEvent =
+  | { id: string; ts: number; kind: 'harness_phase'; phase: HarnessPhase; detail: string }
   | { id: string; ts: number; kind: 'user_turn'; text: string; fileNames?: string[] }
   | { id: string; ts: number; kind: 'plan_update'; items: Array<{ label: string; done: boolean }> }
   | { id: string; ts: number; kind: 'thought'; text: string }
+  | { id: string; ts: number; kind: 'reflexion'; toolName: string; lesson: string }
   | { id: string; ts: number; kind: 'tool_call'; call: ChatToolCall }
   | {
       id: string;
@@ -59,11 +62,19 @@ export class AgentEventStream {
   public toChatMessages(maxCharsBudget = 44_000): NormalizedChatMessage[] {
     const out: NormalizedChatMessage[] = [];
     let latestPlan: Array<{ label: string; done: boolean }> | null = null;
+    const reflexionNotes: string[] = [];
     let totalChars = 0;
 
     for (const ev of this.events) {
       if (ev.kind === 'plan_update') {
         latestPlan = ev.items;
+        continue;
+      }
+      if (ev.kind === 'reflexion') {
+        reflexionNotes.push(ev.lesson);
+        continue;
+      }
+      if (ev.kind === 'harness_phase') {
         continue;
       }
       if (ev.kind === 'user_turn') {
@@ -118,18 +129,34 @@ export class AgentEventStream {
       ];
     }
 
-    if (latestPlan && out.length > 0 && out[out.length - 1].role === 'tool') {
-      out.push(buildPlanTailMessage(latestPlan));
+    if (
+      (latestPlan || reflexionNotes.length > 0) &&
+      out.length > 0 &&
+      out[out.length - 1].role === 'tool'
+    ) {
+      out.push(buildPlanTailMessage(latestPlan || [], reflexionNotes));
     }
 
     return out;
   }
 }
 
-function buildPlanTailMessage(items: Array<{ label: string; done: boolean }>): NormalizedChatMessage {
-  const checklist = items.map((i) => `- [${i.done ? 'x' : ' '}] ${i.label}`).join('\n');
+function buildPlanTailMessage(
+  items: Array<{ label: string; done: boolean }>,
+  reflexionNotes: string[] = []
+): NormalizedChatMessage {
+  const parts: string[] = [];
+  if (items.length > 0) {
+    const checklist = items.map((i) => `- [${i.done ? 'x' : ' '}] ${i.label}`).join('\n');
+    parts.push(`<active_plan_checklist>\n${checklist}\n</active_plan_checklist>`);
+  }
+  if (reflexionNotes.length > 0) {
+    parts.push(
+      `<reflexion_lessons>\n${reflexionNotes.slice(-3).join('\n')}\n</reflexion_lessons>`
+    );
+  }
   return {
     role: 'user',
-    content: `<active_plan_checklist>\n${checklist}\n</active_plan_checklist>`,
+    content: parts.join('\n\n'),
   };
 }
