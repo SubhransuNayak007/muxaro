@@ -1,11 +1,7 @@
 import type { MetadataRoute } from 'next';
+import { getSiteUrl } from '@/lib/seo';
 
 export const dynamic = 'force-static';
-
-const PRIMARY_CANONICAL = 'https://muxaro.app';
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || PRIMARY_CANONICAL)
-  .trim()
-  .replace(/\/+$/, '');
 
 const PRIVATE_DISALLOWS = [
   '/api/',
@@ -27,8 +23,10 @@ const PRIVATE_DISALLOWS = [
   '/reset-password/',
   '/settings',
   '/settings/',
-  '/downloads',
-  '/downloads/',
+  '/favorites',
+  '/favorites/',
+  '/recent',
+  '/recent/',
   '/usage',
   '/usage/',
   '/jobs/',
@@ -44,6 +42,8 @@ const PRIVATE_DISALLOWS = [
 ];
 
 export default function robots(): MetadataRoute.Robots {
+  const siteUrl = getSiteUrl();
+
   return {
     rules: [
       {
@@ -52,12 +52,16 @@ export default function robots(): MetadataRoute.Robots {
           '/',
           '/tools',
           '/tools/',
+          '/all-tools',
+          '/all-tools/',
           '/docs',
           '/docs/',
           '/convert',
           '/convert/',
           '/alternatives',
           '/alternatives/',
+          '/downloads',
+          '/ai',
           '/terms',
           '/privacy',
           '/dmca',
@@ -67,10 +71,10 @@ export default function robots(): MetadataRoute.Robots {
         ],
         disallow: PRIVATE_DISALLOWS,
       },
-      // Explicit allowance for Generative AI & Search Engine Crawlers
       {
         userAgent: [
           'Googlebot',
+          'Googlebot-Image',
           'Bingbot',
           'Applebot',
           'Applebot-Extended',
@@ -81,6 +85,8 @@ export default function robots(): MetadataRoute.Robots {
           'ChatGPT-User',
           'PerplexityBot',
           'ClaudeBot',
+          'Claude-SearchBot',
+          'Claude-User',
           'Claude-Web',
           'Google-Extended',
           'CCBot',
@@ -91,7 +97,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: PRIVATE_DISALLOWS,
       },
     ],
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    sitemap: `${siteUrl}/sitemap.xml`,
+    host: siteUrl,
   };
 }

@@ -31,6 +31,7 @@ export function recordRecentTool(href: string): string[] {
   const next = [href, ...readHrefList(RECENT_KEY).filter((h) => h !== href)].slice(0, MAX_RECENT);
   try {
     window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event('muxaro:prefs-updated'));
   } catch {}
   return next;
 }
@@ -42,6 +43,7 @@ export function togglePinnedTool(href: string): string[] {
   const next = exists ? current.filter((h) => h !== href) : [href, ...current].slice(0, 8);
   try {
     window.localStorage.setItem(PINNED_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event('muxaro:prefs-updated'));
   } catch {}
   return next;
 }

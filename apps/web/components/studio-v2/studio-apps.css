@@ -1,0 +1,136 @@
+/* Hallmark · theme: Muxaro App Division Liquid Glass · surface: optical-atelier · posture: native-app · contrast: high */
+
+:root {
+  --app-stage-grid: rgba(38, 30, 20, 0.026);
+  --app-stage-warm-glow: rgba(212, 166, 106, 0.16);
+  --app-stage-cobalt-glow: rgba(30, 78, 208, 0.09);
+  --app-stage-emerald-glow: rgba(15, 118, 110, 0.07);
+  --app-rail-glass: rgba(252, 249, 242, 0.78);
+  --app-dock-shadow: 0 18px 40px -14px rgba(18, 16, 12, 0.30), 0 2px 10px -2px rgba(18, 16, 12, 0.10);
+  --app-card-bg: rgba(255, 255, 255, 0.84);
+  --app-card-border: rgba(38, 30, 20, 0.09);
+  --app-card-specular: rgba(255, 255, 255, 0.92);
+  --app-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark,
+html[data-theme='dark'] {
+  --app-stage-grid: rgba(255, 255, 255, 0.028);
+  --app-stage-warm-glow: rgba(124, 58, 237, 0.12);
+  --app-stage-cobalt-glow: rgba(59, 130, 246, 0.18);
+  --app-stage-emerald-glow: rgba(16, 185, 129, 0.10);
+  --app-rail-glass: rgba(14, 17, 24, 0.84);
+  --app-dock-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --app-card-bg: rgba(17, 19, 27, 0.84);
+  --app-card-border: rgba(255, 255, 255, 0.10);
+  --app-card-specular: rgba(255, 255, 255, 0.12);
+}
+
+/* Electron custom frameless drag regions */
+.app-desktop-drag {
+  -webkit-app-region: drag;
+}
+
+.app-desktop-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Optical Refraction Backdrop so WebGL2 Glass controls bend real depth & colour */
+html:not([data-lightweight='true']) .app-refraction-canvas {
+  background-image:
+    radial-gradient(58% 44% at 18% 12%, var(--app-stage-cobalt-glow) 0%, transparent 70%),
+    radial-gradient(48% 40% at 84% 18%, var(--app-stage-warm-glow) 0%, transparent 70%),
+    radial-gradient(52% 40% at 52% 92%, var(--app-stage-emerald-glow) 0%, transparent 72%),
+    linear-gradient(to right, var(--app-stage-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--app-stage-grid) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+.app-rail-surface {
+  background-color: var(--app-rail-glass);
+  -webkit-backdrop-filter: saturate(165%) blur(20px);
+  backdrop-filter: saturate(165%) blur(20px);
+}
+
+html[data-lightweight='true'] .app-rail-surface {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--muxaro-bg-elevated);
+}
+
+/* Specular tactile native app card (explicit property transitions) */
+.app-card-tactile {
+  background-color: var(--app-card-bg);
+  border: 1px solid var(--app-card-border);
+  box-shadow:
+    inset 0 1px 0 var(--app-card-specular),
+    0 4px 14px -4px rgba(15, 23, 42, 0.06);
+  transition: transform 180ms var(--app-ease-spring), border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
+}
+
+.app-card-tactile:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) {
+  .app-card-tactile:hover {
+    border-color: var(--muxaro-border-hover);
+    box-shadow:
+      inset 0 1px 0 var(--app-card-specular),
+      0 14px 28px -12px rgba(15, 23, 42, 0.16);
+  }
+}
+
+/* 60fps GPU-composited tab stage transition */
+@keyframes appStageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.app-stage-enter {
+  animation: appStageEnter 220ms var(--app-ease-spring) both;
+}
+
+/* Floating capsule dock shadow & optical lift */
+.app-floating-dock-pill {
+  box-shadow: var(--app-dock-shadow);
+  transition: transform 220ms var(--app-ease-spring), opacity 180ms ease;
+}
+
+/* Horizontal native snap carousel (Mobbin / AppShots mobile pattern) */
+.app-snap-carousel {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.app-snap-carousel::-webkit-scrollbar {
+  display: none;
+}
+
+.app-snap-item {
+  scroll-snap-align: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-stage-enter {
+    animation: none !important;
+  }
+
+  .app-card-tactile,
+  .app-floating-dock-pill {
+    transition: none !important;
+  }
+
+  .app-card-tactile:active {
+    transform: none !important;
+  }
+}

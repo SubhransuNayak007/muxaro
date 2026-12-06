@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type WorkspaceViewMode = 'cards' | 'compact';
-export type WorkspaceSortMode = 'category' | 'az';
+export type WorkspaceSortMode = 'category' | 'az' | 'recent';
 
 export interface WorkspacePreferences {
   viewMode: WorkspaceViewMode;
@@ -30,7 +30,12 @@ export function readWorkspacePrefs(): WorkspacePreferences {
     const parsed = JSON.parse(raw) as Partial<WorkspacePreferences>;
     return {
       viewMode: parsed.viewMode === 'compact' ? 'compact' : 'cards',
-      sortMode: parsed.sortMode === 'az' ? 'az' : 'category',
+      sortMode:
+        parsed.sortMode === 'az'
+          ? 'az'
+          : parsed.sortMode === 'recent'
+            ? 'recent'
+            : 'category',
       fullWidth: Boolean(parsed.fullWidth),
       toolRailOpen: parsed.toolRailOpen !== false,
     };

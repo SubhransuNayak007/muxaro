@@ -23,12 +23,15 @@ import {
 import {
   ALL_STUDIO_TOOLS,
   CREATOR_TOOLS_CATALOG,
+  PDF_EXTRA_CATALOG,
   PDF_TOOLS_CATALOG,
+  STUDIO_COUNTS,
   type StudioToolMeta,
 } from '@/lib/tools-catalog';
 import { getToolIcon, TOOL_ICON_TONE } from '@/lib/tool-icons';
 import { formatBytes } from '@/lib/formatters';
 import { isCapacitorApp, isDesktopApp, isNativeAppRuntime } from '@/lib/native-bridge';
+import { getNativeRuntimeModeSync } from '@/lib/native-navigation';
 import { useOpenedArtifact, type OpenedArtifact } from '@/lib/opened-artifact';
 import {
   getPinnedToolHrefs,
@@ -89,7 +92,7 @@ export default function UnifiedToolWorkspace({
   useEffect(() => {
     if (isDesktopApp()) setNativePlatform('exe');
     else if (isCapacitorApp()) setNativePlatform('apk');
-    else setNativePlatform(null);
+    else setNativePlatform(getNativeRuntimeModeSync());
   }, []);
 
   useEffect(() => {
@@ -134,7 +137,7 @@ export default function UnifiedToolWorkspace({
       q.length > 0
         ? ALL_STUDIO_TOOLS
         : railSuite === 'pdf'
-        ? PDF_TOOLS_CATALOG
+        ? [...PDF_TOOLS_CATALOG, ...PDF_EXTRA_CATALOG]
         : CREATOR_TOOLS_CATALOG;
 
     if (!q) return base;
@@ -179,29 +182,61 @@ export default function UnifiedToolWorkspace({
     setPinnedHrefs(togglePinnedTool(href));
   };
 
-  const containerClass = prefs.fullWidth
-    ? 'w-full max-w-none mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8'
-    : 'w-full max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8';
+  const isApk = nativePlatform === 'apk';
+  const containerClass = isApk
+    ? 'w-full max-w-2xl mx-auto px-3.5 py-3'
+    : prefs.fullWidth
+      ? 'w-full max-w-none mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8'
+      : 'w-full max-w-[1240px] mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8';
 
-  const hasSidebar = nativePlatform === 'apk' ? false : prefs.toolRailOpen;
-  const resolvedBackHref = nativePlatform === 'exe' ? '/app' : nativePlatform === 'apk' ? '/m' : backHref;
+  const hasSidebar = isApk ? false : prefs.toolRailOpen;
+  const resolvedBackHref = nativePlatform === 'exe' ? '/app' : isApk ? '/m' : backHref;
   const resolvedBackLabel =
-    nativePlatform === 'exe' ? 'Workstation' : nativePlatform === 'apk' ? 'Mobile Studio' : backLabel;
+    nativePlatform === 'exe' ? 'Workstation' : isApk ? 'Mobile Studio' : backLabel;
 
   return (
-    <div className="w-full min-h-[calc(100vh-140px)] scroll-mt-20">
+    <div className={isApk ? 'w-full min-h-0 pb-24' : 'w-full min-h-[calc(100dvh-140px)] scroll-mt-20'}>
       <div className={containerClass}>
-        {/* Top Unified Breadcrumb & Workbench Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-6 border-b border-line">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {nativePlatform !== 'apk' && (
+        {/* Top Unified Breadcrumb & Workbench Controls (collapsed into a single compact strip on APK) */}
+        {isApk ? (
+          <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-line">
+            <div className="flex items-center gap-2 min-w-0">
+              {badgeText && (
+                <span className="px-2 py-0.5 rounded-full bg-surface-elevated border border-line text-[10px] font-mono text-content-secondary whitespace-nowrap">
+                  {badgeText}
+                </span>
+              )}
+              {historyHref && (
+                <Link
+                  href={historyHref}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline whitespace-nowrap"
+                >
+                  <History className="w-3 h-3" aria-hidden="true" />
+                  <span>{historyLabel}</span>
+                </Link>
+              )}
+            </div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-elevated border border-line text-[11px] font-medium text-content-secondary whitespace-nowrap">
+              {statusTone === 'local' ? (
+                <ShieldCheck className="w-3 h-3 text-success shrink-0" aria-hidden="true" />
+              ) : statusTone === 'hybrid' ? (
+                <Zap className="w-3 h-3 text-success shrink-0" aria-hidden="true" />
+              ) : (
+                <Cloud className="w-3 h-3 text-brand shrink-0" aria-hidden="true" />
+              )}
+              <span>{statusLabel}</span>
+            </span>
+          </div>
+        ) : (
+          <div className="ios-glass-bar rounded-2xl border border-black/[0.06] dark:border-white/[0.09] px-3 py-2 mb-5 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.06)] flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => updatePrefs((prev) => ({ ...prev, toolRailOpen: !prev.toolRailOpen }))}
                 aria-expanded={prefs.toolRailOpen}
                 aria-label={prefs.toolRailOpen ? 'Hide tools sidebar' : 'Show tools sidebar'}
                 title="Toggle tool switcher (Alt+B)"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line bg-surface hover:border-line-hover text-xs font-medium text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="ios-glass-pill inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 {prefs.toolRailOpen ? (
                   <PanelLeftClose className="w-3.5 h-3.5 text-content-secondary" aria-hidden="true" />
@@ -210,98 +245,97 @@ export default function UnifiedToolWorkspace({
                 )}
                 <span>{prefs.toolRailOpen ? 'Hide tools' : 'Switch tool'}</span>
               </button>
-            )}
 
-            <Link
-              href={resolvedBackHref}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded px-1 py-0.5"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{resolvedBackLabel}</span>
-            </Link>
-
-            {historyHref && (
               <Link
-                href={historyHref}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded px-1.5 py-0.5"
+                href={resolvedBackHref}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <History className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{historyLabel}</span>
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{resolvedBackLabel}</span>
               </Link>
-            )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {badgeText && (
-              <span className="px-2.5 py-1 rounded-full bg-surface-elevated border border-line text-[11px] font-mono text-content-secondary whitespace-nowrap">
-                {badgeText}
+              {historyHref && (
+                <Link
+                  href={historyHref}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <History className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{historyLabel}</span>
+                </Link>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {badgeText && (
+                <span className="h-7 px-2.5 inline-flex items-center rounded-full bg-surface-elevated text-[11px] font-mono text-content-secondary whitespace-nowrap">
+                  {badgeText}
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => updatePrefs((prev) => ({ ...prev, fullWidth: !prev.fullWidth }))}
+                aria-pressed={prefs.fullWidth}
+                title="Toggle full-width canvas (Alt+W)"
+                className="ios-glass-pill inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                {prefs.fullWidth ? (
+                  <Minimize2 className="w-3 h-3" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">{prefs.fullWidth ? 'Centered' : 'Full canvas'}</span>
+              </button>
+
+              <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface-elevated text-xs font-medium text-content-secondary whitespace-nowrap">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    statusTone === 'cloud' ? 'bg-brand' : 'bg-emerald-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{statusLabel}</span>
               </span>
-            )}
-
-            <button
-              type="button"
-              onClick={() => updatePrefs((prev) => ({ ...prev, fullWidth: !prev.fullWidth }))}
-              aria-pressed={prefs.fullWidth}
-              title="Toggle full-width canvas (Alt+W)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-line bg-surface hover:border-line-hover text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              {prefs.fullWidth ? (
-                <Minimize2 className="w-3 h-3" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">{prefs.fullWidth ? 'Centered' : 'Full width'}</span>
-            </button>
-
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-elevated border border-line text-xs font-medium text-content-secondary whitespace-nowrap">
-              {statusTone === 'local' ? (
-                <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
-              ) : statusTone === 'hybrid' ? (
-                <Zap className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
-              ) : (
-                <Cloud className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-              )}
-              <span>{statusLabel}</span>
-            </span>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Main Two-Pane Workbench (Collapsible Tool Switcher + Active Tool Stage) */}
+        {/* Main Two-Pane Workbench (Collapsible Frosted Rail + Architectural Canvas Stage) */}
         <div
           className={
             hasSidebar
-              ? 'grid grid-cols-1 lg:grid-cols-[264px_minmax(0,1fr)] gap-6 items-start'
+              ? 'grid grid-cols-1 lg:grid-cols-[264px_minmax(0,1fr)] gap-5 items-start'
               : 'block'
           }
         >
           {hasSidebar && (
             <aside
               aria-label="Workspace tool switcher"
-              className="rounded-2xl border border-line bg-surface p-3 space-y-3 lg:sticky lg:top-20"
+              className="mac-glass-box rounded-[22px] p-3 space-y-3 lg:sticky lg:top-20"
             >
               {/* Suite Tabs inside Left Rail */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-surface-elevated border border-line">
+              <div className="flex items-center gap-1 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => setRailSuite('pdf')}
-                  className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`flex-1 px-2.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     railSuite === 'pdf'
                       ? 'bg-surface text-content shadow-sm'
                       : 'text-content-secondary hover:text-content'
                   }`}
                 >
-                  PDF ({PDF_TOOLS_CATALOG.length})
+                  PDF ({STUDIO_COUNTS.pdf})
                 </button>
                 <button
                   type="button"
                   onClick={() => setRailSuite('video')}
-                  className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`flex-1 px-2.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     railSuite === 'video'
                       ? 'bg-surface text-content shadow-sm'
                       : 'text-content-secondary hover:text-content'
                   }`}
                 >
-                  Video ({CREATOR_TOOLS_CATALOG.length})
+                  Video ({STUDIO_COUNTS.video})
                 </button>
               </div>
 
@@ -354,7 +388,7 @@ export default function UnifiedToolWorkspace({
               {/* Categorized Tool List */}
               <nav
                 aria-label="Switch active tool"
-                className="max-h-[320px] lg:max-h-[calc(100vh-310px)] overflow-y-auto pr-0.5 space-y-3"
+                className="max-h-[320px] lg:max-h-[calc(100dvh-310px)] overflow-y-auto pr-0.5 space-y-3"
               >
                 {groupedRailTools.length === 0 ? (
                   <p className="px-2 py-4 text-xs text-content-secondary text-center">
@@ -416,87 +450,107 @@ export default function UnifiedToolWorkspace({
             </aside>
           )}
 
-          {/* Main Active Tool Stage */}
-          <div className="min-w-0 space-y-6">
-            {/* Persistent Session File Shelf (Stirling Library Pattern) */}
-            {domainSessionFiles.length > 0 && (
-              <div
-                aria-label="Session files"
-                className="p-3 rounded-xl border border-line bg-surface flex flex-wrap items-center justify-between gap-2.5"
-              >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="text-xs font-medium text-content-secondary whitespace-nowrap">
-                    Session files:
+          {/* Main Active Tool Canvas Viewport */}
+          <div
+            className={
+              isApk
+                ? 'min-w-0 space-y-5'
+                : 'ios-canvas-grid min-w-0 rounded-[26px] border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.02] p-3 sm:p-5'
+            }
+          >
+            <div
+              className={
+                isApk
+                  ? 'space-y-5'
+                  : 'mac-glass-box rounded-[20px] p-4 sm:p-6 space-y-6'
+              }
+            >
+              {/* Persistent Session File Shelf */}
+              {domainSessionFiles.length > 0 && (
+                <div
+                  aria-label="Session files"
+                  className="px-3.5 py-2.5 rounded-2xl border border-black/[0.05] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.04] flex flex-wrap items-center justify-between gap-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-xs font-medium text-content-secondary whitespace-nowrap">
+                      Session files:
+                    </span>
+                    {domainSessionFiles.slice(0, 4).map((item) => {
+                      const isLoadedHere = activeLoadedNames.includes(item.file.name);
+                      const isActive = artifact?.id === item.id;
+                      const FileIcon =
+                        item.domain === 'pdf' || item.domain === 'image'
+                          ? FileText
+                          : item.domain === 'audio'
+                          ? Music
+                          : Film;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full border text-xs transition-colors ${
+                            isLoadedHere
+                              ? 'border-success/35 bg-success-bg text-content'
+                              : isActive
+                              ? 'border-brand/35 bg-brand/8 text-content'
+                              : 'border-line bg-surface text-content-secondary'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectSessionFile(item.id);
+                              onSelectSessionArtifact?.(item);
+                            }}
+                            className="inline-flex items-center gap-1.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+                            title={isLoadedHere ? 'Active in current tool' : 'Load into current tool'}
+                          >
+                            {isLoadedHere ? (
+                              <Check className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
+                            ) : (
+                              <FileIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="max-w-[160px] truncate font-medium">{item.file.name}</span>
+                            <span className="font-mono tabular-nums text-[10px] opacity-75">
+                              {formatBytes(item.file.size)}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeSessionFile(item.id)}
+                            aria-label={`Remove ${item.file.name} from session`}
+                            className="p-0.5 rounded-full hover:bg-surface-elevated text-content-tertiary hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                          >
+                            <X className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[11px] font-mono text-content-tertiary whitespace-nowrap">
+                    In memory across tools
                   </span>
-                  {domainSessionFiles.slice(0, 4).map((item) => {
-                    const isLoadedHere = activeLoadedNames.includes(item.file.name);
-                    const isActive = artifact?.id === item.id;
-                    const FileIcon =
-                      item.domain === 'pdf' || item.domain === 'image'
-                        ? FileText
-                        : item.domain === 'audio'
-                        ? Music
-                        : Film;
-
-                    return (
-                      <div
-                        key={item.id}
-                        className={`inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-lg border text-xs transition-colors ${
-                          isLoadedHere
-                            ? 'border-success/35 bg-success-bg text-content'
-                            : isActive
-                            ? 'border-brand/35 bg-brand/8 text-content'
-                            : 'border-line bg-surface-elevated text-content-secondary'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            selectSessionFile(item.id);
-                            onSelectSessionArtifact?.(item);
-                          }}
-                          className="inline-flex items-center gap-1.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
-                          title={isLoadedHere ? 'Active in current tool' : 'Load into current tool'}
-                        >
-                          {isLoadedHere ? (
-                            <Check className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
-                          ) : (
-                            <FileIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          )}
-                          <span className="max-w-[160px] truncate font-medium">{item.file.name}</span>
-                          <span className="font-mono tabular-nums text-[10px] opacity-75">
-                            {formatBytes(item.file.size)}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeSessionFile(item.id)}
-                          aria-label={`Remove ${item.file.name} from session`}
-                          className="p-0.5 rounded hover:bg-surface text-content-tertiary hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                        >
-                          <X className="w-3 h-3" aria-hidden="true" />
-                        </button>
-                      </div>
-                    );
-                  })}
                 </div>
-                <span className="text-[11px] font-mono text-content-tertiary whitespace-nowrap">
-                  Stays loaded across tools
-                </span>
-              </div>
-            )}
+              )}
 
-            {/* Tool Heading */}
-            <header className="max-w-3xl space-y-1.5">
-              <h1 className="text-2xl sm:text-3xl font-display font-medium text-content tracking-[-0.02em]">
-                {title}
-              </h1>
-              <p className="text-sm sm:text-base text-content-secondary leading-relaxed">
-                {description}
-              </p>
-            </header>
+              {/* Tool Canvas Heading */}
+              <header className={isApk ? 'space-y-1' : 'max-w-3xl space-y-1.5'}>
+                <h1
+                  className={
+                    isApk
+                      ? 'text-lg font-semibold font-sans text-content tracking-[-0.01em]'
+                      : 'text-2xl sm:text-[1.75rem] font-display font-semibold text-content tracking-[-0.025em]'
+                  }
+                >
+                  {title}
+                </h1>
+                <p className={isApk ? 'text-xs text-content-secondary leading-snug' : 'text-sm text-content-secondary leading-relaxed'}>
+                  {description}
+                </p>
+              </header>
 
-            {children}
+              {children}
+            </div>
           </div>
         </div>
       </div>

@@ -5,7 +5,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 export interface OpenedArtifact {
   id: string;
   file: File;
-  domain: 'video' | 'audio' | 'pdf' | 'image';
+  domain: 'video' | 'audio' | 'pdf' | 'image' | 'document';
   sourceToolHref?: string;
   createdAt: number;
 }
@@ -154,7 +154,12 @@ export function OpenedArtifactProvider({ children }: { children: React.ReactNode
     void restoreSessionFilesFromIdb().then((restored) => {
       if (!mounted || restored.length === 0) return;
       setSessionFiles((prev) => (prev.length > 0 ? prev : restored));
-      setActiveId((prev) => prev || restored[0]?.id || null);
+      const hasExplicitHandoff =
+        typeof window !== 'undefined' &&
+        (window.location.search.includes('handoff=') || window.location.pathname.startsWith('/tools/'));
+      if (hasExplicitHandoff) {
+        setActiveId((prev) => prev || restored[0]?.id || null);
+      }
     });
     return () => {
       mounted = false;

@@ -125,6 +125,205 @@ function deriveType(
 // Page component
 // ---------------------------------------------------------------------------
 
+function getRemainingTimeSnapshot(item: DownloadItem, nowMs: number) {
+  if (item.urlExpired || new Date(item.expiresAt).getTime() <= nowMs) {
+    return { text: 'Expired', expired: true, urgency: 'expired' as const };
+  }
+  const expiry = new Date(item.expiresAt).getTime();
+  const diffMs = expiry - nowMs;
+  const totalMinutes = Math.floor(diffMs / (1000 * 60));
+  const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const text = `${totalMinutes}m ${pad(seconds)}s remaining`;
+
+  let urgency: 'normal' | 'warning' | 'danger' = 'normal';
+  if (totalMinutes < 10) urgency = 'danger';
+  else if (totalMinutes < 25) urgency = 'warning';
+
+  return { text, expired: false, urgency };
+}
+
+function formatFileSizeBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '—';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+const DownloadItemRow = React.memo(function DownloadItemRow({
+  item,
+  isCopied,
+  onCopyLink,
+  onDownloadClick,
+  onReanalyze,
+  onDeleteNow,
+}: {
+  item: DownloadItem;
+  isCopied: boolean;
+  onCopyLink: (item: DownloadItem) => void;
+  onDownloadClick: (jobId: string) => void;
+  onReanalyze: (item: DownloadItem) => void;
+  onDeleteNow: (jobId: string) => void;
+}) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const expiryMs = new Date(item.expiresAt).getTime();
+  const shouldTick = !item.urlExpired && expiryMs > nowMs;
+
+  useEffect(() => {
+    if (!shouldTick) return;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [shouldTick]);
+
+  const countdown = getRemainingTimeSnapshot(item, nowMs);
+  const expired = countdown.expired;
+
+  return (
+    <div
+      className={`p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors duration-150 ${
+        expired ? 'bg-[var(--muxaro-bg-base)] opacity-75' : 'hover:bg-[var(--muxaro-bg-base)]'
+      }`}
+    >
+      {/* Media Icon & Info */}
+      <div className="flex items-start gap-3.5 min-w-0">
+        <span
+          className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
+            expired
+              ? 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+              : 'bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]'
+          }`}
+        >
+          {item.type === 'video' ? (
+            <Film className="w-5 h-5" />
+          ) : item.type === 'audio' ? (
+            <Music className="w-5 h-5" />
+          ) : (
+            <Archive className="w-5 h-5" />
+          )}
+        </span>
+        <div className="space-y-1 min-w-0">
+          <h3 className="text-sm font-bold text-[var(--muxaro-text-primary)] truncate">
+            {item.title}
+          </h3>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muxaro-text-secondary)]">
+            <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-elevated border border-line text-[11px]">
+              {item.format.toUpperCase()}
+            </span>
+            <span>•</span>
+            <span>{formatFileSizeBytes(item.fileSize)}</span>
+            <span>•</span>
+            <span className="font-mono text-slate-400 text-[11px]">{item.jobId}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Expiry Countdown & Actions */}
+      <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold tabular-nums ${
+            expired
+              ? 'bg-red-500/10 text-red-600'
+              : countdown.urgency === 'danger'
+              ? 'bg-red-500/15 text-red-600 animate-pulse'
+              : countdown.urgency === 'warning'
+              ? 'bg-amber-500/15 text-amber-600'
+              : 'bg-emerald-500/15 text-emerald-600'
+          }`}
+          title="Time remaining before temporary file is securely erased"
+        >
+          <Clock className="w-3.5 h-3.5" />
+          <span className="tabular-nums">{countdown.text}</span>
+        </div>
+
+        {expired ? (
+          <>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-500/30 bg-red-500/8 text-xs font-semibold text-red-600 dark:text-red-400 select-none">
+              <AlertCircle className="w-3.5 h-3.5" />
+              Expired
+            </span>
+
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] text-xs font-semibold text-[var(--muxaro-text-tertiary)] opacity-40 cursor-not-allowed"
+              style={{ pointerEvents: 'none' }}
+              title="Link has expired"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy Link</span>
+            </button>
+
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 text-xs font-bold opacity-50 cursor-not-allowed"
+              style={{ pointerEvents: 'none' }}
+              title="File has expired"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onReanalyze(item)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--muxaro-indigo)]/40 text-xs font-semibold text-[var(--muxaro-indigo)] hover:bg-[var(--muxaro-indigo)]/8 transition-colors duration-150"
+              title="Re-analyze the original source URL"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Re-analyze</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => onCopyLink(item)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] text-xs font-semibold text-[var(--muxaro-text-secondary)] hover:bg-[var(--muxaro-bg-elevated)] transition-colors duration-150"
+              title="Copy direct resumable download link"
+            >
+              {isCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <span className="text-emerald-600">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+
+            <a
+              href={item.downloadUrl}
+              download
+              onClick={() => onDownloadClick(item.jobId)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--muxaro-indigo)] text-white text-xs font-bold hover:opacity-95 transition-opacity"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download</span>
+            </a>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onDeleteNow(item.jobId)}
+          className="p-2 rounded-xl border border-red-500/20 text-red-500 hover:bg-red-500/10 transition-colors duration-150"
+          title="Instant Delete Now (Purges cloud storage immediately)"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+});
+
 export default function DownloadsPage() {
   const router = useRouter();
   const [items, setItems] = useState<DownloadItem[]>([]);
@@ -132,17 +331,8 @@ export default function DownloadsPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [currentTime, setCurrentTime] = useState<number>(Date.now());
   /** Tracks which job IDs have had their URL HEAD-checked. */
   const headCheckedRef = useRef<Set<string>>(new Set());
-
-  // Per-second clock tick for live countdown timers
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // -------------------------------------------------------------------------
   // Sync: on page load, HEAD-check every non-expired R2 presigned URL
@@ -329,20 +519,27 @@ export default function DownloadsPage() {
   // -------------------------------------------------------------------------
 
   // Instant Delete Now
-  const handleDeleteNow = async (jobId: string) => {
-    const updated = items.filter((i) => i.jobId !== jobId);
-    saveItems(updated);
+  const handleDeleteNow = useCallback(async (jobId: string) => {
+    setItems((prev) => {
+      const updated = prev.filter((i) => i.jobId !== jobId);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+        } catch {}
+      }
+      return updated;
+    });
 
     try {
       await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
         method: 'DELETE',
       }).catch(() => {});
     } catch {}
-  };
+  }, []);
 
   // Copy Resumable Link (disabled when expired — guard in JSX too)
-  const handleCopyLink = async (item: DownloadItem) => {
-    if (isItemExpired(item)) return;
+  const handleCopyLink = useCallback(async (item: DownloadItem) => {
+    if (item.urlExpired || new Date(item.expiresAt).getTime() <= Date.now()) return;
     const fullUrl = item.downloadUrl.startsWith('http')
       ? item.downloadUrl
       : `${window.location.origin}${item.downloadUrl}`;
@@ -352,16 +549,19 @@ export default function DownloadsPage() {
       setCopiedId(item.id);
       setTimeout(() => setCopiedId(null), 2000);
     } catch {}
-  };
+  }, []);
 
   // Re-analyze: navigate home with source URL prefilled (BUG 1)
-  const handleReanalyze = (item: DownloadItem) => {
-    if (item.sourceUrl) {
-      router.push(`/?url=${encodeURIComponent(item.sourceUrl)}`);
-    } else {
-      router.push('/');
-    }
-  };
+  const handleReanalyze = useCallback(
+    (item: DownloadItem) => {
+      if (item.sourceUrl) {
+        router.push(`/?url=${encodeURIComponent(item.sourceUrl)}`);
+      } else {
+        router.push('/');
+      }
+    },
+    [router]
+  );
 
   // -------------------------------------------------------------------------
   // Helpers
@@ -370,28 +570,8 @@ export default function DownloadsPage() {
   /** An entry is considered expired if its timestamp has passed OR the HEAD check failed. */
   function isItemExpired(item: DownloadItem): boolean {
     if (item.urlExpired) return true;
-    return new Date(item.expiresAt).getTime() <= currentTime;
+    return new Date(item.expiresAt).getTime() <= Date.now();
   }
-
-  // Formatter for 60-Minute Countdown
-  const getRemainingTime = (item: DownloadItem) => {
-    if (isItemExpired(item)) {
-      return { text: 'Expired', expired: true, urgency: 'expired' as const };
-    }
-
-    const expiry = new Date(item.expiresAt).getTime();
-    const diffMs = expiry - currentTime;
-    const totalMinutes = Math.floor(diffMs / (1000 * 60));
-    const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const text = `${totalMinutes}m ${pad(seconds)}s remaining`;
-
-    let urgency: 'normal' | 'warning' | 'danger' = 'normal';
-    if (totalMinutes < 10) urgency = 'danger';
-    else if (totalMinutes < 25) urgency = 'warning';
-
-    return { text, expired: false, urgency };
-  };
 
   /** Human-readable file size (e.g. '24.3 MB'). Returns '—' when size is 0 or unknown. */
   function formatFileSize(bytes: number): string {
@@ -420,55 +600,152 @@ export default function DownloadsPage() {
   // Render
   // -------------------------------------------------------------------------
 
+  const [verifiedHash, setVerifiedHash] = useState<{ name: string; sha256: string; bytes: number } | null>(null);
+  const [hashingFile, setHashingFile] = useState(false);
+
+  const handleComputeLocalSha256 = async (file: File) => {
+    setHashingFile(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+      setVerifiedHash({ name: file.name, sha256: hex, bytes: file.size });
+    } catch {
+      setVerifiedHash(null);
+    } finally {
+      setHashingFile(false);
+    }
+  };
+
   return (
-    <div className="w-full max-w-5xl mx-auto py-8 px-4 sm:px-6 space-y-8">
-      {/* Header & 60m Retention Notice */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--muxaro-border)] pb-6">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="p-1.5 rounded-lg bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]">
-              <Clock className="w-5 h-5" />
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--muxaro-text-primary)]">
-              Downloads &amp; Session History
-            </h1>
+    <div className="w-full max-w-[1240px] mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+      {/* Desktop & Android Release Verification Section */}
+      <section
+        aria-labelledby="companion-releases-heading"
+        className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2
+              id="companion-releases-heading"
+              className="text-lg sm:text-xl font-display font-semibold text-content tracking-[-0.02em]"
+            >
+              Desktop &amp; Android Companion Apps
+            </h2>
+            <p className="text-xs sm:text-sm text-content-secondary max-w-2xl">
+              Process files over 500 MB without browser 2 GB RAM caps. All public binaries, release tags, and checksums are distributed strictly through GitHub Releases so builds remain inspectable.
+            </p>
           </div>
-          <p className="text-sm text-[var(--muxaro-text-secondary)]">
-            Encrypted 60-minute ephemeral retention. Temporary files automatically purge when timer expires.
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href="https://github.com/SubhransuNayak007/muxaro/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand text-brand-fg text-xs font-semibold hover:bg-brand-hover transition-colors"
+            >
+              <span>GitHub Releases</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+            <Link
+              href="/docs/security"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-line bg-surface-elevated text-xs font-semibold text-content hover:border-line-hover transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+              <span>Security &amp; CSP</span>
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl border border-line bg-surface-elevated space-y-1.5">
+            <div className="flex items-center justify-between font-semibold text-content">
+              <span>Windows x64 &amp; Android Builds</span>
+              <span className="font-mono text-[11px] text-content-secondary">GitHub Source &amp; Releases</span>
+            </div>
+            <p className="text-content-secondary leading-relaxed">
+              Release artifacts ship with per-build <code className="font-mono">SHA256SUMS.txt</code> in the release notes. Windows &amp; Android packages are self-signed/unsigned unless otherwise noted in the release tag.
+            </p>
+            <div className="font-mono text-[11px] text-content-secondary pt-1">
+              Verify locally: <code className="text-content">certutil -hashfile muxaro-setup.exe SHA256</code>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl border border-line bg-surface-elevated space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-content">Offline Binary SHA-256 Verifier</span>
+              <label className="px-2.5 py-1 rounded-lg border border-line bg-surface hover:border-brand text-[11px] font-semibold text-content cursor-pointer">
+                <input
+                  type="file"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleComputeLocalSha256(f);
+                    e.target.value = '';
+                  }}
+                />
+                {hashingFile ? 'Hashing…' : 'Check Local File'}
+              </label>
+            </div>
+            {verifiedHash ? (
+              <div className="font-mono text-[11px] space-y-0.5 break-all">
+                <div className="text-content font-medium">{verifiedHash.name} ({formatFileSize(verifiedHash.bytes)})</div>
+                <div className="text-success select-all">{verifiedHash.sha256}</div>
+              </div>
+            ) : (
+              <p className="text-content-secondary leading-relaxed">
+                Drop or select a downloaded <code className="font-mono">.exe</code> or <code className="font-mono">.apk</code> to compute its real SHA-256 digest in browser memory before installing.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Header & 60m Retention Notice */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-line pb-5">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-[-0.03em] text-content">
+            Downloads &amp; Session History
+          </h1>
+          <p className="text-xs sm:text-sm text-content-secondary">
+            60-minute temporary retention. Files purge automatically on expiry.
           </p>
         </div>
 
         <button
           type="button"
           onClick={loadHistory}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] text-xs font-semibold text-[var(--muxaro-text-secondary)] hover:bg-[var(--muxaro-bg-elevated)] transition-colors duration-150 self-start md:self-auto"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-line bg-surface text-xs font-semibold text-content hover:border-line-hover transition-colors self-start md:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Sync Session</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+          <span>Sync session</span>
         </button>
       </div>
 
       {/* Retention Guarantee Card */}
-      <div className="p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <ShieldCheck className="w-5 h-5 text-[var(--muxaro-indigo)] shrink-0" />
-          <div className="text-xs text-indigo-900 dark:text-indigo-200">
-            <span className="font-bold">Zero-Knowledge Ephemeral Storage:</span> All files are encrypted at rest and permanently purged from media nodes exactly 60 minutes after conversion.
-          </div>
+      <div className="p-4 rounded-2xl border border-line bg-surface flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 text-xs text-content-secondary">
+          <ShieldCheck className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+          <span>
+            <strong className="font-semibold text-content">Temporary encrypted retention:</strong> Converted outputs clear automatically after 60 minutes.
+          </span>
         </div>
         <Link
           href="/"
-          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--muxaro-indigo)] hover:underline shrink-0"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline shrink-0"
         >
-          <span>New Conversion</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <span>Open studio</span>
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </Link>
       </div>
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Type Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-[var(--muxaro-bg-base)] border border-[var(--muxaro-border)] rounded-xl">
+        {/* Type Tabs (Fast iOS Segmented Pill) */}
+        <div
+          role="tablist"
+          aria-label="Filter downloads by type"
+          className="inline-flex items-center gap-1 p-1 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08]"
+        >
           {(
             [
               { id: 'all', label: 'All Files' },
@@ -480,11 +757,13 @@ export default function DownloadsPage() {
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={filterType === t.id}
               onClick={() => setFilterType(t.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-150 ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors duration-150 ${
                 filterType === t.id
-                  ? 'bg-[var(--muxaro-bg-surface)] text-[var(--muxaro-indigo)] shadow-sm'
-                  : 'text-[var(--muxaro-text-secondary)] hover:text-[var(--muxaro-text-primary)]'
+                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
+                  : 'text-content-secondary hover:text-content'
               }`}
             >
               {t.label}
@@ -510,7 +789,7 @@ export default function DownloadsPage() {
         <div className="muxaro-card p-12 text-center rounded-2xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] space-y-4">
           <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-[var(--muxaro-text-primary)]">
+            <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
               No recent downloads found
             </h3>
             <p className="text-xs text-[var(--muxaro-text-secondary)]">
@@ -526,166 +805,17 @@ export default function DownloadsPage() {
         </div>
       ) : (
         <div className="divide-y divide-[var(--muxaro-border-subtle)] border border-[var(--muxaro-border)] rounded-2xl overflow-hidden bg-[var(--muxaro-bg-surface)] shadow-[var(--muxaro-shadow-card)]">
-          {filteredItems.map((item) => {
-            const countdown = getRemainingTime(item);
-            const expired = countdown.expired;
-
-            return (
-              <div
-                key={item.id}
-                className={`p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors duration-150 ${
-                  expired
-                    ? 'bg-[var(--muxaro-bg-base)] opacity-75'
-                    : 'hover:bg-[var(--muxaro-bg-base)]'
-                }`}
-              >
-                {/* Media Icon & Info */}
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <span
-                    className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
-                      expired
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-                        : 'bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]'
-                    }`}
-                  >
-                    {item.type === 'video' ? (
-                      <Film className="w-5 h-5" />
-                    ) : item.type === 'audio' ? (
-                      <Music className="w-5 h-5" />
-                    ) : (
-                      <Archive className="w-5 h-5" />
-                    )}
-                  </span>
-                  <div className="space-y-1 min-w-0">
-                    <h3 className="text-sm font-bold text-[var(--muxaro-text-primary)] truncate">
-                      {item.title}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muxaro-text-secondary)]">
-                      {/* BUG 2 fix: display real format (e.g. MP4, M4A) and real size */}
-                      <span className="font-mono font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px]">
-                        {item.format.toUpperCase()}
-                      </span>
-                      <span>•</span>
-                      <span>{formatFileSize(item.fileSize)}</span>
-                      <span>•</span>
-                      <span className="font-mono text-slate-400 text-[11px]">{item.jobId}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Expiry Countdown & Actions */}
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  {/* Countdown Badge with Tabular Numerals */}
-                  <div
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold tabular-nums ${
-                      expired
-                        ? 'bg-red-500/10 text-red-600'
-                        : countdown.urgency === 'danger'
-                        ? 'bg-red-500/15 text-red-600 animate-pulse'
-                        : countdown.urgency === 'warning'
-                        ? 'bg-amber-500/15 text-amber-600'
-                        : 'bg-emerald-500/15 text-emerald-600'
-                    }`}
-                    title="Time remaining before temporary file is securely erased"
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    <span className="tabular-nums">{countdown.text}</span>
-                  </div>
-
-                  {expired ? (
-                    /* BUG 1 fix: Expired state — disabled actions + Re-analyze */
-                    <>
-                      {/* Expired Badge */}
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-500/30 bg-red-500/8 text-xs font-semibold text-red-600 dark:text-red-400 select-none">
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        Expired
-                      </span>
-
-                      {/* Disabled Copy Link (BUG 1: disabled + pointer-events:none) */}
-                      <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] text-xs font-semibold text-[var(--muxaro-text-tertiary)] opacity-40 cursor-not-allowed"
-                        style={{ pointerEvents: 'none' }}
-                        title="Link has expired"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy Link</span>
-                      </button>
-
-                      {/* Disabled Download (BUG 1: not an <a> when expired) */}
-                      <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 text-xs font-bold opacity-50 cursor-not-allowed"
-                        style={{ pointerEvents: 'none' }}
-                        title="File has expired"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
-                      </button>
-
-                      {/* Re-analyze Button (BUG 1: navigates home with URL prefilled) */}
-                      <button
-                        type="button"
-                        onClick={() => handleReanalyze(item)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--muxaro-indigo)]/40 text-xs font-semibold text-[var(--muxaro-indigo)] hover:bg-[var(--muxaro-indigo)]/8 transition-colors duration-150"
-                        title="Re-analyze the original source URL"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Re-analyze</span>
-                      </button>
-                    </>
-                  ) : (
-                    /* Active state — normal Copy Link + Download */
-                    <>
-                      {/* Copy Link Button */}
-                      <button
-                        type="button"
-                        onClick={() => handleCopyLink(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] text-xs font-semibold text-[var(--muxaro-text-secondary)] hover:bg-[var(--muxaro-bg-elevated)] transition-colors duration-150"
-                        title="Copy direct resumable download link"
-                      >
-                        {copiedId === item.id ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
-                            <span className="text-emerald-600">Copied!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Copy Link</span>
-                          </>
-                        )}
-                      </button>
-
-                      {/* Download Button (live <a> tag only when not expired) */}
-                      <a
-                        href={item.downloadUrl}
-                        download
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--muxaro-indigo)] text-white text-xs font-bold hover:opacity-95 transition-opacity"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
-                      </a>
-                    </>
-                  )}
-
-                  {/* Instant Delete Button (always visible) */}
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteNow(item.jobId)}
-                    className="p-2 rounded-xl border border-red-500/20 text-red-500 hover:bg-red-500/10 transition-colors duration-150"
-                    title="Instant Delete Now (Purges cloud storage immediately)"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          {filteredItems.map((item) => (
+            <DownloadItemRow
+              key={item.id}
+              item={item}
+              isCopied={copiedId === item.id}
+              onCopyLink={handleCopyLink}
+              onDownloadClick={() => {}}
+              onReanalyze={handleReanalyze}
+              onDeleteNow={handleDeleteNow}
+            />
+          ))}
         </div>
       )}
     </div>

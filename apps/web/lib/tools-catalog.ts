@@ -1,3 +1,17 @@
+import {
+  AUDIO_SIGNALS_CATALOG,
+  CALC_TOOLS_CATALOG,
+  DATA_TOOLS_CATALOG,
+  DESIGN_TOOLS_CATALOG,
+  DEV_TOOLS_CATALOG,
+  IMAGE_EXTRA_CATALOG,
+  PDF_EXTRA_CATALOG,
+  SOCIAL_TOOLS_CATALOG,
+  TEXT_TOOLS_CATALOG,
+  UTILITY_EXTRA_CATALOG,
+  type ExtendedCatalogDomain,
+} from './extended-tools-catalog.ts';
+
 export type VideoCategory =
   | 'Core'
   | 'Compress & Trim'
@@ -11,19 +25,62 @@ export type PdfToolCategory =
   | 'Convert'
   | 'Secure';
 
+export type AudioToolCategory =
+  | 'Waveform & Stems'
+  | 'Restoration & Master'
+  | 'Speech & Voice';
+
+export type ImageToolCategory =
+  | 'Optimize'
+  | 'Transform'
+  | 'Privacy & Color';
+
+export type UtilityToolCategory =
+  | 'Text & Data'
+  | 'Developer Tools'
+  | 'Archives & Privacy'
+  | 'Workflow & Batch';
+
+export type ExtendedUtilityCategory =
+  | UtilityToolCategory
+  | 'CSV Analytics'
+  | 'JSON & YAML'
+  | 'Stats & Mock'
+  | 'Crypto & Keys'
+  | 'Network & Bytes'
+  | 'HTTP & Code'
+  | 'Mockups & Capture'
+  | 'Icons & SVG'
+  | 'Colors & CSS'
+  | 'Banners & Thumbnails'
+  | 'Captions & Threads'
+  | 'Markdown'
+  | 'Unicode Styles'
+  | 'Text & Files'
+  | 'Finance & Business'
+  | 'Marketing KPIs'
+  | 'Math & Scientific'
+  | 'Time, Health & Random';
+
 export interface StudioToolMeta {
   href: string;
   title: string;
   description: string;
   tag: string;
-  domain: 'video' | 'pdf';
+  domain: ExtendedCatalogDomain;
   modeBadge:
     | 'Hybrid Local + Cloud'
     | 'Cloud 60m Auto-Delete'
     | 'Browser Local Zero Upload';
   tierBadge: 'Local Instant' | 'Hybrid' | 'Cloud FFmpeg';
   accentKind: 'indigo' | 'emerald' | 'amber' | 'violet';
-  category: VideoCategory | PdfToolCategory;
+  category:
+    | VideoCategory
+    | PdfToolCategory
+    | AudioToolCategory
+    | ImageToolCategory
+    | ExtendedUtilityCategory
+    | string;
   keywords: string[];
   beta?: boolean;
   audioCapable?: boolean;
@@ -37,36 +94,7 @@ export interface UpcomingAudioModule {
   category: 'Restoration' | 'Separation' | 'Mastering' | 'Packaging';
 }
 
-export const UPCOMING_AUDIO_MODULES: UpcomingAudioModule[] = [
-  {
-    id: 'stem-splitter',
-    title: 'Split vocals & music',
-    description: 'Separate voice, drums, bass, and backing track on-device.',
-    tag: 'Audio Stems',
-    category: 'Separation',
-  },
-  {
-    id: 'voice-denoise',
-    title: 'Remove background noise',
-    description: 'Clean fan hum, echo, and mic noise from voice recordings.',
-    tag: 'Voice Clean',
-    category: 'Restoration',
-  },
-  {
-    id: 'waveform-trimmer',
-    title: 'Cut silent pauses',
-    description: 'Automatically trim long gaps from podcasts and lectures.',
-    tag: 'Trim Silence',
-    category: 'Mastering',
-  },
-  {
-    id: 'podcast-master',
-    title: 'Podcast audio master',
-    description: 'Balance speech loudness and embed album artwork.',
-    tag: 'Podcast Ready',
-    category: 'Packaging',
-  },
-];
+export const UPCOMING_AUDIO_MODULES: UpcomingAudioModule[] = [];
 
 /**
  * Video & Audio Studio — 14 Minimal Plain-English Tools
@@ -244,6 +272,438 @@ export const CREATOR_TOOLS_CATALOG: StudioToolMeta[] = [
     accentKind: 'indigo',
     category: 'Inspect & Batch',
     keywords: ['transcript', 'captions', 'srt', 'vtt', 'ai', 'summary', 'text'],
+  },
+  {
+    href: '/tools/video-editor',
+    title: 'Video Timeline Editor',
+    description: 'Split clips, cut unwanted segments, overlay titles, and sync transcripts.',
+    tag: 'Timeline DAW',
+    domain: 'video',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Core',
+    keywords: ['video editor', 'timeline', 'edl', 'cut', 'overlay', 'transcript'],
+  },
+  {
+    href: '/tools/screen-recorder',
+    title: 'Screen & Cam Recorder',
+    description: 'Record screen, system audio, mic, and camera corner PiP into MP4/WebM.',
+    tag: 'Screen Capture',
+    domain: 'video',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Creator & Audio',
+    keywords: ['screen recorder', 'webcam', 'pip', 'capture', 'record screen'],
+  },
+  {
+    href: '/tools/video-silence-remover',
+    title: 'Video Silence Remover',
+    description: 'Detect dead air pauses in spoken videos and render tight jump cuts.',
+    tag: 'Auto Jump-Cut',
+    domain: 'video',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Compress & Trim',
+    keywords: ['silence', 'jump cut', 'dead air', 'talking head', 'trim'],
+  },
+  {
+    href: '/tools/video-crop-resize',
+    title: 'Crop, Rotate & Resize Video',
+    description: 'Crop frame bounds, rotate 90/180/270 deg, flip, and scale FPS/resolution.',
+    tag: 'Transform Video',
+    domain: 'video',
+    modeBadge: 'Hybrid Local + Cloud',
+    tierBadge: 'Hybrid',
+    accentKind: 'indigo',
+    category: 'Compress & Trim',
+    keywords: ['crop video', 'rotate', 'flip', 'resize', '1080p', '720p', 'fps'],
+  },
+  {
+    href: '/tools/video-speed-reverse',
+    title: 'Video Speed & Reverse',
+    description: 'Speed up timelapses (4x), slow motion (0.25x), or play frames backward.',
+    tag: 'Speed & Reverse',
+    domain: 'video',
+    modeBadge: 'Hybrid Local + Cloud',
+    tierBadge: 'Hybrid',
+    accentKind: 'violet',
+    category: 'Creator & Audio',
+    keywords: ['speed', 'slow motion', 'timelapse', 'reverse', 'atempo'],
+  },
+  {
+    href: '/tools/gif-to-video',
+    title: 'GIF / WebP to Video',
+    description: 'Convert animated GIFs and WebPs cleanly into crisp MP4 or WebM video.',
+    tag: 'GIF to MP4',
+    domain: 'video',
+    modeBadge: 'Hybrid Local + Cloud',
+    tierBadge: 'Hybrid',
+    accentKind: 'emerald',
+    category: 'Core',
+    keywords: ['gif to mp4', 'gif to video', 'webm', 'animated gif'],
+  },
+];
+
+/**
+ * Audio & Speech Studio (6 Dedicated Web Audio + Whisper Workstations)
+ */
+export const AUDIO_TOOLS_CATALOG: StudioToolMeta[] = [
+  {
+    href: '/tools/audio-editor',
+    title: 'Audio Studio & Waveform Editor',
+    description: 'Interactive peak waveform, 10-band EQ, compressor, crop, fade, reverse, and track joiner.',
+    tag: 'Waveform DAW',
+    domain: 'audio',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Waveform & Stems',
+    audioCapable: true,
+    keywords: ['audio editor', 'waveform', 'eq', 'compressor', 'fade', 'reverse', 'join audio'],
+  },
+  {
+    href: '/tools/audio/stem-splitter',
+    title: 'Stem Splitter (M/S & Crossover)',
+    description: 'Isolate center vocals, stereo backing sides, low drums/bass, or high air frequencies.',
+    tag: 'Audio Stems',
+    domain: 'audio',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Waveform & Stems',
+    audioCapable: true,
+    keywords: ['stem splitter', 'vocals', 'instrumental', 'karaoke', 'bass', 'mid side'],
+  },
+  {
+    href: '/tools/audio/voice-denoise',
+    title: 'Voice De-Noise & Hum Cleaner',
+    description: 'Strip 85 Hz rumble, 50/60 Hz mains hum, and enhance spoken dialogue clarity.',
+    tag: 'Voice Clean',
+    domain: 'audio',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Restoration & Master',
+    audioCapable: true,
+    keywords: ['denoise', 'noise removal', 'hum', 'podcast', 'voice', 'clean audio'],
+  },
+  {
+    href: '/tools/audio/waveform-trimmer',
+    title: 'Waveform & Silence Trimmer',
+    description: 'Scan RMS frames to crop clips and strip dead air silences in one click.',
+    tag: 'Trim Silence',
+    domain: 'audio',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Waveform & Stems',
+    audioCapable: true,
+    keywords: ['trim audio', 'cut silence', 'dead air', 'waveform trim'],
+  },
+  {
+    href: '/tools/audio/podcast-master',
+    title: 'Podcast Master & ID3 Tagger',
+    description: 'Chain voice cleanup, peak normalize (-1 dB), ID3 tags, and crossfade multi-track joins.',
+    tag: 'Podcast Ready',
+    domain: 'audio',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Restoration & Master',
+    audioCapable: true,
+    keywords: ['podcast', 'master', 'id3', 'normalize', 'loudness', 'join audio'],
+  },
+  {
+    href: '/tools/speech-studio',
+    title: 'Speech-to-Text & Voiceover Studio',
+    description: 'Whisper WASM timestamps (.SRT/.VTT/.TXT), filler-word removal, AI notes, and TTS preview.',
+    tag: 'Whisper STT + TTS',
+    domain: 'audio',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Speech & Voice',
+    audioCapable: true,
+    keywords: ['whisper', 'transcribe', 'stt', 'tts', 'voiceover', 'filler words', 'srt'],
+  },
+];
+
+/**
+ * Image Studio (14 Browser-Local Pixel & Vector Tools)
+ */
+export const IMAGE_TOOLS_CATALOG: StudioToolMeta[] = [
+  {
+    href: '/tools/image',
+    title: 'Image Studio Hub',
+    description: 'Compress, convert, resize, crop, erase backgrounds, strip EXIF, palettes, and batch export.',
+    tag: 'All Image Tools',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Optimize',
+    keywords: ['image studio', 'photo editor', 'webp', 'png', 'jpeg', 'avif'],
+  },
+  {
+    href: '/tools/image/compress',
+    title: 'Compress Images',
+    description: 'Interactive quality slider and byte savings preview across WebP, JPEG, PNG, and AVIF.',
+    tag: 'Shrink Photos',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Optimize',
+    keywords: ['compress image', 'squoosh', 'webp', 'jpeg', 'size reduction'],
+  },
+  {
+    href: '/tools/image/convert',
+    title: 'Convert Image Format',
+    description: 'Lossless and high-efficiency conversions between PNG, JPEG, WebP, AVIF, BMP, and PDF.',
+    tag: 'Format Convert',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Optimize',
+    keywords: ['convert image', 'png to webp', 'jpg to png', 'avif'],
+  },
+  {
+    href: '/tools/image/resize',
+    title: 'Resize & Aspect Scale',
+    description: 'Exact width/height pixel scaling with aspect-lock presets for web and print.',
+    tag: 'Pixel Scale',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Transform',
+    keywords: ['resize image', 'dimensions', 'scale', 'aspect ratio'],
+  },
+  {
+    href: '/tools/image/crop',
+    title: 'Crop, Rotate & Flip Image',
+    description: 'Interactive normalized crop presets (1:1, 16:9, 4:5), rotate 90/180/270 deg, and flip.',
+    tag: 'Crop & Rotate',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Transform',
+    keywords: ['crop image', 'rotate', 'flip', 'mirror'],
+  },
+  {
+    href: '/tools/image/background-remove',
+    title: 'Background Remover',
+    description: 'Color-key and edge-feather floodfill cutout outputting crisp transparent PNGs.',
+    tag: 'Transparent PNG',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Transform',
+    keywords: ['remove background', 'transparent png', 'cutout', 'alpha'],
+  },
+  {
+    href: '/tools/image/filters',
+    title: 'Filters, Blur & Sharpen',
+    description: 'Adjust exposure, contrast, saturation, blur, and grayscale locally on Canvas.',
+    tag: 'Tone Adjust',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Transform',
+    keywords: ['filters', 'brightness', 'contrast', 'saturation', 'blur', 'grayscale'],
+  },
+  {
+    href: '/tools/image/watermark',
+    title: 'Image Watermark Stamp',
+    description: 'Overlay configurable brand or copyright text stamps with adjustable opacity.',
+    tag: 'Brand Stamp',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Privacy & Color',
+    keywords: ['watermark', 'copyright', 'stamp image'],
+  },
+  {
+    href: '/tools/image/exif',
+    title: 'EXIF Inspector & Privacy Strip',
+    description: 'Read SHA-256 fingerprint, container tags, and cleanly strip EXIF/GPS camera telemetry.',
+    tag: 'Privacy Strip',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Privacy & Color',
+    keywords: ['exif', 'gps', 'strip metadata', 'privacy', 'hash'],
+  },
+  {
+    href: '/tools/image/palette',
+    title: 'Color Palette Extractor',
+    description: 'Extract dominant HEX and RGB color swatches and copy CSS variables cleanly.',
+    tag: 'Brand Swatches',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Privacy & Color',
+    keywords: ['palette', 'colors', 'hex', 'rgb', 'swatch'],
+  },
+  {
+    href: '/tools/image/image-to-svg',
+    title: 'SVG Trace & Optimizer',
+    description: 'Trace raster shapes into quantized SVG vector paths or minify existing SVG markup.',
+    tag: 'Raster to SVG',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Transform',
+    keywords: ['svg', 'vector', 'trace', 'optimize svg', 'minify'],
+  },
+  {
+    href: '/tools/image/compare',
+    title: 'Compare Images (Pixel Diff)',
+    description: 'Measure PSNR/pixel differences cleanly between original and compressed images.',
+    tag: 'Visual Diff',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Optimize',
+    keywords: ['compare images', 'diff', 'pixel diff', 'quality check'],
+  },
+  {
+    href: '/tools/image/collage',
+    title: 'Photo Collage & Moodboard',
+    description: 'Combine multiple photos into crisp custom grid layouts with padding and background tint.',
+    tag: 'Grid Collage',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Transform',
+    keywords: ['collage', 'grid', 'moodboard', 'merge photos'],
+  },
+  {
+    href: '/tools/image/social-passport',
+    title: 'Social & Passport Resizer',
+    description: 'One-click presets for YouTube Thumbnails, Instagram 4:5, Passport 2x2 in, and IDs.',
+    tag: 'Social + ID Sizes',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Transform',
+    keywords: ['passport photo', 'youtube thumbnail', 'instagram', 'id photo', 'linkedin'],
+  },
+  {
+    href: '/tools/image/batch',
+    title: 'Batch Image Optimizer',
+    description: 'Compress, scale, strip EXIF, convert format, and export multi-image ZIP or PDF.',
+    tag: 'Bulk Images',
+    domain: 'image',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Optimize',
+    keywords: ['batch image', 'bulk compress', 'images to pdf', 'zip'],
+  },
+];
+
+/**
+ * Everyday Utilities, Batch Processing & Workflow Automation
+ */
+export const UTILITIES_TOOLS_CATALOG: StudioToolMeta[] = [
+  {
+    href: '/tools/utilities',
+    title: 'Everyday Utilities Hub',
+    description: 'Text diffs, JSON/CSV/JWT/Regex dev toolkit, safe ZIP extractor, and QR/Barcodes.',
+    tag: 'Utility Suite',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Text & Data',
+    keywords: ['utilities', 'tinywow', 'everyday tools', 'converter'],
+  },
+  {
+    href: '/tools/utilities/text-suite',
+    title: 'Text, Case & Diff Analyzer',
+    description: 'Live word/read-time counter, case converter, line-by-line text diff, and clean Lorem.',
+    tag: 'Words & Diff',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Text & Data',
+    keywords: ['word counter', 'case converter', 'text diff', 'slug', 'lorem'],
+  },
+  {
+    href: '/tools/utilities/dev-suite',
+    title: 'Developer Formatter & JWT Suite',
+    description: 'JSON/YAML/CSV, Base64, URL encode, SHA-256/512, UUIDv4, JWT inspector, Regex & Cron.',
+    tag: 'Dev Toolkit',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Developer Tools',
+    keywords: ['json', 'csv', 'jwt', 'base64', 'regex', 'cron', 'hash', 'uuid', 'color'],
+  },
+  {
+    href: '/tools/utilities/archive-suite',
+    title: 'Safe ZIP Archive & Hash Inspector',
+    description: 'Create encrypted-safe ZIP bundles and inspect archives with zip-slip/bomb protection.',
+    tag: 'Safe Archives',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Archives & Privacy',
+    keywords: ['zip', 'unzip', 'extract zip', 'sha256', 'verify checksum', 'archive'],
+  },
+  {
+    href: '/tools/utilities/productivity-suite',
+    title: 'QR, Code128 Barcode & Timer',
+    description: 'Generate SVG/PNG QR codes and Code128 barcodes, decode uploaded QR images, and timers.',
+    tag: 'QR & Barcodes',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Developer Tools',
+    keywords: ['qr code', 'barcode', 'code128', 'scanner', 'timer', 'pomodoro'],
+  },
+  {
+    href: '/tools/batch-centre',
+    title: 'Universal Batch Processing Centre',
+    description: 'Run heterogeneous PDF, Image, Audio, and Video queues in parallel and export ZIPs.',
+    tag: 'Batch Engine',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Workflow & Batch',
+    keywords: ['batch', 'bulk queue', 'zip bundle', 'multi file'],
+  },
+  {
+    href: '/tools/workflows',
+    title: 'Multi-Tool Visual Workflow Builder',
+    description: 'Design typed multi-step pipelines with compatibility validation and reusable templates.',
+    tag: 'Visual DAG',
+    domain: 'utilities',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Workflow & Batch',
+    keywords: ['workflow', 'automation', 'pipeline', 'chain tools', 'dag'],
   },
 ];
 
@@ -716,9 +1176,171 @@ export const PDF_TOOLS_CATALOG: StudioToolMeta[] = [
     category: 'Secure',
     keywords: ['sanitize', 'clean up', 'privacy', 'burn'],
   },
+  {
+    href: '/tools/pdf/redact',
+    title: 'Smart Redact & PII',
+    description: 'Detect emails, phones, SSNs, and burn irreversible redactions.',
+    tag: 'Irreversible Redact',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'amber',
+    category: 'Secure',
+    keywords: ['redact', 'pii', 'blackout', 'censor', 'privacy', 'burn'],
+  },
+  {
+    href: '/tools/pdf/pdfa',
+    title: 'PDF/A Archival',
+    description: 'Validate and convert PDFs to ISO PDF/A-1b / PDF/A-2b archival conformance.',
+    tag: 'Archive Ready',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Optimize',
+    keywords: ['pdfa', 'pdf/a', 'archive', 'compliance', 'iso'],
+  },
+  {
+    href: '/tools/pdf/table-extract',
+    title: 'Extract PDF Tables',
+    description: 'Detect structured tables from PDF pages and export CSV, JSON, or Excel.',
+    tag: 'Parse Tables',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Convert',
+    keywords: ['table', 'extract table', 'csv', 'json', 'spreadsheet'],
+  },
+  {
+    href: '/tools/pdf/pdf-to-excel',
+    title: 'PDF to Excel (.xlsx)',
+    description: 'Convert detected PDF data tables directly into multi-sheet Excel workbooks.',
+    tag: 'To Workbook',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Convert',
+    keywords: ['pdf to excel', 'xlsx', 'spreadsheet', 'tables'],
+  },
+  {
+    href: '/tools/pdf/excel-to-pdf',
+    title: 'Excel & CSV to PDF',
+    description: 'Format .xlsx or .csv spreadsheets into clean landscape A4 PDF tables.',
+    tag: 'Sheet to PDF',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'emerald',
+    category: 'Create',
+    keywords: ['excel to pdf', 'csv to pdf', 'xlsx', 'spreadsheet'],
+  },
+  {
+    href: '/tools/pdf/pdf-to-markdown',
+    title: 'PDF to Markdown',
+    description: 'Export headings, paragraphs, lists, and tables cleanly into Markdown.',
+    tag: 'Clean Markdown',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'violet',
+    category: 'Convert',
+    keywords: ['markdown', 'md', 'llm', 'rag', 'export'],
+  },
+  {
+    href: '/tools/pdf/pdf-to-pptx',
+    title: 'PDF to PowerPoint',
+    description: 'Turn PDF pages and bullet layouts into editable .pptx presentation decks.',
+    tag: 'To Slides',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Convert',
+    keywords: ['pdf to pptx', 'powerpoint', 'slides', 'presentation'],
+  },
+  {
+    href: '/tools/pdf/html-to-pdf',
+    title: 'HTML & Markdown to PDF',
+    description: 'Render HTML markup, Markdown notes, or plain text directly to A4 PDF.',
+    tag: 'Markup to PDF',
+    domain: 'pdf',
+    modeBadge: 'Browser Local Zero Upload',
+    tierBadge: 'Local Instant',
+    accentKind: 'indigo',
+    category: 'Create',
+    keywords: ['html to pdf', 'markdown to pdf', 'text to pdf', 'render'],
+  },
+  {
+    href: '/tools/pdf/translate',
+    title: 'AI PDF Translator',
+    description: 'Translate PDF pages cleanly into major languages with page citations.',
+    tag: 'Translate Doc',
+    domain: 'pdf',
+    modeBadge: 'Hybrid Local + Cloud',
+    tierBadge: 'Hybrid',
+    accentKind: 'indigo',
+    category: 'Edit',
+    keywords: ['translate', 'language', 'spanish', 'french', 'german', 'ai'],
+  },
+  {
+    href: '/tools/pdf/quiz',
+    title: 'PDF Quiz Generator',
+    description: 'Create study MCQs, questions, and answer keys grounded in PDF pages.',
+    tag: 'Study Quiz',
+    domain: 'pdf',
+    modeBadge: 'Hybrid Local + Cloud',
+    tierBadge: 'Hybrid',
+    accentKind: 'indigo',
+    category: 'Edit',
+    keywords: ['quiz', 'flashcards', 'study', 'questions', 'exam', 'ai'],
+  },
 ];
+
+export {
+  AUDIO_SIGNALS_CATALOG,
+  CALC_TOOLS_CATALOG,
+  DATA_TOOLS_CATALOG,
+  DESIGN_TOOLS_CATALOG,
+  DEV_TOOLS_CATALOG,
+  IMAGE_EXTRA_CATALOG,
+  PDF_EXTRA_CATALOG,
+  SOCIAL_TOOLS_CATALOG,
+  TEXT_TOOLS_CATALOG,
+  UTILITY_EXTRA_CATALOG,
+};
 
 export const ALL_STUDIO_TOOLS: StudioToolMeta[] = [
   ...CREATOR_TOOLS_CATALOG,
+  ...AUDIO_TOOLS_CATALOG,
+  ...AUDIO_SIGNALS_CATALOG,
   ...PDF_TOOLS_CATALOG,
+  ...PDF_EXTRA_CATALOG,
+  ...IMAGE_TOOLS_CATALOG,
+  ...IMAGE_EXTRA_CATALOG,
+  ...UTILITIES_TOOLS_CATALOG,
+  ...UTILITY_EXTRA_CATALOG,
+  ...DATA_TOOLS_CATALOG,
+  ...DEV_TOOLS_CATALOG,
+  ...DESIGN_TOOLS_CATALOG,
+  ...SOCIAL_TOOLS_CATALOG,
+  ...TEXT_TOOLS_CATALOG,
+  ...CALC_TOOLS_CATALOG,
 ];
+
+export const STUDIO_COUNTS = {
+  total: ALL_STUDIO_TOOLS.length,
+  video: CREATOR_TOOLS_CATALOG.length,
+  pdf: PDF_TOOLS_CATALOG.length + PDF_EXTRA_CATALOG.length,
+  audio: AUDIO_TOOLS_CATALOG.length + AUDIO_SIGNALS_CATALOG.length,
+  image: IMAGE_TOOLS_CATALOG.length + IMAGE_EXTRA_CATALOG.length,
+  devData: DATA_TOOLS_CATALOG.length + DEV_TOOLS_CATALOG.length,
+  more:
+    UTILITIES_TOOLS_CATALOG.length +
+    UTILITY_EXTRA_CATALOG.length +
+    DESIGN_TOOLS_CATALOG.length +
+    SOCIAL_TOOLS_CATALOG.length +
+    TEXT_TOOLS_CATALOG.length +
+    CALC_TOOLS_CATALOG.length,
+} as const;

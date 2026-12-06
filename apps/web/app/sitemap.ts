@@ -1,216 +1,108 @@
 import type { MetadataRoute } from 'next';
 import { ALL_DOCS } from '@/content';
-import { PDF_TOOLS_CATALOG } from '@/lib/tools-catalog';
+import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
+import { IMAGE_STUDIO_PRESET_ALIASES } from '@/lib/image/image-effects-extra';
+import { ALTERNATIVE_SLUGS } from '@/lib/seo-alternatives';
+import { getSiteUrl } from '@/lib/seo';
 
 export const dynamic = 'force-static';
 
-const PRIMARY_CANONICAL = 'https://muxaro.app';
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || PRIMARY_CANONICAL)
-  .trim()
-  .replace(/\/+$/, '');
+const STATIC_CORE_PATHS: Array<{
+  path: string;
+  changeFrequency: MetadataRoute.Sitemap[number]['changeFrequency'];
+  priority: number;
+}> = [
+  { path: '/', changeFrequency: 'daily', priority: 1.0 },
+  { path: '/all-tools', changeFrequency: 'weekly', priority: 0.95 },
+  { path: '/tools', changeFrequency: 'weekly', priority: 0.95 },
+  { path: '/alternatives', changeFrequency: 'weekly', priority: 0.9 },
+  { path: '/ai', changeFrequency: 'weekly', priority: 0.9 },
+  { path: '/downloads', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/pdf', changeFrequency: 'weekly', priority: 0.95 },
+  { path: '/tools/image', changeFrequency: 'weekly', priority: 0.95 },
+  { path: '/tools/utilities', changeFrequency: 'weekly', priority: 0.9 },
+  { path: '/tools/workflows', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/batch-centre', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/speech-studio', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/screen-recorder', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/gif-to-video', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/video-editor', changeFrequency: 'weekly', priority: 0.9 },
+  { path: '/tools/video-crop-resize', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/video-speed-reverse', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/video-silence-remover', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/tools/convert', changeFrequency: 'weekly', priority: 0.9 },
+  { path: '/docs', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/about', changeFrequency: 'monthly', priority: 0.7 },
+  { path: '/terms', changeFrequency: 'monthly', priority: 0.3 },
+  { path: '/privacy', changeFrequency: 'monthly', priority: 0.3 },
+  { path: '/dmca', changeFrequency: 'monthly', priority: 0.3 },
+];
+
+const CONVERT_SLUGS = [
+  'youtube-to-mp3',
+  'mkv-to-mp4',
+  'webm-to-mp4',
+  'youtube-to-flac',
+  'youtube-to-wav',
+  'mov-to-mp4',
+  'vp9-to-h264',
+  'av1-to-mp4',
+  'ts-to-mp4',
+  'm4a-to-mp3',
+];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const currentDate = new Date('2026-11-26T00:00:00.000Z');
+  const siteUrl = getSiteUrl();
+  const buildDate = new Date();
+  const seen = new Set<string>();
+  const entries: MetadataRoute.Sitemap = [];
 
-  // Core Static Landing Pages
-  const staticRoutes: MetadataRoute.Sitemap = [
-    {
-      url: `${SITE_URL}/`,
-      lastModified: currentDate,
-      changeFrequency: 'daily',
-      priority: 1.0,
-    },
-    {
-      url: `${SITE_URL}/tools`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/media-converter`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/audio-extractor`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/audio-video-merger`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/video-merger`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${SITE_URL}/tools/batch-processing`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/playlist-processing`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/playlist-batch`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/video-compressor`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/video-trimmer`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/video-to-gif`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/audio-normalizer`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/subtitle-burner`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/metadata-scrubber`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/aspect-ratio-pad`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/tools/thumbnail-extractor`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/transcript-extractor`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.85,
-    },
-    {
-      url: `${SITE_URL}/tools/direct-helper`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${SITE_URL}/docs`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${SITE_URL}/terms`,
-      lastModified: currentDate,
-      changeFrequency: 'monthly',
-      priority: 0.3,
-    },
-    {
-      url: `${SITE_URL}/privacy`,
-      lastModified: currentDate,
-      changeFrequency: 'monthly',
-      priority: 0.3,
-    },
-    {
-      url: `${SITE_URL}/dmca`,
-      lastModified: currentDate,
-      changeFrequency: 'monthly',
-      priority: 0.3,
-    },
-  ];
+  const pushPath = (
+    rawPath: string,
+    changeFrequency: MetadataRoute.Sitemap[number]['changeFrequency'],
+    priority: number,
+    lastModified: Date = buildDate
+  ) => {
+    const clean = (rawPath || '').split('?')[0].split('#')[0].trim();
+    if (!clean || !clean.startsWith('/')) return;
+    if (seen.has(clean)) return;
+    seen.add(clean);
+    entries.push({
+      url: clean === '/' ? `${siteUrl}/` : `${siteUrl}${clean}`,
+      lastModified,
+      changeFrequency,
+      priority,
+    });
+  };
 
-  // Dynamic Documentation Articles from Content Registry
-  const docRoutes: MetadataRoute.Sitemap = ALL_DOCS.map((doc) => ({
-    url: `${SITE_URL}/docs/${doc.slug}`,
-    lastModified: new Date(`${doc.lastUpdated}T00:00:00.000Z`),
-    changeFrequency: 'monthly',
-    priority: 0.75,
-  }));
+  for (const item of STATIC_CORE_PATHS) {
+    pushPath(item.path, item.changeFrequency, item.priority);
+  }
 
-  // Programmatic High-Intent Format Conversion Routes
-  const convertSlugs = [
-    'youtube-to-mp3',
-    'mkv-to-mp4',
-    'webm-to-mp4',
-    'youtube-to-flac',
-    'youtube-to-wav',
-    'mov-to-mp4',
-    'vp9-to-h264',
-    'av1-to-mp4',
-    'ts-to-mp4',
-    'm4a-to-mp3',
-  ];
-  const convertRoutes: MetadataRoute.Sitemap = convertSlugs.map((slug) => ({
-    url: `${SITE_URL}/convert/${slug}`,
-    lastModified: currentDate,
-    changeFrequency: 'weekly',
-    priority: 0.9,
-  }));
+  for (const tool of ALL_STUDIO_TOOLS) {
+    // Only canonical paths without query strings enter XML sitemap
+    if (tool.href.includes('?')) continue;
+    const priority =
+      tool.domain === 'pdf' || tool.domain === 'video' || tool.domain === 'image' ? 0.85 : 0.8;
+    pushPath(tool.href, 'weekly', priority);
+  }
 
-  // Competitor Alternative & Displacement Routes
-  const alternativeSlugs = [
-    'savefrom-net',
-    'y2mate',
-    'cobalt-tools',
-    'cloudconvert',
-    'ytmp3',
-  ];
-  const alternativeRoutes: MetadataRoute.Sitemap = alternativeSlugs.map((slug) => ({
-    url: `${SITE_URL}/alternatives/${slug}`,
-    lastModified: currentDate,
-    changeFrequency: 'weekly',
-    priority: 0.85,
-  }));
+  for (const preset of IMAGE_STUDIO_PRESET_ALIASES) {
+    pushPath(`/tools/image/${preset.slug}`, 'weekly', 0.8);
+  }
 
-  const pdfRoutes: MetadataRoute.Sitemap = [
-    {
-      url: `${SITE_URL}/tools/pdf`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    ...PDF_TOOLS_CATALOG.map((tool) => ({
-      url: `${SITE_URL}${tool.href}`,
-      lastModified: currentDate,
-      changeFrequency: 'weekly' as const,
-      priority: 0.85,
-    })),
-  ];
+  for (const slug of CONVERT_SLUGS) {
+    pushPath(`/convert/${slug}`, 'weekly', 0.9);
+  }
 
-  return [...staticRoutes, ...pdfRoutes, ...convertRoutes, ...alternativeRoutes, ...docRoutes];
+  for (const slug of ALTERNATIVE_SLUGS) {
+    pushPath(`/alternatives/${slug}`, 'weekly', 0.85);
+  }
+
+  for (const doc of ALL_DOCS) {
+    const docDate = doc.lastUpdated ? new Date(`${doc.lastUpdated}T00:00:00.000Z`) : buildDate;
+    pushPath(`/docs/${doc.slug}`, 'monthly', 0.75, docDate);
+  }
+
+  return entries;
 }

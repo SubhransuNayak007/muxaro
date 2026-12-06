@@ -21,6 +21,7 @@ export interface MediaStream {
   transcodeRequired: boolean;
   notes?: string;
   url?: string;
+  userAgent?: string;
 }
 
 export interface MediaManifest {
@@ -37,6 +38,7 @@ export interface MediaManifest {
   permitted: boolean;
   rightsNote: string;
   directStreamUrl?: string;
+  clientUserAgent?: string;
   isCarousel?: boolean;
   items?: Array<{
     id: string;

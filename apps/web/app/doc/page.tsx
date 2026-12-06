@@ -1,10 +1,11 @@
 import { redirect } from 'next/navigation';
+import { getSiteUrl } from '@/lib/seo';
 
 export const metadata = {
-  title: 'Documentation — MUXARO',
-  description: 'Official API documentation, architecture guides, and media processing engine specifications.',
+  title: 'Documentation — Muxaro Tools',
+  description: 'Official documentation, architecture guides, and browser-local engine specifications for Muxaro Tools.',
   robots: { index: true, follow: true },
-  alternates: { canonical: 'https://muxaro.app/docs' },
+  alternates: { canonical: `${getSiteUrl()}/docs` },
 };
 
 /**

@@ -32,7 +32,7 @@ export default function DocsIndexPage() {
   ]);
 
   return (
-    <div className="min-h-screen bg-base">
+    <div className="min-h-[100dvh] bg-base">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbsJsonLd) }}
@@ -40,24 +40,24 @@ export default function DocsIndexPage() {
 
       {/* Editorial Header */}
       <section className="muxaro-hero-surface border-b border-line">
-        <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-line text-xs font-medium text-content-secondary mb-4">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+          <div className="max-w-2xl space-y-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-line text-xs font-medium text-content-secondary">
               <BookOpen className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
               <span>Documentation</span>
             </div>
-            <h1 className="text-3xl sm:text-5xl font-display font-medium text-content tracking-[-0.025em]">
-              Studio guides and architecture
+            <h1 className="text-3xl sm:text-4xl font-display font-semibold text-content tracking-[-0.03em]">
+              Studio guides &amp; architecture
             </h1>
-            <p className="text-base text-content-secondary mt-3 leading-relaxed">
-              Manuals for 14 video tools, 38 PDF workflows, and codecs.
+            <p className="text-sm text-content-secondary">
+              Technical manuals for Video, PDF, Audio, Image, and local AI.
             </p>
           </div>
         </div>
       </section>
 
       {/* Searchable Guides Grid */}
-      <section className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
+      <section className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10">
         <DocsCatalogClient docs={ALL_DOCS} />
 
         {/* Support & Policy Links */}

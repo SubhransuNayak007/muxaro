@@ -604,6 +604,7 @@ function normalizeStream(s: any, indexFallback: number): MediaStream {
     transcodeRequired: Boolean(s?.transcodeRequired ?? false),
     notes: s?.notes || undefined,
     url: typeof s?.url === 'string' ? s.url : undefined,
+    userAgent: typeof s?.userAgent === 'string' ? s.userAgent : undefined,
   };
 }
 
@@ -827,6 +828,7 @@ export function normalizeManifest(
     permitted: raw?.rightsCheck ? Boolean(raw.rightsCheck.isPermitted) : Boolean(raw?.permitted ?? true),
     rightsNote: raw?.rightsCheck?.reason || raw?.rightsNote || '',
     isCarousel: Boolean(raw?.isCarousel),
+    clientUserAgent: typeof raw?.clientUserAgent === 'string' ? raw.clientUserAgent : undefined,
     items: Array.isArray(raw?.items) ? raw.items : undefined,
     subtitles: Array.isArray(raw?.subtitles) ? raw.subtitles : undefined,
     videoStreams,
@@ -977,6 +979,26 @@ function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 class ApiClient {
+  private probeManifestCache = new Map<string, { manifest: MediaManifest; expiresAt: number }>();
+  private inFlightProbes = new Map<string, Promise<MediaManifest>>();
+
+  private canonicalizeProbeUrl(rawUrl: string): string {
+    try {
+      const u = new URL(rawUrl);
+      for (const param of ['si', 'feature', 'pp', 'fbclid', 'igshid']) {
+        u.searchParams.delete(param);
+      }
+      for (const key of [...u.searchParams.keys()]) {
+        if (key.toLowerCase().startsWith('utm_')) {
+          u.searchParams.delete(key);
+        }
+      }
+      return u.toString();
+    } catch {
+      return rawUrl;
+    }
+  }
+
   /**
    * Strict HTTP request used across all endpoints.
    * NEVER fabricates mock jobs, fake quotas, or placeholder operational data.
@@ -996,16 +1018,30 @@ class ApiClient {
       ...((options.headers as Record<string, string>) || {}),
     };
 
+    const reqTimeoutMs = Math.max(1500, Number((options as { timeoutMs?: number }).timeoutMs || 18_000));
+    const timeoutSignal =
+      typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout === 'function'
+        ? (AbortSignal as any).timeout(reqTimeoutMs)
+        : undefined;
+    const requestSignal =
+      options.signal && timeoutSignal && typeof (AbortSignal as any).any === 'function'
+        ? (AbortSignal as any).any([options.signal, timeoutSignal])
+        : options.signal || timeoutSignal;
+
     let response: Response;
     try {
       response = await fetch(url, {
         ...options,
+        signal: requestSignal,
         credentials: 'include',
         headers,
       });
     } catch (networkErr: unknown) {
-      if (networkErr instanceof DOMException && networkErr.name === 'AbortError') {
+      if (options.signal?.aborted) {
         throw new Error('Request cancelled.');
+      }
+      if (networkErr instanceof DOMException && networkErr.name === 'AbortError') {
+        throw new Error('Request timed out.');
       }
       // If external baseUrl failed (e.g. CORS block, network error, or cloud API unreachable),
       // cleanly fall back to same-origin /api/v1 before failing
@@ -1014,6 +1050,7 @@ class ApiClient {
           const fallbackUrl = `/api/v1${endpoint}`;
           response = await fetch(fallbackUrl, {
             ...options,
+            signal: requestSignal,
             credentials: 'include',
             headers,
           });
@@ -1039,6 +1076,7 @@ class ApiClient {
         const fallbackUrl = `/api/v1${endpoint}`;
         const fallbackRes = await fetch(fallbackUrl, {
           ...options,
+          signal: requestSignal,
           credentials: 'include',
           headers,
         });
@@ -1085,19 +1123,35 @@ class ApiClient {
   /**
    * Inspect a media URL via POST /api/v1/media/inspect with client-side oEmbed fallback.
    */
-  async inspectMedia(url: string): Promise<MediaManifest> {
+  async inspectMedia(url: string, signal?: AbortSignal): Promise<MediaManifest> {
     const trimmed = (url || '').trim();
     const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+    const tryCorsFallback = async (): Promise<MediaManifest | null> => {
+      if (typeof window === 'undefined') return null;
+      try {
+        const { tryClientCorsSafeExtract } = await import('./media/client-fallback-extractor');
+        const extracted = await tryClientCorsSafeExtract(normalizedUrl, signal);
+        return extracted ? normalizeManifest(extracted, { sourceUrl: normalizedUrl, isLocalUpload: false }) : null;
+      } catch {
+        return null;
+      }
+    };
 
     try {
       const raw: any = await this.requestStrict<any>('/media/inspect', {
         method: 'POST',
+        signal,
+        timeoutMs: 4500,
         body: JSON.stringify({ url: normalizedUrl, rightsDeclared: true }),
-      });
+      } as RequestInit);
 
       if (raw && typeof raw === 'object' && (raw.title || Array.isArray(raw.videoFormats) || Array.isArray(raw.formats))) {
         return normalizeManifest(raw, { sourceUrl: normalizedUrl, isLocalUpload: false });
       }
+      const corsHit = await tryCorsFallback();
+      if (corsHit) return corsHit;
+
       const { classifyMediaSourceUrl } = await import('./media/source-resolver.ts');
       const classified = classifyMediaSourceUrl(normalizedUrl);
       const err = new ApiClientError(
@@ -1112,12 +1166,24 @@ class ApiClient {
       if (primaryErr?.classifiedSource) {
         throw primaryErr;
       }
+      const corsHit = await tryCorsFallback();
+      if (corsHit) return corsHit;
+
       const { classifyMediaSourceUrl } = await import('./media/source-resolver.ts');
       const classified = classifyMediaSourceUrl(normalizedUrl);
-      if (classified.requiresNativeOrWorker && /empty manifest|404|405|failed|fetch/i.test(String(primaryErr?.message || ''))) {
-        const friendly = new ApiClientError(classified.blockedReason || primaryErr.message, 422, {
-          code: 'SOURCE_UNSUPPORTED',
-        });
+      const st = Number(primaryErr?.status || 0);
+      if (
+        st === 404 ||
+        st === 405 ||
+        st === 503 ||
+        /empty manifest|404|405|method not allowed|not found|failed|fetch/i.test(String(primaryErr?.message || ''))
+      ) {
+        const friendly = new ApiClientError(
+          classified.blockedReason ||
+            `Could not resolve ${classified.platformLabel} directly in static browser mode. Try our Android APK, Desktop Studio, or connect a custom worker.`,
+          422,
+          { code: 'SOURCE_UNSUPPORTED' }
+        );
         (friendly as any).classifiedSource = classified;
         throw friendly;
       }
@@ -1129,143 +1195,207 @@ class ApiClient {
    * Probe a media URL with yt-dlp nightly / gallery-dl engine via POST /api/v1/probe.
    * Seamlessly falls back to /media/inspect or client oEmbed.
    */
-  async probeUrl(url: string): Promise<MediaManifest> {
+  async probeUrl(url: string, signal?: AbortSignal): Promise<MediaManifest> {
     const trimmed = (url || '').trim();
     const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const cacheKey = this.canonicalizeProbeUrl(normalizedUrl);
 
-    if (typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.())) {
-      const { probeApkMediaUrl } = await import('./media/apk-extractor');
-      return await probeApkMediaUrl(normalizedUrl);
+    const cachedEntry = this.probeManifestCache.get(cacheKey);
+    if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+      return cachedEntry.manifest;
     }
 
-    const tryDirectClientExtraction = async (): Promise<MediaManifest | null> => {
-      if (typeof window === 'undefined') return null;
-      try {
-        const { extractMediaViaDirectBridge } = await import('./background-download.ts');
-        const extracted = await extractMediaViaDirectBridge(normalizedUrl);
-        if (extracted && typeof extracted === 'object') {
-          return normalizeManifest(extracted, { sourceUrl: normalizedUrl, isLocalUpload: false });
-        }
-      } catch {
-        // Ignore bridge unavailability
+    const existingFlight = this.inFlightProbes.get(cacheKey);
+    if (existingFlight && !signal) {
+      return existingFlight;
+    }
+
+    const runProbe = async (): Promise<MediaManifest> => {
+      if (typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.())) {
+        const { probeApkMediaUrl } = await import('./media/apk-extractor');
+        const manifest = await probeApkMediaUrl(normalizedUrl);
+        this.probeManifestCache.set(cacheKey, { manifest, expiresAt: Date.now() + 5 * 60_000 });
+        return manifest;
       }
-      return null;
-    };
 
-    const probeWithTransientBackoff = async (): Promise<any> => {
-      const maxRetries = 2;
-      let delayMs = 800;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const tryDirectClientExtraction = async (): Promise<MediaManifest | null> => {
+        if (typeof window === 'undefined') return null;
         try {
-          return await this.requestStrict<any>('/probe', {
-            method: 'POST',
-            body: JSON.stringify({ url: normalizedUrl }),
-          });
-        } catch (attemptErr: any) {
-          const status = Number(attemptErr?.status || 0);
-          const code = String(attemptErr?.code || '').toUpperCase();
-          const msg = String(attemptErr?.message || '');
-          const isPermanentOrConfiguredBlock =
-            code === 'ERR_BACKEND_NOT_CONFIGURED' ||
-            code === 'HOST_BLOCKED' ||
-            code === 'ERR_BOT_VERIFICATION_REQUIRED' ||
-            code === 'INVALID_URL' ||
-            code === 'SSRF_BLOCKED' ||
-            (status >= 400 && status < 500 && status !== 408 && status !== 429);
+          const [{ extractMediaViaDirectBridge }, { tryClientCorsSafeExtract }] = await Promise.all([
+            import('./background-download.ts'),
+            import('./media/client-fallback-extractor'),
+          ]);
+          const [bridgeRes, corsRes] = await Promise.all([
+            extractMediaViaDirectBridge(normalizedUrl, 3500).catch(() => null),
+            tryClientCorsSafeExtract(normalizedUrl, signal).catch(() => null),
+          ]);
+          if (bridgeRes && typeof bridgeRes === 'object') {
+            return normalizeManifest(bridgeRes, { sourceUrl: normalizedUrl, isLocalUpload: false });
+          }
+          if (corsRes && typeof corsRes === 'object') {
+            return normalizeManifest(corsRes, { sourceUrl: normalizedUrl, isLocalUpload: false });
+          }
+        } catch {
+          // Ignore bridge unavailability
+        }
+        return null;
+      };
 
-          const isTransientFailure =
-            !isPermanentOrConfiguredBlock &&
-            (status === 502 ||
-              status === 504 ||
-              status === 408 ||
-              Boolean(attemptErr?.isTimeout) ||
-              /timed out|timeout/i.test(msg));
+      const probeWithTransientBackoff = async (): Promise<any> => {
+        const maxRetries = 0;
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          if (signal?.aborted) {
+            throw new Error('Request cancelled.');
+          }
+          try {
+            return await this.requestStrict<any>('/probe', {
+              method: 'POST',
+              signal,
+              timeoutMs: 8500,
+              body: JSON.stringify({ url: normalizedUrl }),
+            } as RequestInit);
+          } catch (attemptErr: any) {
+            if (signal?.aborted || /cancel/i.test(String(attemptErr?.message || ''))) {
+              throw attemptErr;
+            }
+            const status = Number(attemptErr?.status || 0);
+            const code = String(attemptErr?.code || '').toUpperCase();
+            const msg = String(attemptErr?.message || '');
+            const isPermanentOrConfiguredBlock =
+              code === 'ERR_BACKEND_NOT_CONFIGURED' ||
+              code === 'HOST_BLOCKED' ||
+              code === 'ERR_BOT_VERIFICATION_REQUIRED' ||
+              code === 'INVALID_URL' ||
+              code === 'SSRF_BLOCKED' ||
+              (status >= 400 && status < 500 && status !== 408 && status !== 429);
 
-          if (!isTransientFailure || attempt === maxRetries) {
-            throw attemptErr;
+            const isTransientFailure =
+              !isPermanentOrConfiguredBlock &&
+              (status === 502 ||
+                status === 504 ||
+                status === 408 ||
+                Boolean(attemptErr?.isTimeout) ||
+                /timed out|timeout/i.test(msg));
+
+            if (!isTransientFailure || attempt === maxRetries) {
+              throw attemptErr;
+            }
+
+            const waitMs = Math.min(
+              Number(attemptErr?.retryAfterMs) > 0 ? Number(attemptErr.retryAfterMs) : 400,
+              2500
+            );
+            await sleepMs(waitMs);
+          }
+        }
+      };
+
+      try {
+        const raw: any = await probeWithTransientBackoff();
+        if (raw && typeof raw === 'object') {
+          if (raw.code === 'ERR_BACKEND_NOT_CONFIGURED' || raw.error?.code === 'ERR_BACKEND_NOT_CONFIGURED') {
+            const direct = await tryDirectClientExtraction();
+            if (direct) return direct;
+
+            const cfgErr = new ApiClientError(
+              raw.rawMessage || raw.error?.message || 'Backend worker is not configured.',
+              503,
+              { code: 'ERR_BACKEND_NOT_CONFIGURED' }
+            );
+            (cfgErr as any).code = 'ERR_BACKEND_NOT_CONFIGURED';
+            (cfgErr as any).status = 503;
+            throw cfgErr;
           }
 
-          const waitMs = Math.min(
-            Number(attemptErr?.retryAfterMs) > 0 ? Number(attemptErr.retryAfterMs) : delayMs,
-            5000
-          );
-          await sleepMs(waitMs);
-          delayMs *= 2;
+          if (
+            raw.status === 'host_restricted' ||
+            raw.ok === false ||
+            raw.code === 'HOST_BLOCKED' ||
+            raw.error?.code === 'HOST_BLOCKED' ||
+            raw.error?.code === 'ERR_BOT_VERIFICATION_REQUIRED'
+          ) {
+            const direct = await tryDirectClientExtraction();
+            if (direct) return direct;
+
+            const blockErr = new ApiClientError(
+              raw.rawMessage || raw.message || raw.error?.message || 'Host challenged cloud extraction. Use MUXARO Direct on desktop Chrome or connect a custom worker.',
+              200,
+              { code: 'HOST_BLOCKED' }
+            );
+            (blockErr as any).code = 'HOST_BLOCKED';
+            (blockErr as any).status = 'host_restricted';
+            (blockErr as any).suggestedMode = raw.suggestedMode || 'desktop-direct';
+            throw blockErr;
+          }
+          const payload = raw.data || raw;
+          const manifest = normalizeManifest(payload, { sourceUrl: normalizedUrl, isLocalUpload: false });
+          this.probeManifestCache.set(cacheKey, { manifest, expiresAt: Date.now() + 5 * 60_000 });
+          return manifest;
         }
-      }
-    };
-
-    try {
-      const raw: any = await probeWithTransientBackoff();
-      if (raw && typeof raw === 'object') {
-        if (raw.code === 'ERR_BACKEND_NOT_CONFIGURED' || raw.error?.code === 'ERR_BACKEND_NOT_CONFIGURED') {
-          const direct = await tryDirectClientExtraction();
-          if (direct) return direct;
-
-          const cfgErr = new ApiClientError(
-            raw.rawMessage || raw.error?.message || 'Backend worker is not configured.',
-            503,
-            { code: 'ERR_BACKEND_NOT_CONFIGURED' }
-          );
-          (cfgErr as any).code = 'ERR_BACKEND_NOT_CONFIGURED';
-          (cfgErr as any).status = 503;
-          throw cfgErr;
+      } catch (err: any) {
+        if (signal?.aborted || /cancel/i.test(String(err?.message || ''))) {
+          throw err;
         }
-
+        const errCode = String(err?.code || '').toUpperCase();
+        const errStatus = Number(err?.status || 0);
+        const isTimeoutErr =
+          Boolean(err?.isTimeout) ||
+          errStatus === 504 ||
+          errStatus === 408 ||
+          /timed out|timeout/i.test(String(err?.message || ''));
         if (
-          raw.status === 'host_restricted' ||
-          raw.ok === false ||
-          raw.code === 'HOST_BLOCKED' ||
-          raw.error?.code === 'HOST_BLOCKED' ||
-          raw.error?.code === 'ERR_BOT_VERIFICATION_REQUIRED'
+          errCode === 'ERR_BACKEND_NOT_CONFIGURED' ||
+          errStatus === 503 ||
+          errStatus === 404 ||
+          errStatus === 405 ||
+          isTimeoutErr
+        ) {
+          const direct = await tryDirectClientExtraction();
+          if (direct) {
+            this.probeManifestCache.set(cacheKey, { manifest: direct, expiresAt: Date.now() + 5 * 60_000 });
+            return direct;
+          }
+          if (errStatus !== 404 && errStatus !== 405 && !isTimeoutErr) {
+            throw err;
+          }
+        }
+        if (
+          errCode === 'HOST_BLOCKED' ||
+          errCode === 'ERR_BOT_VERIFICATION_REQUIRED' ||
+          err?.status === 'host_restricted' ||
+          (err instanceof ApiClientError && (err.status === 403 || err.status === 422 || err.status === 200)) ||
+          /blocks free cloud servers|host challenged|confirm you['’]re not a bot|bot verification/i.test(err?.message || '')
         ) {
           const direct = await tryDirectClientExtraction();
           if (direct) return direct;
-
           const blockErr = new ApiClientError(
-            raw.rawMessage || raw.message || raw.error?.message || 'Host challenged cloud extraction. Use MUXARO Direct on desktop Chrome or connect a custom worker.',
-            200,
+            err?.message || 'Host challenged cloud extraction.',
+            403,
             { code: 'HOST_BLOCKED' }
           );
           (blockErr as any).code = 'HOST_BLOCKED';
           (blockErr as any).status = 'host_restricted';
-          (blockErr as any).suggestedMode = raw.suggestedMode || 'desktop-direct';
           throw blockErr;
         }
-        const payload = raw.data || raw;
-        return normalizeManifest(payload, { sourceUrl: normalizedUrl, isLocalUpload: false });
+        if (err instanceof ApiClientError && err.status !== 404 && err.status !== 405) {
+          throw err;
+        }
       }
-    } catch (err: any) {
-      const errCode = String(err?.code || '').toUpperCase();
-      if (errCode === 'ERR_BACKEND_NOT_CONFIGURED' || err?.status === 503) {
-        const direct = await tryDirectClientExtraction();
-        if (direct) return direct;
-        throw err;
-      }
-      if (
-        errCode === 'HOST_BLOCKED' ||
-        errCode === 'ERR_BOT_VERIFICATION_REQUIRED' ||
-        err?.status === 'host_restricted' ||
-        (err instanceof ApiClientError && (err.status === 403 || err.status === 422 || err.status === 200)) ||
-        /blocks free cloud servers|host challenged|confirm you['’]re not a bot|bot verification/i.test(err?.message || '')
-      ) {
-        const direct = await tryDirectClientExtraction();
-        if (direct) return direct;
-        const blockErr = new ApiClientError(
-          err?.message || 'Host challenged cloud extraction.',
-          403,
-          { code: 'HOST_BLOCKED' }
-        );
-        (blockErr as any).code = 'HOST_BLOCKED';
-        (blockErr as any).status = 'host_restricted';
-        throw blockErr;
-      }
-      if (err instanceof ApiClientError && err.status !== 404 && err.status !== 405) {
-        throw err;
-      }
-    }
 
-    return this.inspectMedia(normalizedUrl);
+      const fallbackManifest = await this.inspectMedia(normalizedUrl, signal);
+      this.probeManifestCache.set(cacheKey, { manifest: fallbackManifest, expiresAt: Date.now() + 5 * 60_000 });
+      return fallbackManifest;
+    };
+
+    const promise = runProbe().finally(() => {
+      if (this.inFlightProbes.get(cacheKey) === promise) {
+        this.inFlightProbes.delete(cacheKey);
+      }
+    });
+    if (!signal) {
+      this.inFlightProbes.set(cacheKey, promise);
+    }
+    return promise;
   }
 
   /**
@@ -1952,10 +2082,10 @@ class ApiClient {
     } else if (typeof params.streamCopy === 'boolean') {
       payload.streamCopy = params.streamCopy;
     }
-    if (params.formatId) {
+    if (!isAudioRequest && params.formatId) {
       payload.formatId = params.formatId;
     }
-    if ((params as any).videoFormatId) {
+    if (!isAudioRequest && (params as any).videoFormatId) {
       payload.videoFormatId = (params as any).videoFormatId;
     }
     if ((params as any).audioFormatId) {

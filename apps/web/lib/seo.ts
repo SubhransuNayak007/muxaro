@@ -1,14 +1,23 @@
 import type { Metadata } from 'next';
 
 /**
- * MUXARO — Unified SEO & Structured Data (JSON-LD) Engine
- * Designed for Search Engine Optimization, Answer Engine Optimization (AEO),
- * and Schema.org rich snippets across all public routes.
+ * Muxaro Tools — Unified SEO, AEO & Structured Data (JSON-LD) Engine
  */
 
 export function getSiteUrl(): string {
-  const url = process.env.NEXT_PUBLIC_SITE_URL || 'https://muxaro.app';
-  return url.trim().replace(/\/+$/, '');
+  const explicit = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (explicit) {
+    return (explicit.startsWith('http') ? explicit : `https://${explicit}`).replace(/\/+$/, '');
+  }
+  const cfPages = process.env.CF_PAGES_URL?.trim();
+  if (cfPages) {
+    return (cfPages.startsWith('http') ? cfPages : `https://${cfPages}`).replace(/\/+$/, '');
+  }
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProd) {
+    return (vercelProd.startsWith('http') ? vercelProd : `https://${vercelProd}`).replace(/\/+$/, '');
+  }
+  return 'https://muxaro.vercel.app';
 }
 
 export interface MetadataOptions {
@@ -35,31 +44,49 @@ export function constructMetadata({
   keywords,
 }: MetadataOptions): Metadata {
   const siteUrl = getSiteUrl();
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const canonicalUrl = path === '/' ? `${siteUrl}/` : `${siteUrl}${normalizedPath}`;
+  const normalizedPath = !path || path === '/' ? '/' : path.startsWith('/') ? path : `/${path}`;
+  const canonicalUrl = normalizedPath === '/' ? `${siteUrl}/` : `${siteUrl}${normalizedPath}`;
   const imageUrl = ogImage.startsWith('http') ? ogImage : `${siteUrl}${ogImage}`;
 
   const meta: Metadata = {
+    applicationName: 'Muxaro Tools',
     title,
     description,
     keywords: keywords || [
-      'media converter',
-      'video converter',
-      'audio extractor',
-      'merge video and audio',
-      'lossless audio',
-      '8k video processing',
-      'muxaro workspace',
-      'cloud media processing',
-      'ffmpeg web tool',
+      'muxaro',
+      'muxaro tools',
+      'muxaro studio',
+      'free online browser tools',
+      'no upload pdf tools',
+      '8k video downloader',
+      'image converter compress',
+      'developer tools browser',
+      'local ai studio',
     ],
     alternates: {
-      canonical: normalizedPath,
+      canonical: canonicalUrl,
     },
+    robots: noIndex
+      ? {
+          index: false,
+          follow: false,
+        }
+      : {
+          index: true,
+          follow: true,
+          googleBot: {
+            index: true,
+            follow: true,
+            'max-image-preview': 'large',
+            'max-snippet': -1,
+            'max-video-preview': -1,
+          },
+        },
     openGraph: {
       type: ogType,
+      locale: 'en_US',
       url: canonicalUrl,
-      siteName: 'MUXARO',
+      siteName: 'Muxaro Tools',
       title,
       description,
       images: [
@@ -81,13 +108,6 @@ export function constructMetadata({
     },
   };
 
-  if (noIndex) {
-    meta.robots = {
-      index: false,
-      follow: false,
-    };
-  }
-
   return meta;
 }
 
@@ -95,27 +115,32 @@ export function buildOrganizationSchema(siteUrl: string) {
   return {
     '@type': 'Organization',
     '@id': `${siteUrl}/#organization`,
-    name: 'MUXARO',
-    legalName: 'MUXARO Creator Media Systems & Engineering Labs',
-    url: siteUrl,
+    name: 'Muxaro Tools',
+    alternateName: ['Muxaro', 'Muxaro Studio', 'Muxaro Web Tools'],
+    legalName: 'Muxaro Tools',
+    url: `${siteUrl}/`,
     logo: {
       '@type': 'ImageObject',
-      url: `${siteUrl}/brand/og-image.png`,
-      width: '1200',
-      height: '630',
+      url: `${siteUrl}/brand/muxaro-brand-master.png`,
+      width: '512',
+      height: '512',
     },
+    sameAs: [
+      'https://github.com/SubhransuNayak007/muxaro',
+      'https://muxaro.vercel.app',
+      'https://muxaro.pages.dev',
+    ],
     description:
-      'Enterprise-grade creator media workspace and high-integrity cloud processing engine. Specializing in clean-room FFmpeg stream demuxing, lossless audio extraction, and zero-retention ephemeral privacy.',
+      'Muxaro Tools is an independent, free privacy-first browser studio offering 630+ client-side tools across PDF engineering, video and audio editing, image studio, developer utilities, calculators, and offline AI workflows.',
+    disambiguatingDescription:
+      'Muxaro Tools (hosted at muxaro.vercel.app) is a browser-local WebAssembly utility suite covering 630+ PDF, media, image, data, and developer tools—distinct from Mux video hosting.',
     foundingDate: '2024',
     knowsAbout: [
-      'Digital Audio Processing',
-      'Video Container Multiplexing',
-      'FFmpeg WebAssembly & Cloud Pipelines',
       'Browser-Local PDF Engineering (QPDF, PDF.js, Tesseract OCR)',
-      'Lossless Bitstream Demuxing',
-      'Psychoacoustic Codec Optimization',
-      'Zero-Retention Cloud Architecture',
-      'GDPR & CCPA Media Compliance',
+      'Digital Audio & Video Processing (FFmpeg WebAssembly)',
+      'Sub-7s Multi-Platform 8K Stream Resolution',
+      'Zero-Upload Client-Side Image, Data, Crypto & Developer Utilities',
+      'WebGPU Local AI Inference & Pyodide Python Sandbox',
     ],
     publishingPrinciples: `${siteUrl}/docs/faq`,
     securityPolicy: `${siteUrl}/privacy`,
@@ -132,11 +157,21 @@ export function buildRootWebAppContextJsonLd(siteUrl: string) {
         '@type': 'WebSite',
         '@id': `${siteUrl}/#website`,
         url: `${siteUrl}/`,
-        name: 'MUXARO',
+        name: 'Muxaro Tools',
+        alternateName: ['Muxaro', 'Muxaro Studio'],
         description:
-          'All-in-one video, audio, and browser-local PDF workstation. 14 Video Studio tools, 38 zero-upload PDF utilities, and 8K stream downloading with zero credits and zero ads.',
+          'Muxaro Tools: 630+ free browser-local tools for PDF editing, video & audio processing, image studio, developer utilities, calculators, and offline AI with zero uploads or ads.',
+        inLanguage: 'en-US',
         publisher: {
           '@id': `${siteUrl}/#organization`,
+        },
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: `${siteUrl}/tools?q={search_term_string}`,
+          },
+          'query-input': 'required name=search_term_string',
         },
       },
     ],
@@ -148,14 +183,17 @@ export function buildToolSoftwareAppJsonLd({
   description,
   path,
   features,
+  category = 'UtilitiesApplication',
 }: {
   name: string;
   description: string;
   path: string;
   features: string[];
+  category?: 'MultimediaApplication' | 'UtilitiesApplication' | 'DeveloperApplication' | 'DesignApplication';
 }) {
   const siteUrl = getSiteUrl();
-  const fullUrl = `${siteUrl}${path}`;
+  const normalized = !path || path === '/' ? '/' : path.startsWith('/') ? path : `/${path}`;
+  const fullUrl = `${siteUrl}${normalized}`;
 
   return {
     '@context': 'https://schema.org',
@@ -164,21 +202,22 @@ export function buildToolSoftwareAppJsonLd({
     name,
     url: fullUrl,
     description,
-    applicationCategory: 'MultimediaApplication',
-    operatingSystem: 'All modern web browsers',
-    softwareVersion: '1.0.0',
+    applicationCategory: category,
+    operatingSystem: 'Windows, macOS, Linux, Android, iOS (Web Browser & Desktop/Mobile Apps)',
+    softwareVersion: '2.0.0',
     isAccessibleForFree: true,
+    inLanguage: 'en-US',
     offers: {
       '@type': 'Offer',
-      price: '0.00',
+      price: '0',
       priceCurrency: 'USD',
-      description: 'Free all-in-one browser-local PDF tools and hybrid media processing with zero credits or ads.',
+      description: 'Free browser-local tools and hybrid media processing with zero credits, zero watermarks, and zero ads.',
     },
     featureList: features,
     creator: {
       '@type': 'Organization',
-      name: 'MUXARO Media Engineering Labs',
-      url: siteUrl,
+      name: 'Muxaro',
+      url: `${siteUrl}/`,
     },
   };
 }
@@ -214,7 +253,7 @@ export function buildHowToJsonLd({
     tool: [
       {
         '@type': 'HowToTool',
-        name: 'MUXARO Media Workspace',
+        name: 'Muxaro Tools Web Studio',
       },
       {
         '@type': 'HowToTool',
@@ -246,7 +285,7 @@ export function buildFaqJsonLd(
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
     '@id': `${siteUrl}${normalizedPath}#faq`,
-    name: options?.name || 'MUXARO Frequently Asked Questions',
+    name: options?.name || 'Muxaro Tools Frequently Asked Questions',
     mainEntity: faqs.map((f) => ({
       '@type': 'Question',
       name: f.question,
@@ -287,13 +326,13 @@ export function buildTechArticleJsonLd({
     image: `${siteUrl}/brand/og-image.png`,
     author: {
       '@type': 'Organization',
-      name: 'MUXARO Media Architecture & Systems Engineering Team',
-      url: siteUrl,
+      name: 'Muxaro Engineering Team',
+      url: `${siteUrl}/`,
     },
     publisher: {
       '@type': 'Organization',
-      name: 'MUXARO',
-      url: siteUrl,
+      name: 'Muxaro',
+      url: `${siteUrl}/`,
       logo: {
         '@type': 'ImageObject',
         url: `${siteUrl}/brand/muxaro-mark.svg`,

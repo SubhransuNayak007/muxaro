@@ -71,7 +71,7 @@ export default function BackgroundJobDock() {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 w-80 max-w-[calc(100vw-2rem)]">
+    <div className="muxaro-bg-job-dock fixed bottom-4 right-4 z-40 w-80 max-w-[calc(100vw-2rem)]">
       <div className="rounded-2xl border border-line bg-surface shadow-xl overflow-hidden">
         {/* Compact Dock Header */}
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-surface-elevated/80">

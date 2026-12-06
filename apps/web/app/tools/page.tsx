@@ -1,18 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
-import { Layers, ArrowLeft, Film, FileText, History, Music } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Film, Grid, Layers, ShieldAlert, Sparkles } from 'lucide-react';
 import { constructMetadata, buildBreadcrumbsJsonLd } from '@/lib/seo';
-import {
-  ALL_STUDIO_TOOLS,
-  CREATOR_TOOLS_CATALOG,
-  PDF_TOOLS_CATALOG,
-} from '@/lib/tools-catalog';
+import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 import ToolsCatalogGrid from '@/components/ToolsCatalogGrid';
 
 export const metadata = constructMetadata({
-  title: `${ALL_STUDIO_TOOLS.length} Video, PDF & Audio Studio Tools | MUXARO`,
-  description:
-    'All-in-one creator workstation featuring 14 Video and Audio tools plus 38 browser-local, zero-upload PDF tools (merge, split, compress, edit, sign, OCR, verify, batch).',
+  title: `${ALL_STUDIO_TOOLS.length} Video, PDF, Audio, Image & Utility Tools | MUXARO`,
+  description: `All-in-one creator workstation featuring ${ALL_STUDIO_TOOLS.length} tools across Video, Audio, Image, Everyday Utilities, and browser-local PDF workflows with zero sign-up.`,
   path: '/tools',
   keywords: [
     'target size video compressor',
@@ -20,7 +15,7 @@ export const metadata = constructMetadata({
     'private browser pdf tools',
     'merge compress edit pdf locally',
     'ocr searchable pdf',
-    'video format converter 105 formats',
+    'image compressor background remover',
   ],
 });
 
@@ -36,67 +31,73 @@ export default function ToolsIndexPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-      <section className="muxaro-hero-surface border-b border-line">
-        <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <section className="muxaro-hero-surface muxaro-native-hide-website border-b border-line">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-content-secondary hover:text-content transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-content-secondary hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Back to studio home</span>
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Studio home</span>
             </Link>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href="#video-section"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-content hover:bg-surface-elevated"
-              >
-                <Film className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Video ({CREATOR_TOOLS_CATALOG.length})</span>
-              </a>
-              <a
-                href="#pdf-section"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-content hover:bg-surface-elevated"
-              >
-                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>PDF ({PDF_TOOLS_CATALOG.length})</span>
-              </a>
+            <div className="flex items-center gap-2">
               <Link
-                href="/tools?section=audio"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-content hover:bg-surface-elevated"
+                href="/all-tools"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-line text-xs font-medium text-brand hover:border-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <Music className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Audio Roadmap</span>
+                <span>Full directory</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
               </Link>
-              <Link
-                href="/tools/pdf/recent"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-content hover:bg-surface-elevated"
-              >
-                <History className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>PDF History</span>
-              </Link>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-line text-xs font-mono text-content-secondary tabular-nums">
+                <Layers className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                <span>{ALL_STUDIO_TOOLS.length} tools</span>
+              </span>
             </div>
           </div>
 
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated border border-line text-xs font-medium text-content-secondary mb-4">
-              <Layers className="w-3.5 h-3.5 text-content" aria-hidden="true" />
-              <span>
-                {CREATOR_TOOLS_CATALOG.length} Video Tools and {PDF_TOOLS_CATALOG.length} Private PDF Tools
-              </span>
-            </div>
-            <h1 className="text-3xl sm:text-5xl font-display font-medium text-content tracking-[-0.025em]">
-              All-in-one creator and PDF studio
+          <div className="space-y-1.5 max-w-2xl">
+            <h1 className="text-3xl sm:text-4xl font-display font-semibold text-content tracking-[-0.03em]">
+              All Studio Tools
             </h1>
-            <p className="text-base text-content-secondary mt-3 leading-relaxed">
-              52 video, audio, and browser-local PDF utilities with zero credits.
+            <p className="text-sm text-content-secondary">
+              Zero uploads, instant WebAssembly &amp; WebGPU.
             </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            {[
+              { href: '/ai', title: 'Copilot Harness v4', tag: 'Plan · Verify', icon: Sparkles },
+              { href: '/tools/design/shotreel-studio', title: '3D Shotreel Motion', tag: 'WebM Export', icon: Film },
+              { href: '/tools/dev/secret-scanner', title: 'API Secret Scanner', tag: 'Security', icon: ShieldAlert },
+              { href: '/tools/design/bento-builder', title: 'Bento Grid Builder', tag: 'Tailwind TSX', icon: Grid },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="ios-glass-card rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5 group hover:-translate-y-0.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg border border-line bg-surface-elevated flex items-center justify-center shrink-0 text-brand">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-content truncate">{item.title}</div>
+                      <div className="text-[10px] font-mono text-content-tertiary">{item.tag}</div>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary group-hover:text-brand shrink-0" aria-hidden="true" />
+                </Link>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      <section className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <section className="muxaro-native-compact-tool max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <ToolsCatalogGrid />
       </section>
     </div>
