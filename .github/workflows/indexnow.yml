@@ -30,7 +30,7 @@ jobs:
       - name: Run IndexNow Submission Script
         env:
           INDEXNOW_KEY: "d3e24b7a95614917a1518f97a8929e01"
-          INDEXNOW_HOST: "muxaro.app"
+          INDEXNOW_HOST: "muxaro.vercel.app"
         run: |
           if [ -n "${{ github.event.inputs.custom_url }}" ]; then
             node scripts/submit-indexnow.mjs "${{ github.event.inputs.custom_url }}"

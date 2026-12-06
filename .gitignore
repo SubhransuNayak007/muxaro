@@ -13,6 +13,8 @@
 *.p12
 *.pfx
 *.jks
+*.keystore
+keystore.properties
 *.crt
 *.secret
 service-account*.json

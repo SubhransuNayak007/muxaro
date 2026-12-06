@@ -1,124 +1,132 @@
 #!/usr/bin/env node
 /**
- * MUXARO — IndexNow Instant Search Ingestion Automation Script
- * Dispatches real-time URL updates directly to IndexNow participating engines
- * (Microsoft Bing, Yandex, Seznam.cz, Naver, ChatGPT Search).
+ * Muxaro Tools — IndexNow Instant Search Ingestion Script
+ * Reads URLs directly from apps/web/out/sitemap.xml (or live https://<host>/sitemap.xml)
+ * and submits them in batches to IndexNow (Bing, Yandex, ChatGPT Search, Seznam, Naver).
  *
  * Usage:
  *   node scripts/submit-indexnow.mjs
- *   node scripts/submit-indexnow.mjs --host=muxaro.app
- *   node scripts/submit-indexnow.mjs https://muxaro.app/tools/media-converter
+ *   node scripts/submit-indexnow.mjs --host=muxaro.vercel.app
+ *   node scripts/submit-indexnow.mjs https://muxaro.vercel.app/all-tools
  */
 
-const INDEXNOW_KEY = process.env.INDEXNOW_KEY || 'd3e24b7a95614917a1518f97a8929e01';
-const HOST = process.env.INDEXNOW_HOST || 'muxaro.app';
-const KEY_LOCATION = `https://${HOST}/${INDEXNOW_KEY}.txt`;
+import fs from 'node:fs';
+import path from 'node:path';
 
-// Parse CLI arguments
 const args = process.argv.slice(2);
+const hostArg = args.find((a) => a.startsWith('--host='));
+const INDEXNOW_KEY = process.env.INDEXNOW_KEY || 'd3e24b7a95614917a1518f97a8929e01';
+const HOST = (hostArg ? hostArg.slice('--host='.length) : process.env.INDEXNOW_HOST || 'muxaro.vercel.app')
+  .replace(/^https?:\/\//, '')
+  .replace(/\/+$/, '');
+const KEY_LOCATION = `https://${HOST}/${INDEXNOW_KEY}.txt`;
 const customUrls = args.filter((arg) => arg.startsWith('http://') || arg.startsWith('https://'));
 
-const DEFAULT_URL_LIST = [
-  `https://${HOST}/`,
-  `https://${HOST}/tools`,
-  `https://${HOST}/tools/media-converter`,
-  `https://${HOST}/tools/audio-extractor`,
-  `https://${HOST}/tools/audio-video-merger`,
-  `https://${HOST}/tools/video-merger`,
-  `https://${HOST}/tools/batch-processing`,
-  `https://${HOST}/tools/playlist-batch`,
-  `https://${HOST}/tools/playlist-processing`,
-  `https://${HOST}/tools/direct-helper`,
-  `https://${HOST}/convert/youtube-to-mp3`,
-  `https://${HOST}/convert/mkv-to-mp4`,
-  `https://${HOST}/convert/webm-to-mp4`,
-  `https://${HOST}/convert/youtube-to-flac`,
-  `https://${HOST}/convert/youtube-to-wav`,
-  `https://${HOST}/convert/mov-to-mp4`,
-  `https://${HOST}/convert/vp9-to-h264`,
-  `https://${HOST}/convert/av1-to-mp4`,
-  `https://${HOST}/convert/ts-to-mp4`,
-  `https://${HOST}/convert/m4a-to-mp3`,
-  `https://${HOST}/alternatives/savefrom-net`,
-  `https://${HOST}/alternatives/y2mate`,
-  `https://${HOST}/alternatives/cobalt-tools`,
-  `https://${HOST}/alternatives/cloudconvert`,
-  `https://${HOST}/alternatives/ytmp3`,
-  `https://${HOST}/docs`,
-  `https://${HOST}/docs/formats`,
-  `https://${HOST}/docs/resolutions`,
-  `https://${HOST}/docs/audio-quality`,
-  `https://${HOST}/docs/troubleshooting`,
-  `https://${HOST}/docs/faq`,
-  `https://${HOST}/docs/security`,
-  `https://${HOST}/status`,
-  `https://${HOST}/terms`,
-  `https://${HOST}/privacy`,
-  `https://${HOST}/dmca`,
-  `https://${HOST}/llms.txt`,
-];
+function extractLocsFromXml(xml) {
+  const locs = [];
+  const regex = /<loc>(.*?)<\/loc>/g;
+  let match;
+  while ((match = regex.exec(xml)) !== null) {
+    if (match[1]) locs.push(match[1].trim());
+  }
+  return locs;
+}
+
+async function resolveUrls() {
+  if (customUrls.length > 0) return customUrls;
+
+  const localSitemap = path.resolve(import.meta.dirname, '..', 'apps', 'web', 'out', 'sitemap.xml');
+  if (fs.existsSync(localSitemap)) {
+    const xml = fs.readFileSync(localSitemap, 'utf8');
+    const urls = extractLocsFromXml(xml).map((u) =>
+      u.replace(/^https?:\/\/[^/]+/, `https://${HOST}`)
+    );
+    if (urls.length > 0) return Array.from(new Set(urls));
+  }
+
+  try {
+    const res = await fetch(`https://${HOST}/sitemap.xml`, {
+      headers: { 'User-Agent': 'Muxaro-IndexNow-Agent/2.0' },
+    });
+    if (res.ok) {
+      const xml = await res.text();
+      const urls = extractLocsFromXml(xml);
+      if (urls.length > 0) return Array.from(new Set(urls));
+    }
+  } catch {
+    // Fall back below
+  }
+
+  return [
+    `https://${HOST}/`,
+    `https://${HOST}/all-tools`,
+    `https://${HOST}/tools`,
+    `https://${HOST}/tools/pdf`,
+    `https://${HOST}/tools/image`,
+    `https://${HOST}/tools/utilities`,
+    `https://${HOST}/alternatives`,
+    `https://${HOST}/docs`,
+    `https://${HOST}/ai`,
+  ];
+}
 
 async function run() {
-  const urlList = customUrls.length > 0 ? customUrls : DEFAULT_URL_LIST;
+  const urlList = await resolveUrls();
 
   console.log('='.repeat(65));
-  console.log('🚀 MUXARO IndexNow Instant Search Ingestion Trigger');
+  console.log('Muxaro Tools IndexNow Search Ingestion');
   console.log('='.repeat(65));
   console.log(`Host:         ${HOST}`);
-  console.log(`Key:          ${INDEXNOW_KEY}`);
   console.log(`Key Location: ${KEY_LOCATION}`);
-  console.log(`URLs to Ping: ${urlList.length}`);
+  console.log(`Total URLs:   ${urlList.length}`);
   console.log('='.repeat(65));
-
-  const payload = {
-    host: HOST,
-    key: INDEXNOW_KEY,
-    keyLocation: KEY_LOCATION,
-    urlList: urlList,
-  };
 
   const endpoints = [
     { name: 'IndexNow Central', url: 'https://api.indexnow.org/indexnow' },
     { name: 'Microsoft Bing', url: 'https://www.bing.com/indexnow' },
   ];
 
+  // IndexNow accepts up to 10,000 URLs per POST; batch cleanly at 500
+  const chunkSize = 500;
   let successCount = 0;
 
-  for (const endpoint of endpoints) {
-    try {
-      console.log(`Submitting to ${endpoint.name} (${endpoint.url})...`);
-      const response = await fetch(endpoint.url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'User-Agent': 'Muxaro-IndexNow-Agent/1.0',
-        },
-        body: JSON.stringify(payload),
-      });
+  for (let i = 0; i < urlList.length; i += chunkSize) {
+    const batch = urlList.slice(i, i + chunkSize);
+    const payload = {
+      host: HOST,
+      key: INDEXNOW_KEY,
+      keyLocation: KEY_LOCATION,
+      urlList: batch,
+    };
 
-      if (response.ok || response.status === 200 || response.status === 202) {
-        console.log(`✅ [${endpoint.name}] Accepted! HTTP Status: ${response.status} (${response.statusText || 'OK/Accepted'})`);
-        successCount++;
-      } else {
-        const errorText = await response.text().catch(() => '');
-        console.warn(`⚠️ [${endpoint.name}] Response: HTTP ${response.status} ${response.statusText} - ${errorText}`);
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'User-Agent': 'Muxaro-IndexNow-Agent/2.0',
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (response.ok || response.status === 200 || response.status === 202) {
+          console.log(`[OK] ${endpoint.name} batch ${i / chunkSize + 1} (${batch.length} URLs): HTTP ${response.status}`);
+          successCount++;
+        } else {
+          const errorText = await response.text().catch(() => '');
+          console.warn(`[WARN] ${endpoint.name}: HTTP ${response.status} ${errorText}`);
+        }
+      } catch (err) {
+        console.error(`[ERR] ${endpoint.name}:`, err.message);
       }
-    } catch (err) {
-      console.error(`❌ [${endpoint.name}] Network error:`, err.message);
     }
   }
 
-  console.log('='.repeat(65));
-  if (successCount > 0) {
-    console.log(`🎉 IndexNow submission completed successfully (${successCount}/${endpoints.length} endpoints reached).`);
-    console.log(`   ${urlList.length} URLs submitted to search engine index queues.`);
-  } else {
-    console.warn('⚠️ Warning: No endpoints returned 200/202. Check DNS / network connectivity.');
-  }
-  console.log('='.repeat(65));
+  console.log(`Completed IndexNow dispatch (${successCount} successful responses).`);
 }
 
 run().catch((err) => {
-  console.error('Fatal error during IndexNow execution:', err);
+  console.error('Fatal error running IndexNow script:', err);
   process.exit(1);
 });
