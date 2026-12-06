@@ -20,9 +20,12 @@ export interface DesktopDiagnostics {
 
 contextBridge.exposeInMainWorld('muxaroDesktop', {
   isDesktop: true,
+  hasCustomTitleBar: true,
   platform: process.platform,
   version: '1.1.0',
   localPort: Number(process.env.MUXARO_DESKTOP_PORT || '0'),
+  setWindowTheme: (theme: 'light' | 'dark'): Promise<boolean> =>
+    ipcRenderer.invoke('muxaro:set-window-theme', theme),
   hasLocalFfmpeg: (): Promise<boolean> => ipcRenderer.invoke('muxaro:has-ffmpeg'),
   hasLocalYtdlp: (): Promise<boolean> => ipcRenderer.invoke('muxaro:has-ytdlp'),
   getDiagnostics: (): Promise<DesktopDiagnostics> => ipcRenderer.invoke('muxaro:diagnostics'),

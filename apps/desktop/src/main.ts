@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } from 'electron';
 import http from 'node:http';
 import dns from 'node:dns/promises';
 import net from 'node:net';
@@ -74,7 +74,11 @@ interface LocalJob {
   progressPct: number;
   stage: string;
   title: string;
+  operation?: string;
+  jobType?: string;
   targetFormat: string;
+  targetResolution?: string;
+  targetAudioCodec?: string;
   sourceUrl?: string;
   outputPath?: string;
   filename?: string;
@@ -101,6 +105,83 @@ interface LocalUploadSession {
 const jobs = new Map<string, LocalJob>();
 const uploadedFiles = new Map<string, LocalUploadSession>();
 const probeCache = new Map<string, { data: any; expiresAt: number }>();
+
+function crc32Buf(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function writeStoreZipFile(entries: Array<{ name: string; filePath: string }>, outZipPath: string): number {
+  const chunks: Buffer[] = [];
+  const centralDir: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const data = fs.readFileSync(entry.filePath);
+    const nameBuf = Buffer.from(entry.name, 'utf8');
+    const crc = crc32Buf(data);
+
+    const localHdr = Buffer.alloc(30 + nameBuf.length);
+    localHdr.writeUInt32LE(0x04034b50, 0);
+    localHdr.writeUInt16LE(20, 4);
+    localHdr.writeUInt16LE(0, 6);
+    localHdr.writeUInt16LE(0, 8);
+    localHdr.writeUInt16LE(0, 10);
+    localHdr.writeUInt16LE(0, 12);
+    localHdr.writeUInt32LE(crc, 14);
+    localHdr.writeUInt32LE(data.length, 18);
+    localHdr.writeUInt32LE(data.length, 22);
+    localHdr.writeUInt16LE(nameBuf.length, 26);
+    localHdr.writeUInt16LE(0, 28);
+    nameBuf.copy(localHdr, 30);
+
+    chunks.push(localHdr, data);
+
+    const cdHdr = Buffer.alloc(46 + nameBuf.length);
+    cdHdr.writeUInt32LE(0x02014b50, 0);
+    cdHdr.writeUInt16LE(20, 4);
+    cdHdr.writeUInt16LE(20, 6);
+    cdHdr.writeUInt16LE(0, 8);
+    cdHdr.writeUInt16LE(0, 10);
+    cdHdr.writeUInt16LE(0, 12);
+    cdHdr.writeUInt16LE(0, 14);
+    cdHdr.writeUInt32LE(crc, 16);
+    cdHdr.writeUInt32LE(data.length, 20);
+    cdHdr.writeUInt32LE(data.length, 24);
+    cdHdr.writeUInt16LE(nameBuf.length, 28);
+    cdHdr.writeUInt16LE(0, 30);
+    cdHdr.writeUInt16LE(0, 32);
+    cdHdr.writeUInt16LE(0, 34);
+    cdHdr.writeUInt16LE(0, 36);
+    cdHdr.writeUInt32LE(0, 38);
+    cdHdr.writeUInt32LE(offset, 42);
+    nameBuf.copy(cdHdr, 46);
+    centralDir.push(cdHdr);
+
+    offset += localHdr.length + data.length;
+  }
+
+  const cdBuf = Buffer.concat(centralDir);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  const finalBuf = Buffer.concat([...chunks, cdBuf, eocd]);
+  fs.writeFileSync(outZipPath, finalBuf);
+  return finalBuf.length;
+}
 
 function buildNativeChildEnv(): NodeJS.ProcessEnv {
   const extraBins = [
@@ -274,6 +355,8 @@ function serializeJob(job: LocalJob): Record<string, unknown> {
     jobId: job.id,
     state: job.state,
     status: contractStatus,
+    operation: job.operation,
+    jobType: job.jobType,
     progressPct: job.progressPct,
     progressPercent: job.progressPct,
     progress: job.progressPct,
@@ -283,6 +366,8 @@ function serializeJob(job: LocalJob): Record<string, unknown> {
     title: job.title,
     inputTitle: job.title,
     targetFormat: job.targetFormat,
+    targetResolution: job.targetResolution,
+    targetAudioCodec: job.targetAudioCodec,
     sourceUrl: job.sourceUrl,
     filename: job.filename,
     outputFilename: job.filename,
@@ -317,6 +402,163 @@ function emitJobUpdate(job: LocalJob): void {
   }
 }
 
+function resolveJsRuntimeArgs(): string[] {
+  const candidates: Array<{ name: 'deno' | 'node'; exe: string }> = [];
+  if (process.env.DENO_PATH?.trim()) {
+    candidates.push({ name: 'deno', exe: process.env.DENO_PATH.trim() });
+  }
+  const homeDeno = path.join(os.homedir(), '.deno', 'bin', process.platform === 'win32' ? 'deno.exe' : 'deno');
+  if (fs.existsSync(homeDeno)) {
+    candidates.push({ name: 'deno', exe: homeDeno });
+  }
+  const args: string[] = [];
+  if (candidates.length > 0) {
+    args.push('--js-runtimes', `deno:${candidates[0].exe}`);
+  } else {
+    args.push('--js-runtimes', 'deno');
+  }
+  args.push('--js-runtimes', 'node');
+  return args;
+}
+
+function buildDesktopYtdlpBaseArgs(playerClientOverride?: string): string[] {
+  const args = [
+    '--no-warnings',
+    '--no-playlist',
+    '--socket-timeout',
+    '5',
+    '--extractor-retries',
+    '1',
+    '--no-check-certificates',
+    ...resolveJsRuntimeArgs(),
+  ];
+  if (playerClientOverride) {
+    args.push('--extractor-args', `youtube:player_client=${playerClientOverride}`, '--force-ipv4');
+  }
+  return args;
+}
+
+function isYtdlpStreamBlockOrFormatError(err: unknown): boolean {
+  const msg = String(err instanceof Error ? err.message : err || '').toLowerCase();
+  return /\b403\b|forbidden|sign in|bot|nsig|po_token|requested format is not available|unable to extract/i.test(msg);
+}
+
+async function fetchJsonFast(targetUrl: string, timeoutMs = 3500): Promise<any | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const res = await fetch(targetUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function tryFastSocialProbeDesktop(url: URL): Promise<any | null> {
+  const host = url.hostname.toLowerCase();
+  const urlStr = url.toString();
+
+  // Direct MP4 / WebM / MKV / MP3 CDN link
+  if (/\.(mp4|m4v|webm|mkv|mov|mp3|m4a|wav|flac|opus)(\?|$)/i.test(url.pathname)) {
+    const ext = url.pathname.split('.').pop()?.toLowerCase() || 'mp4';
+    const isAudio = ['mp3', 'm4a', 'wav', 'flac', 'opus'].includes(ext);
+    return {
+      title: decodeURIComponent(url.pathname.split('/').pop() || 'Direct Media').replace(/\.[^.]+$/, ''),
+      durationSec: 0,
+      thumbnail: '',
+      uploader: host,
+      sourceUrl: urlStr,
+      formats: [
+        {
+          formatId: 'direct_original',
+          ext,
+          resolution: isAudio ? 'audio' : 'Original',
+          width: isAudio ? undefined : 1920,
+          height: isAudio ? undefined : 1080,
+          hasVideo: !isAudio,
+          hasAudio: true,
+          vcodec: isAudio ? 'none' : ext === 'webm' ? 'vp9' : 'h264',
+          acodec: ext === 'mp3' ? 'mp3' : 'aac',
+        },
+      ],
+    };
+  }
+
+  // Fast X / Twitter metadata via Syndicate/FxTwitter (<1.5s vs 4-7s yt-dlp cold start)
+  if (host.includes('x.com') || host.includes('twitter.com')) {
+    const m = urlStr.match(/(?:status|statuses)\/(\d+)/i);
+    if (m?.[1]) {
+      const tw = await Promise.any([
+        fetchJsonFast(`https://api.fxtwitter.com/status/${m[1]}`, 3200).then((d) => {
+          const vid = d?.tweet?.media?.videos?.[0] || d?.tweet?.video;
+          if (!vid?.url) throw new Error('missing');
+          return {
+            title: String(d.tweet?.text || 'X / Twitter Video').slice(0, 80),
+            durationSec: Number(vid.duration || 0),
+            thumbnail: vid.thumbnail_url || vid.poster || '',
+            uploader: d.tweet?.author?.name || d.tweet?.author?.screen_name || 'X User',
+            sourceUrl: urlStr,
+            formats: [
+              {
+                formatId: 'best_mp4',
+                ext: 'mp4',
+                resolution: vid.width && vid.height ? `${vid.width}x${vid.height}` : '1080p',
+                width: Number(vid.width || 1280),
+                height: Number(vid.height || 720),
+                hasVideo: true,
+                hasAudio: true,
+                vcodec: 'h264',
+                acodec: 'aac',
+                url: vid.url,
+              },
+            ],
+          };
+        }),
+        fetchJsonFast(
+          `https://cdn.syndication.twimg.com/tweet-result?id=${m[1]}&lang=en&token=${((Number(m[1]) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '')}`,
+          3200
+        ).then((d) => {
+          const vs = (d?.video?.variants || d?.mediaDetails?.[0]?.video_info?.variants || [])
+            .filter((v: any) => v.content_type === 'video/mp4' && (v.src || v.url))
+            .sort((a: any, b: any) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+          if (vs.length === 0) throw new Error('missing');
+          return {
+            title: String(d?.text || 'X / Twitter Video').slice(0, 80),
+            durationSec: 0,
+            thumbnail: d?.video?.poster || '',
+            uploader: d?.user?.name || 'X User',
+            sourceUrl: urlStr,
+            formats: vs.map((v: any, i: number) => ({
+              formatId: `mp4_${i}`,
+              ext: 'mp4',
+              resolution: i === 0 ? '1080p' : `${720 - i * 120}p`,
+              height: i === 0 ? 1080 : Math.max(360, 720 - i * 120),
+              hasVideo: true,
+              hasAudio: true,
+              vcodec: 'h264',
+              acodec: 'aac',
+              tbr: Math.round(Number(v.bitrate || 1500000) / 1000),
+              url: v.src || v.url,
+            })),
+          };
+        }),
+      ]).catch(() => null);
+      if (tw) return tw;
+    }
+  }
+
+  return null;
+}
+
 async function runYtdlpProbe(urlStr: string): Promise<any> {
   const url = validateHttpUrl(urlStr);
   const cacheKey = url.toString();
@@ -324,12 +566,34 @@ async function runYtdlpProbe(urlStr: string): Promise<any> {
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
+
+  // Ultra-fast zero-process direct/social probe when available (<1.5s)
+  const fastSocial = await tryFastSocialProbeDesktop(url);
+  if (fastSocial) {
+    probeCache.set(cacheKey, { data: fastSocial, expiresAt: Date.now() + 3 * 60_000 });
+    return fastSocial;
+  }
+
   const ytdlp = resolveBundledOrSystemBinary('yt-dlp');
-  const { stdout } = await execFileAsync(
-    ytdlp,
-    ['--dump-single-json', '--no-warnings', '--no-playlist', '--socket-timeout', '15', cacheKey],
-    { timeout: 35000, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
-  );
+  const chains: Array<string | undefined> = [undefined, 'android_vr,ios', 'tv,web_safari,mweb'];
+  let stdout = '';
+  let lastErr: unknown;
+  for (let i = 0; i < chains.length; i++) {
+    const chain = chains[i];
+    try {
+      const res = await execFileAsync(
+        ytdlp,
+        ['--dump-single-json', ...buildDesktopYtdlpBaseArgs(chain), cacheKey],
+        { timeout: i === 0 ? 6000 : 6500, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
+      );
+      stdout = res.stdout;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (i > 0 && !isYtdlpStreamBlockOrFormatError(err)) throw err;
+    }
+  }
+  if (!stdout) throw lastErr || new Error('Could not probe media stream.');
   const info = JSON.parse(stdout);
   const formatsRaw = Array.isArray(info.formats) ? info.formats : [];
   const formats = formatsRaw
@@ -845,9 +1109,24 @@ function buildFfmpegArgsForLocalJob(
 
   // Audio Extraction
   if (tool.includes('extract_audio') || ['mp3', 'flac', 'wav', 'm4a', 'opus'].includes(targetFmt)) {
+    const codecArgs =
+      targetFmt === 'wav'
+        ? ['-c:a', 'pcm_s24le', '-ar', '48000']
+        : targetFmt === 'flac'
+        ? ['-c:a', 'flac']
+        : targetFmt === 'mp3'
+        ? ['-c:a', 'libmp3lame', '-b:a', '320k']
+        : targetFmt === 'm4a'
+        ? ['-c:a', 'aac', '-b:a', '256k']
+        : targetFmt === 'opus'
+        ? ['-c:a', 'libopus', '-b:a', '192k']
+        : [];
     return {
-      args: ['-y', '-i', inputPath, '-vn', outputPath],
-      label: `Extracting ${targetFmt.toUpperCase()} audio locally…`,
+      args: ['-y', '-i', inputPath, '-vn', ...codecArgs, outputPath],
+      label:
+        targetFmt === 'wav'
+          ? 'Extracting 24-bit WAV audio locally…'
+          : `Extracting ${targetFmt.toUpperCase()} audio locally…`,
       usedHwEncoder: false,
       finalOutputPath: outputPath,
     };
@@ -910,6 +1189,79 @@ function buildFfmpegArgsForLocalJob(
     };
   }
 
+  // Video Crop / Rotate / Resize / FPS
+  if (tool.includes('crop_resize')) {
+    const filters: string[] = [];
+    if (body.cropW && body.cropH) {
+      filters.push(`crop=${Math.round(Number(body.cropW))}:${Math.round(Number(body.cropH))}:${Math.round(Number(body.cropX || 0))}:${Math.round(Number(body.cropY || 0))}`);
+    }
+    if (body.rotateDeg === 90) filters.push('transpose=1');
+    else if (body.rotateDeg === 180) filters.push('transpose=1,transpose=1');
+    else if (body.rotateDeg === 270) filters.push('transpose=2');
+    if (body.flipH) filters.push('hflip');
+    if (body.flipV) filters.push('vflip');
+    if (body.targetHeight && Number(body.targetHeight) > 0) {
+      filters.push(`scale=-2:${Math.round(Number(body.targetHeight))}:flags=lanczos`);
+    } else {
+      filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
+    }
+    const { vArgs, usedHw } = chooseVideoCodec(false);
+    const args = ['-y', '-i', inputPath, '-vf', filters.join(',')];
+    if (body.targetFps) args.push('-r', String(body.targetFps));
+    args.push(...vArgs, '-c:a', 'aac');
+    if (targetFmt === 'mp4') args.push('-movflags', '+faststart+use_metadata_tags');
+    args.push(outputPath);
+    return { args, label: 'Transforming video locally…', usedHwEncoder: usedHw, finalOutputPath: outputPath };
+  }
+
+  // Video Speed / Reverse / Mute
+  if (tool.includes('speed_reverse')) {
+    const speed = Math.max(0.25, Math.min(4, Number(body.speed) || 1));
+    const vFilters: string[] = [];
+    if (body.reverseVideo) vFilters.push('reverse');
+    if (Math.abs(speed - 1) > 0.01) vFilters.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
+    if (!vFilters.length) vFilters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
+    const aFilters: string[] = [];
+    if (!body.muteAudio) {
+      if (body.reverseVideo) aFilters.push('areverse');
+      if (Math.abs(speed - 1) > 0.01) {
+        let rem = speed;
+        while (rem > 2.0) { aFilters.push('atempo=2.0'); rem /= 2.0; }
+        while (rem < 0.5) { aFilters.push('atempo=0.5'); rem /= 0.5; }
+        aFilters.push(`atempo=${rem.toFixed(3)}`);
+      }
+    }
+    const { vArgs, usedHw } = chooseVideoCodec(false);
+    const args = ['-y', '-i', inputPath, '-vf', vFilters.join(','), ...vArgs];
+    if (body.muteAudio) args.push('-an');
+    else if (aFilters.length) args.push('-af', aFilters.join(','), '-c:a', 'aac');
+    else args.push('-c:a', 'copy');
+    if (targetFmt === 'mp4') args.push('-movflags', '+faststart+use_metadata_tags');
+    args.push(outputPath);
+    return { args, label: 'Adjusting speed & reverse locally…', usedHwEncoder: usedHw, finalOutputPath: outputPath };
+  }
+
+  // GIF / WebP to Video
+  if (tool.includes('gif_to_video')) {
+    const args = [
+      '-y',
+      '-i',
+      inputPath,
+      '-movflags',
+      '+faststart',
+      '-pix_fmt',
+      'yuv420p',
+      '-vf',
+      'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+      '-c:v',
+      targetFmt === 'webm' ? 'libvpx' : 'libx264',
+      '-preset',
+      'veryfast',
+      outputPath,
+    ];
+    return { args, label: 'Converting GIF to video locally…', usedHwEncoder: false, finalOutputPath: outputPath };
+  }
+
   // Generic Transcode / Convert / Downscale (12K / 8K / 4K safe!)
   const { vArgs, usedHw } = chooseVideoCodec();
   const scaleVf = body.maxResolution === '2160p'
@@ -960,6 +1312,80 @@ function runLocalJobExecution(job: LocalJob, body: Record<string, any>): void {
         const prev = jobs.get(String(body.sourceJobId))!;
         inputPath = prev.outputPath;
         baseTitle = (prev.filename || baseTitle).replace(/\.[^.]+$/, '');
+      }
+
+      // Multi-clip concatenation (CONCAT_VIDEO)
+      const clipUrls = Array.isArray(body.clipUrls)
+        ? body.clipUrls.map((u: unknown) => String(u || '').trim()).filter(Boolean)
+        : [];
+      if (opUpper === 'CONCAT_VIDEO' && clipUrls.length >= 2) {
+        const clipPaths: string[] = [];
+        for (let ci = 0; ci < clipUrls.length; ci += 1) {
+          const clipUrl = validateHttpUrl(clipUrls[ci]);
+          const tpl = path.join(outDir, `${id}_clip_${ci}.%(ext)s`);
+          job.progressPct = Math.round(10 + (ci / clipUrls.length) * 55);
+          job.stage = `Downloading clip ${ci + 1} of ${clipUrls.length}…`;
+          emitJobUpdate(job);
+          await execFileAsync(
+            ytdlp,
+            [
+              ...buildDesktopYtdlpBaseArgs(),
+              '-f',
+              'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+              '--merge-output-format',
+              'mp4',
+              '-o',
+              tpl,
+              clipUrl.toString(),
+            ],
+            { timeout: 120000, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
+          );
+          const found = fs.readdirSync(outDir).find((f) => f.startsWith(`${id}_clip_${ci}.`));
+          if (!found) throw new Error(`Clip ${ci + 1} failed to download.`);
+          clipPaths.push(path.join(outDir, found));
+        }
+
+        const outExt = ['mp4', 'mkv', 'webm', 'mov'].includes(targetFormatRaw) ? targetFormatRaw : 'mp4';
+        const cleanName = `joined-${clipPaths.length}-clips-${id.slice(-5)}.${outExt}`;
+        const outputPath = path.join(outDir, `${id}_${cleanName}`);
+        const listPath = path.join(outDir, `${id}_concat.txt`);
+        fs.writeFileSync(listPath, clipPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'), 'utf8');
+
+        job.progressPct = 75;
+        job.stage = 'Concatenating clips locally…';
+        emitJobUpdate(job);
+
+        try {
+          await execFileAsync(
+            ffmpeg,
+            ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', ...(outExt === 'mp4' ? ['-movflags', '+faststart'] : []), outputPath],
+            { timeout: 180000, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
+          );
+        } catch {
+          const filterInputs = clipPaths.flatMap((p) => ['-i', p]);
+          const scales = clipPaths.map((_, i) => `[${i}:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v${i}]`).join(';');
+          const pads = clipPaths.map((_, i) => `[v${i}]`).join('');
+          await execFileAsync(
+            ffmpeg,
+            ['-y', ...filterInputs, '-filter_complex', `${scales};${pads}concat=n=${clipPaths.length}:v=1:a=0[vout]`, '-map', '[vout]', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', outputPath],
+            { timeout: 240000, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
+          );
+        }
+
+        const stat = fs.statSync(outputPath);
+        job.outputPath = outputPath;
+        job.filename = cleanName;
+        job.title = cleanName;
+        job.sizeBytes = stat.size;
+        job.mimeType = MIME_TYPES[`.${outExt}`] || 'application/octet-stream';
+        job.state = 'completed';
+        job.progressPct = 100;
+        job.stage = 'Completed cleanly on device';
+        emitJobUpdate(job);
+        try {
+          fs.copyFileSync(outputPath, path.join(getUserMuxaroDownloadsDir(), cleanName));
+        } catch {}
+        return;
       }
 
       // Dedicated Merge Audio + Video (MERGE_AUDIO_VIDEO)
@@ -1022,20 +1448,21 @@ function runLocalJobExecution(job: LocalJob, body: Record<string, any>): void {
           opUpper === 'REMUX_STREAM_COPY' ||
           opUpper === 'EXTRACT_AUDIO';
 
-        const buildYtdlpArgs = (useFallbackBest: boolean): string[] => {
+        const buildYtdlpArgs = (useFallbackBest: boolean, playerClientOverride?: string): string[] => {
           const ytdlpArgs = [
-            '--no-playlist',
+            ...buildDesktopYtdlpBaseArgs(playerClientOverride),
             '--newline',
-            '--no-warnings',
             '--continue',
             '--concurrent-fragments',
-            '8',
-            '--socket-timeout',
-            '15',
+            '16',
+            '--http-chunk-size',
+            '10M',
             '--retries',
             '5',
             '--fragment-retries',
             '5',
+            '--extractor-retries',
+            '3',
             '-o',
             template,
           ];
@@ -1051,6 +1478,9 @@ function runLocalJobExecution(job: LocalJob, body: Record<string, any>): void {
               ? 'flac'
               : 'mp3';
             ytdlpArgs.push('-x', '--audio-format', audioFmt, '--audio-quality', '0');
+            if (audioFmt === 'wav') {
+              ytdlpArgs.push('--postprocessor-args', 'ExtractAudio+ffmpeg:-c:a pcm_s24le -ar 48000');
+            }
           } else if (body.muteVideo || body.noAudio) {
             ytdlpArgs.push(
               '-S',
@@ -1113,18 +1543,38 @@ function runLocalJobExecution(job: LocalJob, body: Record<string, any>): void {
             });
           });
 
-        try {
-          await runYtdlpOnce(buildYtdlpArgs(false));
-        } catch (firstErr) {
-          if (job.state === 'cancelled') return;
-          if (body.formatId) {
-            job.stage = 'Retrying with best compatible stream…';
-            job.progressPct = 10;
-            emitJobUpdate(job);
-            await runYtdlpOnce(buildYtdlpArgs(true));
-          } else {
-            throw firstErr;
+        const clientFallbacks: Array<{ best: boolean; client?: string }> = [
+          { best: false, client: undefined },
+          ...(body.formatId ? [{ best: true, client: undefined }] : []),
+          { best: true, client: 'tv,web_safari,mweb' },
+          { best: true, client: 'android_vr,ios' },
+        ];
+        let ytdlpErr: unknown = null;
+        let downloadedOk = false;
+        for (let idx = 0; idx < clientFallbacks.length; idx += 1) {
+          const attempt = clientFallbacks[idx];
+          try {
+            if (idx > 0) {
+              job.stage =
+                attempt.client
+                  ? `Retrying stream extraction via ${attempt.client.split(',')[0]} client…`
+                  : 'Retrying with best compatible stream…';
+              job.progressPct = 10;
+              emitJobUpdate(job);
+            }
+            await runYtdlpOnce(buildYtdlpArgs(attempt.best, attempt.client));
+            downloadedOk = true;
+            break;
+          } catch (err) {
+            if (job.state === 'cancelled') return;
+            ytdlpErr = err;
+            if (!isYtdlpStreamBlockOrFormatError(err) && !body.formatId) {
+              throw err;
+            }
           }
+        }
+        if (!downloadedOk) {
+          throw ytdlpErr || new Error('Local yt-dlp download failed.');
         }
 
         const dlFiles = fs
@@ -1192,6 +1642,67 @@ function runLocalJobExecution(job: LocalJob, body: Record<string, any>): void {
       const cleanName = `${baseTitle}-${id.slice(-5)}.${outExt}`;
       const requestedOutputPath = path.join(outDir, `${id}_${cleanName}`);
       const durationSec = probe.durationSec > 0 ? probe.durationSec : await probeMediaDurationSec(ffmpeg, inputPath);
+
+      // Handle 60s / N-sec auto-splitter into ZIP on Desktop
+      if (String(body.tool || '').toLowerCase().includes('trim') && body.trimMode === 'split_60s') {
+        const segSec = Math.max(5, Math.min(600, Number(body.segmentSeconds) || 60));
+        const partsDir = path.join(outDir, `${id}_parts`);
+        fs.mkdirSync(partsDir, { recursive: true });
+        job.stage = `Splitting clip into ${segSec}s segments…`;
+        job.progressPct = 20;
+        emitJobUpdate(job);
+
+        await execFileAsync(
+          ffmpeg,
+          [
+            '-y',
+            '-i',
+            inputPath,
+            '-c',
+            'copy',
+            '-map',
+            '0',
+            '-f',
+            'segment',
+            '-segment_time',
+            String(segSec),
+            '-reset_timestamps',
+            '1',
+            path.join(partsDir, `part_%03d.${outExt}`),
+          ],
+          { timeout: 180000, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
+        );
+
+        const partFiles = fs
+          .readdirSync(partsDir)
+          .filter((f) => f.startsWith('part_'))
+          .sort();
+        if (partFiles.length === 0) {
+          throw new Error('Segment splitter produced no output parts.');
+        }
+
+        const zipName = `${baseTitle}-${segSec}s-parts.zip`;
+        const zipPath = path.join(outDir, `${id}_${zipName}`);
+        const zipSize = writeStoreZipFile(
+          partFiles.map((f) => ({ name: f, filePath: path.join(partsDir, f) })),
+          zipPath
+        );
+        try { fs.rmSync(partsDir, { recursive: true, force: true }); } catch {}
+
+        job.outputPath = zipPath;
+        job.filename = zipName;
+        job.title = zipName;
+        job.sizeBytes = zipSize;
+        job.mimeType = 'application/zip';
+        job.state = 'completed';
+        job.progressPct = 100;
+        job.stage = `Split cleanly into ${partFiles.length} parts`;
+        emitJobUpdate(job);
+        try {
+          fs.copyFileSync(zipPath, path.join(getUserMuxaroDownloadsDir(), zipName));
+        } catch {}
+        return;
+      }
 
       const executeFfmpegAttempt = async (preferCpuFallback: boolean) => {
         const plan = buildFfmpegArgsForLocalJob(inputPath!, requestedOutputPath, body, probe, hw, preferCpuFallback);
@@ -1281,7 +1792,11 @@ function startLocalProcessingJob(body: Record<string, any>): LocalJob {
     progressPct: 6,
     stage: 'Starting local desktop engine…',
     title: sanitizeFileName(String(body.title || 'muxaro-output')),
+    operation: typeof body.operation === 'string' ? body.operation : undefined,
+    jobType: typeof body.jobType === 'string' ? body.jobType : undefined,
     targetFormat,
+    targetResolution: typeof body.targetResolution === 'string' ? body.targetResolution : undefined,
+    targetAudioCodec: typeof body.targetAudioCodec === 'string' ? body.targetAudioCodec : undefined,
     sourceUrl: typeof (body.sourceUrl || body.url || body.mediaUrl) === 'string'
       ? String(body.sourceUrl || body.url || body.mediaUrl)
       : undefined,
@@ -1512,8 +2027,102 @@ function createLocalServer(webDistDir: string): http.Server {
           if (!body?.url) {
             return sendJson(res, 400, { ok: false, success: false, error: { code: 'ERR_MISSING_URL', message: 'URL is required' } });
           }
-          const manifest = await runYtdlpProbe(String(body.url));
-          return sendJson(res, 200, { ok: true, success: true, data: manifest, manifest, ...manifest });
+          try {
+            const manifest = await runYtdlpProbe(String(body.url));
+            return sendJson(res, 200, { ok: true, success: true, data: manifest, manifest, ...manifest });
+          } catch (probeErr: any) {
+            const msg = String(probeErr instanceof Error ? probeErr.message : probeErr || 'Probe failed');
+            const isBadUrl = /invalid|getaddrinfo|failed to resolve|unsupported url|blocked|http\(s\)/i.test(msg);
+            return sendJson(res, isBadUrl ? 400 : 502, {
+              ok: false,
+              success: false,
+              error: { code: isBadUrl ? 'ERR_INVALID_URL' : 'ERR_PROBE_FAILED', message: msg },
+            });
+          }
+        }
+
+        if (pathname === '/api/v1/tools/merge' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const mergedReq = {
+            ...body,
+            operation:
+              Array.isArray(body?.clipUrls) && body.clipUrls.length >= 2
+                ? 'CONCAT_VIDEO'
+                : body?.operation || 'MERGE_AUDIO_VIDEO',
+            mediaAssetId: body?.videoAssetId || body?.mediaAssetId,
+            sourceUrl: body?.videoUrl || body?.sourceUrl || body?.clipUrls?.[0],
+          };
+          const job = startLocalProcessingJob(mergedReq);
+          const jobObj = serializeJob(job);
+          return sendJson(res, 202, { ok: true, success: true, data: jobObj, job: jobObj });
+        }
+
+        if (pathname === '/api/v1/tools/metadata/inspect' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          let targetPath = '';
+          if (body?.sourceJobId && jobs.has(String(body.sourceJobId))) {
+            targetPath = jobs.get(String(body.sourceJobId))?.outputPath || '';
+          } else if (body?.assetId && uploadedFiles.has(String(body.assetId))) {
+            targetPath = uploadedFiles.get(String(body.assetId))?.finalPath || '';
+          }
+          if (targetPath && fs.existsSync(targetPath)) {
+            const probe = await probeLocalVideoStream(targetPath);
+            return sendJson(res, 200, {
+              ok: true,
+              success: true,
+              data: {
+                formatName: path.extname(targetPath).replace('.', '').toUpperCase() || 'MP4',
+                sizeBytes: probe.sizeBytes || 0,
+                durationSeconds: probe.durationSec || 0,
+                video: probe.width ? { codec: probe.vcodec || 'h264', width: probe.width, height: probe.height, fps: 0 } : undefined,
+                audio: probe.acodec ? { codec: probe.acodec, channels: 2 } : undefined,
+                privacyFindings: [],
+              },
+            });
+          }
+          if (body?.url) {
+            try {
+              const m = await runYtdlpProbe(String(body.url));
+              return sendJson(res, 200, {
+                ok: true,
+                success: true,
+                data: {
+                  formatName: 'STREAM',
+                  sizeBytes: 0,
+                  durationSeconds: m.duration || 0,
+                  privacyFindings: [],
+                },
+              });
+            } catch (err: any) {
+              return sendJson(res, 400, { ok: false, success: false, error: { message: err?.message || 'Probe failed' } });
+            }
+          }
+          return sendJson(res, 400, { ok: false, success: false, error: { message: 'Provide url, assetId, or sourceJobId' } });
+        }
+
+        if (pathname === '/api/v1/tools/thumbnails/download' && req.method === 'GET') {
+          const rawThumb = reqUrl.searchParams.get('url') || '';
+          const dlName = sanitizeFileName(reqUrl.searchParams.get('filename') || 'thumbnail.jpg');
+          try {
+            const parsedThumb = validateHttpUrl(rawThumb);
+            const h = parsedThumb.hostname.toLowerCase();
+            if (h === 'localhost' || h === '127.0.0.1' || h.startsWith('10.') || h.startsWith('192.168.') || h.startsWith('169.254.')) {
+              return sendJson(res, 403, { ok: false, error: { message: 'Blocked address' } });
+            }
+            const up = await fetch(parsedThumb.toString(), { signal: AbortSignal.timeout(12000) });
+            if (!up.ok) return sendJson(res, up.status, { ok: false, error: { message: 'Upstream image unavailable' } });
+            const ct = up.headers.get('content-type') || 'image/jpeg';
+            const buf = Buffer.from(await up.arrayBuffer());
+            res.writeHead(200, {
+              'Content-Type': ct,
+              'Content-Length': buf.length,
+              'Content-Disposition': `attachment; filename="${dlName}"`,
+            });
+            res.end(buf);
+            return;
+          } catch (err: any) {
+            return sendJson(res, 400, { ok: false, error: { message: err?.message || 'Invalid thumbnail URL' } });
+          }
         }
 
         if (pathname === '/api/v1/tools/transcripts/inspect' && req.method === 'POST') {
@@ -1525,8 +2134,8 @@ function createLocalServer(webDistDir: string): http.Server {
           const ytdlp = resolveBundledOrSystemBinary('yt-dlp');
           const { stdout } = await execFileAsync(
             ytdlp,
-            ['--dump-single-json', '--no-warnings', '--no-playlist', url.toString()],
-            { timeout: 35000, maxBuffer: 16 * 1024 * 1024 }
+            ['--dump-single-json', ...buildDesktopYtdlpBaseArgs(), url.toString()],
+            { timeout: 35000, maxBuffer: 16 * 1024 * 1024, env: buildNativeChildEnv() }
           );
           const info = JSON.parse(stdout);
           const manualTracks = Object.entries(info.subtitles || {}).map(([lang, arr]: [string, any]) => ({
@@ -1566,8 +2175,7 @@ function createLocalServer(webDistDir: string): http.Server {
           fs.mkdirSync(subDir, { recursive: true });
           const args = [
             '--skip-download',
-            '--no-playlist',
-            '--no-warnings',
+            ...buildDesktopYtdlpBaseArgs(),
             isAuto ? '--write-auto-subs' : '--write-subs',
             '--sub-langs',
             lang || 'en',
@@ -1579,7 +2187,11 @@ function createLocalServer(webDistDir: string): http.Server {
             path.join(subDir, 'cap.%(ext)s'),
             url.toString(),
           ];
-          await execFileAsync(ytdlp, args, { timeout: 35000, maxBuffer: 16 * 1024 * 1024 });
+          await execFileAsync(ytdlp, args, {
+            timeout: 35000,
+            maxBuffer: 16 * 1024 * 1024,
+            env: buildNativeChildEnv(),
+          });
           const subFile = fs.readdirSync(subDir).find((f) => /\.(srt|vtt)$/i.test(f));
           if (!subFile) {
             return sendJson(res, 404, { success: false, error: { message: 'No subtitle track could be downloaded.' } });
@@ -1669,7 +2281,58 @@ function writeByokConfig(provider: string, apiKey: string): void {
   fs.writeFileSync(filePath, JSON.stringify({ provider, cipher }, null, 2), 'utf8');
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 1100): Promise<any | null> {
+function extractReadableErrorText(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return 'AI provider request failed.';
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      const candidate =
+        first?.error?.message ||
+        first?.error?.status ||
+        (typeof first?.error === 'string' ? first.error : '') ||
+        first?.message ||
+        first?.detail;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.replace(/\s+/g, ' ').trim();
+      }
+    } catch {}
+  }
+  return trimmed.replace(/\s+/g, ' ').trim();
+}
+
+function sanitizeDesktopAiError(msg: string, secret?: string): string {
+  let clean = extractReadableErrorText(msg);
+  if (secret && secret.length > 6) {
+    clean = clean.split(secret).join('[REDACTED_KEY]');
+  }
+  return clean
+    .replace(/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{10,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bAIza[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_KEY]')
+    .slice(0, 420);
+}
+
+function resolveDesktopProviderModel(provider: string, requested?: string): string {
+  const req = String(requested || '').trim();
+  const isLocalModelId = /-MLC$/i.test(req) || /:[a-z0-9.-]+$/i.test(req);
+  if (provider === 'gemini') {
+    return /^gemini-/i.test(req) ? req : 'gemini-2.5-flash';
+  }
+  if (provider === 'anthropic') {
+    return /^claude-/i.test(req) ? req : 'claude-3-5-sonnet-latest';
+  }
+  if (provider === 'openrouter') {
+    return req && !isLocalModelId ? req : 'google/gemini-2.5-flash';
+  }
+  if (provider === 'groq') {
+    return req && !isLocalModelId && !/^gemini-|^claude-|^gpt-/i.test(req) ? req : 'llama-3.3-70b-versatile';
+  }
+  return /^(gpt-|o[134]-|chatgpt-)/i.test(req) ? req : 'gpt-4o-mini';
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 2200): Promise<any | null> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
@@ -1683,24 +2346,53 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 1100): Promise<any 
   }
 }
 
+async function probeFirstReachableJson(
+  candidates: Array<{ baseUrl: string; path: string }>,
+  timeoutMs = 2200
+): Promise<{ baseUrl: string; data: any } | null> {
+  const results = await Promise.all(
+    candidates.map(async (c) => {
+      const data = await fetchJsonWithTimeout(`${c.baseUrl}${c.path}`, timeoutMs);
+      return data ? { baseUrl: c.baseUrl, data } : null;
+    })
+  );
+  return results.find((r) => Boolean(r)) || null;
+}
+
 async function detectDesktopAiRuntime() {
-  const [ollamaTags, lmStudioModels, llamaHealth] = await Promise.all([
-    fetchJsonWithTimeout('http://127.0.0.1:11434/api/tags'),
-    fetchJsonWithTimeout('http://127.0.0.1:1234/v1/models'),
-    fetchJsonWithTimeout('http://127.0.0.1:8080/health'),
+  const [ollamaHit, lmHit, llamaHit] = await Promise.all([
+    probeFirstReachableJson([
+      { baseUrl: 'http://127.0.0.1:11434', path: '/api/tags' },
+      { baseUrl: 'http://localhost:11434', path: '/api/tags' },
+    ]),
+    probeFirstReachableJson([
+      { baseUrl: 'http://127.0.0.1:1234', path: '/v1/models' },
+      { baseUrl: 'http://localhost:1234', path: '/v1/models' },
+    ]),
+    probeFirstReachableJson([
+      { baseUrl: 'http://127.0.0.1:8080', path: '/health' },
+      { baseUrl: 'http://localhost:8080', path: '/health' },
+    ]),
   ]);
-  const ollamaModels: string[] = Array.isArray(ollamaTags?.models)
-    ? ollamaTags.models.map((m: any) => String(m.name || m.model || '')).filter(Boolean)
+
+  const ollamaModels: string[] = Array.isArray(ollamaHit?.data?.models)
+    ? ollamaHit.data.models.map((m: any) => String(m.name || m.model || '')).filter(Boolean)
     : [];
-  const lmModels: string[] = Array.isArray(lmStudioModels?.data)
-    ? lmStudioModels.data.map((m: any) => String(m.id || '')).filter(Boolean)
+  const lmModels: string[] = Array.isArray(lmHit?.data?.data)
+    ? lmHit.data.data.map((m: any) => String(m.id || '')).filter(Boolean)
     : [];
+  const llamaOk = Boolean(llamaHit?.data && (llamaHit.data.status === 'ok' || llamaHit.data.slots_idle !== undefined));
   const byok = readByokConfig();
+
   return {
-    ollamaAvailable: ollamaModels.length > 0,
+    ollamaAvailable: Boolean(ollamaHit),
     ollamaModels,
-    lmStudioAvailable: lmModels.length > 0,
-    llamaServerAvailable: Boolean(llamaHealth && llamaHealth.status === 'ok'),
+    ollamaUrl: ollamaHit?.baseUrl,
+    lmStudioAvailable: Boolean(lmHit),
+    lmStudioModels: lmModels,
+    lmStudioUrl: lmHit?.baseUrl,
+    llamaServerAvailable: llamaOk,
+    llamaServerUrl: llamaOk ? llamaHit?.baseUrl : undefined,
     activeLocalModel: ollamaModels[0] || lmModels[0] || undefined,
     byokConfigured: Boolean(byok?.apiKey),
     byokProvider: byok?.provider,
@@ -1733,11 +2425,15 @@ async function executeDesktopAiChat(body: {
     const byok = readByokConfig();
     if (!byok?.apiKey) return { ok: false, error: 'No BYOK cloud API key configured.' };
     if (byok.provider === 'gemini') {
+      const model = resolveDesktopProviderModel('gemini', body.model);
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(byok.apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': byok.apiKey,
+          },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [
@@ -1753,12 +2449,18 @@ async function executeDesktopAiChat(body: {
           }),
         }
       );
-      const data = (await resp.json()) as any;
+      const data = (await resp.json().catch(() => null)) as any;
       const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join('') || '';
-      if (!text) return { ok: false, error: data?.error?.message || 'Gemini returned empty output.' };
-      return { ok: true, answer: text, engineLabel: 'Gemini BYOK (PII-Masked)' };
+      if (!resp.ok || !text) {
+        return {
+          ok: false,
+          error: sanitizeDesktopAiError(data?.error?.message || `Gemini HTTP ${resp.status}`, byok.apiKey),
+        };
+      }
+      return { ok: true, answer: text, engineLabel: `Gemini (${model})` };
     }
     if (byok.provider === 'anthropic') {
+      const model = resolveDesktopProviderModel('anthropic', body.model);
       const resp = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -1767,16 +2469,21 @@ async function executeDesktopAiChat(body: {
           'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify({
-          model: 'claude-3-5-sonnet-latest',
-          max_tokens: 1400,
+          model,
+          max_tokens: 1800,
           system: systemPrompt,
           messages: [...historyMsgs, { role: 'user', content: userPrompt }],
         }),
       });
-      const data = (await resp.json()) as any;
+      const data = (await resp.json().catch(() => null)) as any;
       const text = data?.content?.[0]?.text || '';
-      if (!text) return { ok: false, error: data?.error?.message || 'Anthropic returned empty output.' };
-      return { ok: true, answer: text, engineLabel: 'Claude BYOK (PII-Masked)' };
+      if (!resp.ok || !text) {
+        return {
+          ok: false,
+          error: sanitizeDesktopAiError(data?.error?.message || `Anthropic HTTP ${resp.status}`, byok.apiKey),
+        };
+      }
+      return { ok: true, answer: text, engineLabel: `Claude (${model})` };
     }
     const baseUrl =
       byok.provider === 'openrouter'
@@ -1784,6 +2491,7 @@ async function executeDesktopAiChat(body: {
         : byok.provider === 'groq'
           ? 'https://api.groq.com/openai/v1/chat/completions'
           : 'https://api.openai.com/v1/chat/completions';
+    const model = resolveDesktopProviderModel(byok.provider, body.model);
     const resp = await fetch(baseUrl, {
       method: 'POST',
       headers: {
@@ -1791,13 +2499,7 @@ async function executeDesktopAiChat(body: {
         Authorization: `Bearer ${byok.apiKey}`,
       },
       body: JSON.stringify({
-        model:
-          body.model ||
-          (byok.provider === 'openrouter'
-            ? 'google/gemini-2.5-flash'
-            : byok.provider === 'groq'
-              ? 'llama-3.3-70b-versatile'
-              : 'gpt-4o-mini'),
+        model,
         messages: [
           { role: 'system', content: systemPrompt },
           ...historyMsgs,
@@ -1806,17 +2508,26 @@ async function executeDesktopAiChat(body: {
         ...(body.jsonSchema ? { response_format: { type: 'json_object' } } : {}),
       }),
     });
-    const data = (await resp.json()) as any;
+    const data = (await resp.json().catch(() => null)) as any;
     const text = data?.choices?.[0]?.message?.content || '';
-    if (!text) return { ok: false, error: data?.error?.message || 'Cloud provider returned empty output.' };
-    return { ok: true, answer: text, engineLabel: `${byok.provider.toUpperCase()} BYOK (PII-Masked)` };
+    if (!resp.ok || !text) {
+      return {
+        ok: false,
+        error: sanitizeDesktopAiError(
+          data?.error?.message || `${byok.provider.toUpperCase()} HTTP ${resp.status}`,
+          byok.apiKey
+        ),
+      };
+    }
+    return { ok: true, answer: text, engineLabel: `${byok.provider.toUpperCase()} (${model})` };
   }
 
-  // Local SLM (Ollama or LM Studio / llama-server on 127.0.0.1)
+  // Local SLM (Ollama or LM Studio / llama-server on loopback)
   const runtime = await detectDesktopAiRuntime();
-  if (runtime.ollamaAvailable) {
-    const chosenModel = body.model || runtime.ollamaModels[0];
-    const resp = await fetch('http://127.0.0.1:11434/api/chat', {
+  if (runtime.ollamaAvailable && runtime.ollamaModels.length > 0 && runtime.ollamaUrl) {
+    const chosenModel =
+      body.model && runtime.ollamaModels.includes(body.model) ? body.model : runtime.ollamaModels[0];
+    const resp = await fetch(`${runtime.ollamaUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1830,21 +2541,29 @@ async function executeDesktopAiChat(body: {
         ],
       }),
     });
-    const data = (await resp.json()) as any;
+    const data = (await resp.json().catch(() => null)) as any;
     const text = data?.message?.content || '';
     const tps =
       data?.eval_count && data?.eval_duration
         ? Math.round((data.eval_count / (data.eval_duration / 1e9)) * 10) / 10
         : undefined;
-    if (text) return { ok: true, answer: text, engineLabel: `Ollama (${chosenModel})`, tokensPerSec: tps };
+    if (resp.ok && text) return { ok: true, answer: text, engineLabel: `Ollama (${chosenModel})`, tokensPerSec: tps };
+    if (data?.error) return { ok: false, error: sanitizeDesktopAiError(String(data.error)) };
   }
   if (runtime.lmStudioAvailable || runtime.llamaServerAvailable) {
-    const endpoint = runtime.lmStudioAvailable ? 'http://127.0.0.1:1234/v1/chat/completions' : 'http://127.0.0.1:8080/v1/chat/completions';
+    const endpoint =
+      runtime.lmStudioAvailable && runtime.lmStudioUrl
+        ? `${runtime.lmStudioUrl}/v1/chat/completions`
+        : `${runtime.llamaServerUrl || 'http://127.0.0.1:8080'}/v1/chat/completions`;
+    const chosenLocal =
+      body.model && runtime.lmStudioModels?.includes(body.model)
+        ? body.model
+        : runtime.lmStudioModels?.[0] || 'local-model';
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: body.model || 'local-model',
+        model: chosenLocal,
         messages: [
           { role: 'system', content: systemPrompt },
           ...historyMsgs,
@@ -1853,12 +2572,24 @@ async function executeDesktopAiChat(body: {
         ...(body.jsonSchema ? { response_format: { type: 'json_object' } } : {}),
       }),
     });
-    const data = (await resp.json()) as any;
+    const data = (await resp.json().catch(() => null)) as any;
     const text = data?.choices?.[0]?.message?.content || '';
-    if (text) return { ok: true, answer: text, engineLabel: runtime.lmStudioAvailable ? 'LM Studio (Local)' : 'llama-server (Local)' };
+    if (resp.ok && text) {
+      return {
+        ok: true,
+        answer: text,
+        engineLabel: runtime.lmStudioAvailable ? `LM Studio (${chosenLocal})` : `llama-server (${chosenLocal})`,
+      };
+    }
+    if (data?.error?.message) return { ok: false, error: sanitizeDesktopAiError(String(data.error.message)) };
   }
 
-  return { ok: false, error: 'No local SLM server active on 127.0.0.1 (Ollama / LM Studio / llama-server).' };
+  return {
+    ok: false,
+    error: runtime.ollamaAvailable
+      ? 'Ollama is running on 11434, but no chat models are pulled yet (run `ollama pull qwen2.5:3b`).'
+      : 'No local AI server reachable on Ollama (:11434), LM Studio (:1234), or llama-server (:8080).',
+  };
 }
 
 interface DesktopChatToolDef {
@@ -1917,7 +2648,125 @@ async function assertDesktopPublicUrl(rawUrl: string): Promise<URL> {
   return u;
 }
 
+async function streamOpenAiCompatibleSse(params: {
+  endpoint: string;
+  headers: Record<string, string>;
+  model: string;
+  systemPrompt: string;
+  messages: DesktopChatMessage[];
+  tools: DesktopChatToolDef[];
+  engineLabel: string;
+  secretKey?: string;
+  signal: AbortSignal;
+  writeEvent: (obj: Record<string, unknown>) => void;
+}): Promise<void> {
+  const { endpoint, headers, model, systemPrompt, messages, tools, engineLabel, secretKey, signal, writeEvent } = params;
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({
+      model,
+      stream: true,
+      messages: [
+        ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+        ...messages.map((m) => {
+          if (m.role === 'tool') {
+            return { role: 'tool', tool_call_id: m.toolCallId || 'call_unknown', content: m.content };
+          }
+          if (m.role === 'assistant' && m.toolCalls?.length) {
+            return {
+              role: 'assistant',
+              content: m.content || null,
+              tool_calls: m.toolCalls.map((tc) => ({
+                id: tc.id,
+                type: 'function',
+                function: { name: tc.name, arguments: JSON.stringify(tc.arguments || {}) },
+              })),
+            };
+          }
+          return { role: m.role, content: m.content };
+        }),
+      ],
+      ...(tools.length
+        ? {
+            tools: tools.map((t) => ({
+              type: 'function',
+              function: { name: t.name, description: t.description, parameters: t.parameters },
+            })),
+          }
+        : {}),
+    }),
+  });
+  if (!resp.ok || !resp.body) {
+    const rawErr = await resp.text().catch(() => '');
+    let parsedMsg = rawErr;
+    try {
+      const j = JSON.parse(rawErr);
+      parsedMsg = j?.error?.message || j?.message || rawErr;
+    } catch {}
+    writeEvent({ error: sanitizeDesktopAiError(parsedMsg || `${engineLabel} HTTP ${resp.status}`, secretKey) });
+    return;
+  }
+  const reader = resp.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let full = '';
+  const pendingTools = new Map<number, { id: string; name: string; rawArgs: string }>();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop() || '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const raw = line.slice(5).trim();
+      if (!raw || raw === '[DONE]') continue;
+      try {
+        const evt = JSON.parse(raw);
+        const delta = evt?.choices?.[0]?.delta || {};
+        if (typeof delta.content === 'string' && delta.content) {
+          full += delta.content;
+          writeEvent({ token: delta.content });
+        }
+        if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+          writeEvent({ reasoning: delta.reasoning_content });
+        }
+        if (Array.isArray(delta.tool_calls)) {
+          for (const tc of delta.tool_calls) {
+            const idx = Number(tc?.index || 0);
+            const cur = pendingTools.get(idx) || {
+              id: String(tc?.id || `call_oai_${Date.now()}_${idx}`),
+              name: String(tc?.function?.name || ''),
+              rawArgs: '',
+            };
+            if (tc?.id) cur.id = tc.id;
+            if (tc?.function?.name) cur.name = tc.function.name;
+            if (tc?.function?.arguments) cur.rawArgs += tc.function.arguments;
+            pendingTools.set(idx, cur);
+          }
+        }
+      } catch {}
+    }
+  }
+  const collectedTools: DesktopChatToolCall[] = Array.from(pendingTools.values())
+    .filter((t) => Boolean(t.name))
+    .map((t) => {
+      let args: Record<string, unknown> = {};
+      try { args = JSON.parse(t.rawArgs || '{}'); } catch {}
+      return { id: t.id, name: t.name, arguments: args };
+    });
+  writeEvent({
+    done: true,
+    answer: full,
+    engineLabel,
+    ...(collectedTools.length ? { toolCalls: collectedTools } : {}),
+  });
+}
+
 async function streamDesktopAiChatSse(
+  req: http.IncomingMessage,
   res: http.ServerResponse,
   body: {
     mode?: string;
@@ -1933,8 +2782,10 @@ async function streamDesktopAiChatSse(
     'Cache-Control': 'no-cache, no-transform',
     Connection: 'keep-alive',
   });
+  const ac = new AbortController();
+  req.on('close', () => ac.abort());
   const writeEvent = (obj: Record<string, unknown>) => {
-    res.write(`data: ${JSON.stringify(obj)}\n\n`);
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`);
   };
 
   try {
@@ -1961,14 +2812,16 @@ async function streamDesktopAiChatSse(
       }
 
       if (byok.provider === 'gemini') {
-        const model = body.model || 'gemini-2.5-flash';
+        const model = resolveDesktopProviderModel('gemini', body.model);
         const gResp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-            model
-          )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(byok.apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            signal: ac.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': byok.apiKey,
+            },
             body: JSON.stringify({
               ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
               contents: effectiveMsgs.map((m) => {
@@ -2006,7 +2859,8 @@ async function streamDesktopAiChatSse(
           }
         );
         if (!gResp.ok || !gResp.body) {
-          writeEvent({ error: `Gemini BYOK HTTP ${gResp.status}` });
+          const errBody = await gResp.text().catch(() => '');
+          writeEvent({ error: sanitizeDesktopAiError(errBody || `Gemini BYOK HTTP ${gResp.status}`, byok.apiKey) });
           res.end();
           return;
         }
@@ -2052,25 +2906,136 @@ async function streamDesktopAiChatSse(
         return;
       }
 
-      const fallback = await executeDesktopAiChat({
-        ...body,
-        messages: effectiveMsgs
-          .filter((m): m is { role: 'user' | 'assistant'; content: string } => m.role === 'user' || m.role === 'assistant')
-          .map((m) => ({ role: m.role, content: m.content })),
-      });
-      if (fallback.ok && fallback.answer) {
-        writeEvent({ token: fallback.answer });
-        writeEvent({ done: true, answer: fallback.answer, engineLabel: fallback.engineLabel });
-      } else {
-        writeEvent({ error: fallback.error || 'BYOK streaming failed.' });
+      if (byok.provider === 'anthropic') {
+        const model = resolveDesktopProviderModel('anthropic', body.model);
+        const aResp = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          signal: ac.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': byok.apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify({
+            model,
+            stream: true,
+            max_tokens: 2400,
+            ...(systemPrompt ? { system: systemPrompt } : {}),
+            messages: effectiveMsgs
+              .filter((m) => m.role !== 'system')
+              .map((m) => {
+                if (m.role === 'tool') {
+                  return {
+                    role: 'user',
+                    content: [{ type: 'tool_result', tool_use_id: m.toolCallId || 'tool', content: m.content }],
+                  };
+                }
+                if (m.role === 'assistant' && m.toolCalls?.length) {
+                  return {
+                    role: 'assistant',
+                    content: [
+                      ...(m.content ? [{ type: 'text', text: m.content }] : []),
+                      ...m.toolCalls.map((tc) => ({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments || {} })),
+                    ],
+                  };
+                }
+                return { role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content };
+              }),
+            ...(tools.length
+              ? {
+                  tools: tools.map((t) => ({
+                    name: t.name,
+                    description: t.description,
+                    input_schema: t.parameters,
+                  })),
+                }
+              : {}),
+          }),
+        });
+        if (!aResp.ok || !aResp.body) {
+          const errBody = await aResp.text().catch(() => '');
+          writeEvent({ error: sanitizeDesktopAiError(errBody || `Anthropic HTTP ${aResp.status}`, byok.apiKey) });
+          res.end();
+          return;
+        }
+        const reader = aResp.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        let full = '';
+        const antTools = new Map<number, { id: string; name: string; rawArgs: string }>();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            try {
+              const evt = JSON.parse(line.slice(5).trim());
+              if (evt?.type === 'content_block_start' && evt?.content_block?.type === 'tool_use') {
+                antTools.set(Number(evt.index || 0), {
+                  id: String(evt.content_block.id || `call_ant_${Date.now()}`),
+                  name: String(evt.content_block.name || ''),
+                  rawArgs: '',
+                });
+              } else if (evt?.type === 'content_block_delta') {
+                if (evt.delta?.type === 'text_delta' && evt.delta?.text) {
+                  full += evt.delta.text;
+                  writeEvent({ token: evt.delta.text });
+                }
+                if (evt.delta?.type === 'input_json_delta' && evt.delta?.partial_json) {
+                  const slot = antTools.get(Number(evt.index || 0));
+                  if (slot) slot.rawArgs += evt.delta.partial_json;
+                }
+              }
+            } catch {}
+          }
+        }
+        const collectedTools: DesktopChatToolCall[] = Array.from(antTools.values())
+          .filter((t) => Boolean(t.name))
+          .map((t) => {
+            let args: Record<string, unknown> = {};
+            try { args = JSON.parse(t.rawArgs || '{}'); } catch {}
+            return { id: t.id, name: t.name, arguments: args };
+          });
+        writeEvent({
+          done: true,
+          answer: full,
+          engineLabel: `Claude (${model})`,
+          ...(collectedTools.length ? { toolCalls: collectedTools } : {}),
+        });
+        res.end();
+        return;
       }
+
+      const oaiEndpoint =
+        byok.provider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : byok.provider === 'groq'
+            ? 'https://api.groq.com/openai/v1/chat/completions'
+            : 'https://api.openai.com/v1/chat/completions';
+      const oaiModel = resolveDesktopProviderModel(byok.provider, body.model);
+      await streamOpenAiCompatibleSse({
+        endpoint: oaiEndpoint,
+        headers: { Authorization: `Bearer ${byok.apiKey}` },
+        model: oaiModel,
+        systemPrompt,
+        messages: effectiveMsgs,
+        tools,
+        engineLabel: `${byok.provider.toUpperCase()} (${oaiModel})`,
+        secretKey: byok.apiKey,
+        signal: ac.signal,
+        writeEvent,
+      });
       res.end();
       return;
     }
 
     const runtime = await detectDesktopAiRuntime();
-    if (runtime.ollamaAvailable) {
-      const chosenModel = body.model || runtime.ollamaModels[0];
+    if (runtime.ollamaAvailable && runtime.ollamaModels.length > 0 && runtime.ollamaUrl) {
+      const chosenModel =
+        body.model && runtime.ollamaModels.includes(body.model) ? body.model : runtime.ollamaModels[0];
       const ollamaMsgs = [
         ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
         ...effectiveMsgs.map((m) =>
@@ -2087,8 +3052,9 @@ async function streamDesktopAiChatSse(
               : { role: m.role, content: m.content }
         ),
       ];
-      const ollamaResp = await fetch('http://127.0.0.1:11434/api/chat', {
+      const ollamaResp = await fetch(`${runtime.ollamaUrl}/api/chat`, {
         method: 'POST',
+        signal: ac.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: chosenModel,
@@ -2158,22 +3124,41 @@ async function streamDesktopAiChatSse(
       }
     }
 
-    const fallback = await executeDesktopAiChat({
-      ...body,
-      messages: effectiveMsgs
-        .filter((m): m is { role: 'user' | 'assistant'; content: string } => m.role === 'user' || m.role === 'assistant')
-        .map((m) => ({ role: m.role, content: m.content })),
-    });
-    if (fallback.ok && fallback.answer) {
-      writeEvent({ token: fallback.answer });
-      writeEvent({ done: true, answer: fallback.answer, engineLabel: fallback.engineLabel, tokensPerSec: fallback.tokensPerSec });
-    } else {
-      writeEvent({ error: fallback.error || 'No local AI engine available.' });
+    if (runtime.lmStudioAvailable || runtime.llamaServerAvailable) {
+      const localEndpoint =
+        runtime.lmStudioAvailable && runtime.lmStudioUrl
+          ? `${runtime.lmStudioUrl}/v1/chat/completions`
+          : `${runtime.llamaServerUrl || 'http://127.0.0.1:8080'}/v1/chat/completions`;
+      const chosenLocal =
+        body.model && runtime.lmStudioModels?.includes(body.model)
+          ? body.model
+          : runtime.lmStudioModels?.[0] || 'local-model';
+      await streamOpenAiCompatibleSse({
+        endpoint: localEndpoint,
+        headers: {},
+        model: chosenLocal,
+        systemPrompt,
+        messages: effectiveMsgs,
+        tools,
+        engineLabel: runtime.lmStudioAvailable ? `LM Studio (${chosenLocal})` : `llama-server (${chosenLocal})`,
+        signal: ac.signal,
+        writeEvent,
+      });
+      res.end();
+      return;
     }
+
+    writeEvent({
+      error: runtime.ollamaAvailable
+        ? 'Ollama is reachable on port 11434, but no chat models are installed yet (e.g. ollama pull qwen2.5:3b).'
+        : 'No local AI server is running on Ollama (:11434), LM Studio (:1234), or llama-server (:8080).',
+    });
   } catch (err) {
-    writeEvent({ error: err instanceof Error ? err.message : 'Streaming failed.' });
+    if (!ac.signal.aborted) {
+      writeEvent({ error: sanitizeDesktopAiError(err instanceof Error ? err.message : 'Streaming failed.') });
+    }
   }
-  res.end();
+  if (!res.writableEnded) res.end();
 }
 
 function getVoiceModelsDir(): string {
@@ -2256,15 +3241,94 @@ function getDesktopVoiceStatus() {
   };
 }
 
-async function downloadToFileAtomic(url: string, destPath: string): Promise<void> {
-  const resp = await fetch(url, { headers: { 'User-Agent': 'MUXARO-Studio/2.0' } });
-  if (!resp.ok || !resp.body) {
-    throw new Error(`Download failed (${resp.status}) from ${url}`);
+async function fetchJsonWithIpv4Fallback(url: string, timeoutMs = 15000): Promise<any> {
+  try {
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'MUXARO-Studio/2.0', Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (resp.ok) {
+      return await resp.json();
+    }
+  } catch {}
+  if (process.platform === 'win32') {
+    const { stdout } = await execFileAsync(
+      'curl.exe',
+      [
+        '-4',
+        '-fSL',
+        '--connect-timeout',
+        '15',
+        '--max-time',
+        String(Math.ceil(timeoutMs / 1000)),
+        '-A',
+        'MUXARO-Studio/2.0',
+        url,
+      ],
+      { timeout: timeoutMs + 5000, maxBuffer: 8 * 1024 * 1024 }
+    );
+    return JSON.parse(stdout);
   }
+  throw new Error(`Request failed for ${url}`);
+}
+
+async function downloadToFileAtomic(url: string, destPath: string): Promise<void> {
+  const destDir = path.dirname(destPath);
+  if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
   const tmpPath = `${destPath}.tmp-${Date.now()}`;
-  const ab = await resp.arrayBuffer();
-  fs.writeFileSync(tmpPath, Buffer.from(ab));
-  fs.renameSync(tmpPath, destPath);
+  const cleanTmp = () => {
+    try {
+      if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+    } catch {}
+  };
+  try {
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'MUXARO-Studio/2.0' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(120000),
+    });
+    if (resp.ok && resp.body) {
+      const ab = await resp.arrayBuffer();
+      if (ab.byteLength > 0) {
+        fs.writeFileSync(tmpPath, Buffer.from(ab));
+        fs.renameSync(tmpPath, destPath);
+        return;
+      }
+    }
+  } catch {}
+  cleanTmp();
+  if (process.platform === 'win32') {
+    try {
+      await execFileAsync(
+        'curl.exe',
+        [
+          '-4',
+          '-fSL',
+          '--connect-timeout',
+          '20',
+          '--max-time',
+          '240',
+          '--retry',
+          '2',
+          '-A',
+          'MUXARO-Studio/2.0',
+          '-o',
+          tmpPath,
+          url,
+        ],
+        { timeout: 250000 }
+      );
+      if (!fs.existsSync(tmpPath) || fs.statSync(tmpPath).size <= 0) {
+        throw new Error(`Downloaded file was empty from ${url}`);
+      }
+      fs.renameSync(tmpPath, destPath);
+      return;
+    } catch (err) {
+      cleanTmp();
+      throw new Error(`Download failed from ${url}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  throw new Error(`Download failed from ${url}`);
 }
 
 async function expandWindowsZip(zipPath: string, targetDir: string): Promise<void> {
@@ -2287,24 +3351,39 @@ async function installDesktopVoicePack(packId: string) {
   if (packId === 'whisper-tiny-multi' || packId === 'whisper-base-multi') {
     const existing = resolveWhisperBinaryAndModel();
     if (!existing.binPath) {
-      const relResp = await fetch('https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest', {
-        headers: { 'User-Agent': 'MUXARO-Studio/2.0' },
-      });
-      if (!relResp.ok) throw new Error('Could not reach GitHub releases for whisper.cpp binary.');
-      const rel = (await relResp.json()) as any;
-      const assets: Array<{ name?: string; browser_download_url?: string }> = Array.isArray(rel?.assets) ? rel.assets : [];
-      const winAsset =
-        assets.find((a) => /whisper-bin-x64\.zip$/i.test(String(a.name || ''))) ||
-        assets.find((a) => /win.*x64.*\.zip$/i.test(String(a.name || '')));
-      if (!winAsset?.browser_download_url) {
-        throw new Error('Windows x64 whisper binary asset not found in latest release.');
+      let winAssetUrl = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip';
+      try {
+        const releases = await fetchJsonWithIpv4Fallback(
+          'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20',
+          15000
+        );
+        if (Array.isArray(releases)) {
+          for (const rel of releases) {
+            const assets: Array<{ name?: string; browser_download_url?: string }> = Array.isArray(rel?.assets)
+              ? rel.assets
+              : [];
+            const match =
+              assets.find((a) => /whisper-bin-x64\.zip$/i.test(String(a.name || ''))) ||
+              assets.find((a) => /win.*x64.*\.zip$/i.test(String(a.name || '')));
+            if (match?.browser_download_url) {
+              winAssetUrl = match.browser_download_url;
+              break;
+            }
+          }
+        }
+      } catch {
+        // Fall back to verified rolling Windows binary tag b5907 when GitHub REST API is unavailable or rate-limited.
       }
       const zipPath = path.join(voiceDir, 'whisper-bin.zip');
-      await downloadToFileAtomic(winAsset.browser_download_url, zipPath);
+      await downloadToFileAtomic(winAssetUrl, zipPath);
       await expandWindowsZip(zipPath, path.join(voiceDir, 'whisper-bin'));
       try {
         fs.rmSync(zipPath, { force: true });
       } catch {}
+      const afterExtract = resolveWhisperBinaryAndModel();
+      if (!afterExtract.binPath) {
+        throw new Error('Downloaded whisper archive did not contain whisper-cli.exe or main.exe.');
+      }
     }
 
     const modelName = packId === 'whisper-base-multi' ? 'ggml-base-q5_1.bin' : 'ggml-tiny-q5_1.bin';
@@ -2330,6 +3409,10 @@ async function installDesktopVoicePack(packId: string) {
       try {
         fs.rmSync(zipPath, { force: true });
       } catch {}
+      const afterExtract = resolvePiperBinaryAndVoice();
+      if (!afterExtract.binPath) {
+        throw new Error('Downloaded Piper archive did not contain piper.exe.');
+      }
     }
     const onnxDest = path.join(voiceDir, 'en_US-lessac-medium.onnx');
     const jsonDest = path.join(voiceDir, 'en_US-lessac-medium.onnx.json');
@@ -2498,15 +3581,23 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
     }
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath === '/api/v1/ai/runtime') {
-      const data = await detectDesktopAiRuntime();
-      return sendJson(res, 200, { ok: true, data });
-    }
-    if (urlPath === '/api/v1/ai/chat' && req.method === 'POST') {
       const providedPin = String(req.headers['x-muxaro-pin'] || '');
       if (lanMeshPin && providedPin && providedPin !== lanMeshPin) {
         return sendJson(res, 403, { ok: false, error: 'Invalid pairing PIN' });
       }
+      const data = await detectDesktopAiRuntime();
+      return sendJson(res, 200, { ok: true, data });
+    }
+    if ((urlPath === '/api/v1/ai/chat' || urlPath === '/api/v1/ai/chat/stream') && req.method === 'POST') {
+      const providedPin = String(req.headers['x-muxaro-pin'] || '');
+      if (lanMeshPin && providedPin !== lanMeshPin) {
+        return sendJson(res, 401, { ok: false, error: 'Valid 6-digit X-Muxaro-Pin header is required.' });
+      }
       const body = await readJsonBody(req);
+      if (urlPath === '/api/v1/ai/chat/stream') {
+        await streamDesktopAiChatSse(req, res, body || {});
+        return;
+      }
       const out = await executeDesktopAiChat(body || {});
       return sendJson(res, out.ok ? 200 : 400, out);
     }
@@ -2536,7 +3627,7 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
 
         if (pathname === '/api/v1/ai/chat/stream' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          await streamDesktopAiChatSse(res, body || {});
+          await streamDesktopAiChatSse(req, res, body || {});
           return;
         }
 
@@ -2547,6 +3638,15 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
           writeByokConfig(provider, apiKey);
           const data = await detectDesktopAiRuntime();
           return sendJson(res, 200, { ok: true, data });
+        }
+
+        if (pathname === '/api/v1/ai/byok/status' && req.method === 'GET') {
+          const byok = readByokConfig();
+          return sendJson(res, 200, {
+            ok: true,
+            configured: Boolean(byok?.apiKey),
+            provider: byok?.provider || null,
+          });
         }
 
         if (pathname === '/api/v1/ai/lan-mesh' && req.method === 'POST') {
@@ -2651,8 +3751,119 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
         if (pathname === '/api/v1/ai/voice/install' && req.method === 'POST') {
           const body = await readJsonBody(req);
           const packId = String(body?.packId || '').trim();
-          const data = await installDesktopVoicePack(packId);
-          return sendJson(res, 200, { ok: true, data });
+          try {
+            const data = await installDesktopVoicePack(packId);
+            return sendJson(res, 200, { ok: true, data });
+          } catch (err) {
+            return sendJson(res, 500, {
+              ok: false,
+              error: sanitizeDesktopAiError(err instanceof Error ? err.message : 'Voice pack install failed.'),
+            });
+          }
+        }
+
+        if (pathname === '/api/v1/ai/ollama/pull' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const model = String(body?.model || '').trim();
+          if (!model || /[\r\n]/.test(model)) {
+            return sendJson(res, 400, { ok: false, error: 'Valid Ollama model tag required (e.g. llama3.2:1b).' });
+          }
+          const wantStream = body?.stream !== false;
+          if (!wantStream) {
+            try {
+              const oResp = await fetch('http://127.0.0.1:11434/api/pull', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: model, stream: false }),
+                signal: AbortSignal.timeout(600000),
+              });
+              const data = (await oResp.json().catch(() => null)) as any;
+              if (!oResp.ok || data?.error) {
+                return sendJson(res, 400, {
+                  ok: false,
+                  error: sanitizeDesktopAiError(data?.error || `Ollama pull HTTP ${oResp.status}`),
+                });
+              }
+              return sendJson(res, 200, { ok: true, data: await detectDesktopAiRuntime(), pull: data });
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              return sendJson(res, 503, {
+                ok: false,
+                error: /ECONNREFUSED|fetch failed/i.test(msg)
+                  ? 'Ollama daemon is not running on 127.0.0.1:11434. Start Ollama or use WebGPU Local.'
+                  : sanitizeDesktopAiError(msg),
+              });
+            }
+          }
+
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+          });
+          const ac = new AbortController();
+          req.on('close', () => ac.abort());
+          const writeEvent = (obj: Record<string, unknown>) => {
+            if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`);
+          };
+          try {
+            const oResp = await fetch('http://127.0.0.1:11434/api/pull', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: model, stream: true }),
+              signal: ac.signal,
+            });
+            if (!oResp.ok || !oResp.body) {
+              const rawErr = await oResp.text().catch(() => '');
+              writeEvent({ error: sanitizeDesktopAiError(rawErr || `Ollama pull HTTP ${oResp.status}`) });
+              res.end();
+              return;
+            }
+            const reader = oResp.body.getReader();
+            const dec = new TextDecoder();
+            let buf = '';
+            let hadError = false;
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              const lines = buf.split(/\r?\n/);
+              buf = lines.pop() || '';
+              for (const line of lines) {
+                if (!line.trim()) continue;
+                try {
+                  const j = JSON.parse(line);
+                  if (j?.error) {
+                    hadError = true;
+                    writeEvent({ error: sanitizeDesktopAiError(String(j.error)) });
+                    continue;
+                  }
+                  const total = typeof j?.total === 'number' ? j.total : 0;
+                  const completed = typeof j?.completed === 'number' ? j.completed : 0;
+                  const pct = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : undefined;
+                  writeEvent({
+                    status: String(j?.status || 'pulling'),
+                    ...(total > 0 ? { total, completed, pct } : {}),
+                  });
+                } catch {}
+              }
+            }
+            if (!hadError) {
+              writeEvent({ done: true, status: 'success', model });
+            }
+          } catch (err) {
+            if (!ac.signal.aborted) {
+              const msg = err instanceof Error ? err.message : String(err);
+              writeEvent({
+                error: /ECONNREFUSED|fetch failed/i.test(msg)
+                  ? 'Ollama daemon is not running on 127.0.0.1:11434. Start Ollama or use WebGPU Local.'
+                  : sanitizeDesktopAiError(msg),
+              });
+            }
+          } finally {
+            if (!res.writableEnded) res.end();
+          }
+          return;
         }
 
         if (pathname === '/api/v1/ai/voice/remove' && req.method === 'POST') {
@@ -2914,7 +4125,7 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
       if (ext === '.html' || ext === '.txt') {
         headers['Cache-Control'] = 'no-store, must-revalidate';
       }
-      res.writeHead(200, headers);
+      res.writeHead(resolvedPath.endsWith('404.html') ? 404 : 200, headers);
       pipeFileStream(res, resolvedPath);
     } catch (err) {
       sendJson(res, 500, {
@@ -2927,6 +4138,16 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
 
 let mainWindow: BrowserWindow | null = null;
 let localPort = 0;
+let localHttpServer: http.Server | null = null;
+
+function resolveDesktopIconPath(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '..', 'assets', 'icon.ico'),
+    path.join(__dirname, '..', 'assets', 'icon.png'),
+    app.isPackaged ? path.join(process.resourcesPath, '..', 'app.asar', 'assets', 'icon.ico') : '',
+  ].filter(Boolean);
+  return candidates.find((p) => fs.existsSync(p));
+}
 
 function registerIpcHandlers(): void {
   ipcMain.handle('muxaro:has-ffmpeg', async () => {
@@ -3012,6 +4233,26 @@ function registerIpcHandlers(): void {
     await shell.openPath(getUserMuxaroDownloadsDir());
   });
 
+  ipcMain.handle('muxaro:set-window-theme', async (_ev, rawTheme: unknown) => {
+    const isDark = rawTheme === 'dark';
+    nativeTheme.themeSource = isDark ? 'dark' : 'light';
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setBackgroundColor(isDark ? '#07080B' : '#F6F1E7');
+      if (process.platform === 'win32' && typeof mainWindow.setTitleBarOverlay === 'function') {
+        try {
+          mainWindow.setTitleBarOverlay({
+            color: '#00000000',
+            symbolColor: isDark ? '#F8FAFC' : '#1A1612',
+            height: 44,
+          });
+        } catch {
+          // Ignore on platforms/windows builds without overlay support
+        }
+      }
+    }
+    return true;
+  });
+
   ipcMain.handle('muxaro:capture-screen', async () => {
     try {
       const display = screen.getPrimaryDisplay();
@@ -3058,6 +4299,7 @@ async function bootDesktopApp(): Promise<void> {
       ? packagedWebDist
       : path.resolve(__dirname, '..', 'web-dist');
   const server = createLocalServer(webDistDir);
+  localHttpServer = server;
 
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', () => {
@@ -3072,14 +4314,27 @@ async function bootDesktopApp(): Promise<void> {
 
   registerIpcHandlers();
 
+  const windowIcon = resolveDesktopIconPath();
+  const initialDark = nativeTheme.shouldUseDarkColors;
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 940,
     minHeight: 680,
-    title: 'MUXARO Studio',
-    backgroundColor: '#0B0C0F',
+    title: 'Muxaro Studio',
+    ...(windowIcon ? { icon: windowIcon } : {}),
+    backgroundColor: initialDark ? '#07080B' : '#F6F1E7',
     autoHideMenuBar: true,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    ...(process.platform === 'win32'
+      ? {
+          titleBarOverlay: {
+            color: '#00000000',
+            symbolColor: initialDark ? '#F8FAFC' : '#1A1612',
+            height: 44,
+          },
+        }
+      : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -3087,6 +4342,10 @@ async function bootDesktopApp(): Promise<void> {
       sandbox: true,
       webSecurity: true,
     },
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -3108,19 +4367,37 @@ async function bootDesktopApp(): Promise<void> {
   await mainWindow.loadURL(`http://127.0.0.1:${localPort}/app/`);
 }
 
-app.whenReady().then(() => {
-  void bootDesktopApp();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      void bootDesktopApp();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
   });
-});
+
+  app.whenReady().then(() => {
+    void bootDesktopApp();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        void bootDesktopApp();
+      }
+    });
+  });
+}
 
 app.on('will-quit', () => {
   for (const job of jobs.values()) {
     killChildTree(job.activeProc);
     job.activeProc = null;
+  }
+  if (localHttpServer) {
+    try {
+      localHttpServer.close();
+      localHttpServer = null;
+    } catch {}
   }
   if (activeLanMeshRef) {
     try {

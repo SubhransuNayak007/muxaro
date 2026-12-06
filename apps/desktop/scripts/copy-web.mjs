@@ -20,8 +20,9 @@ if (fs.existsSync(targetDir)) {
 fs.cpSync(webOutDir, targetDir, { recursive: true });
 
 fs.mkdirSync(assetsDir, { recursive: true });
-if (fs.existsSync(iconSrc)) {
-  fs.copyFileSync(iconSrc, path.join(assetsDir, 'icon.png'));
+const destIconPng = path.join(assetsDir, 'icon.png');
+if (!fs.existsSync(destIconPng) && fs.existsSync(iconSrc)) {
+  fs.copyFileSync(iconSrc, destIconPng);
 }
 
 // Ensure real native ffmpeg.exe sits in bin/ outside app.asar so yt-dlp.exe & spawn() can execute it

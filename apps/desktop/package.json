@@ -10,25 +10,26 @@
     "prepare:web": "node scripts/copy-web.mjs",
     "build": "npm run build:ts && npm run prepare:web && electron-builder --win portable --x64"
   },
-  "dependencies": {
-    "ffmpeg-static": "^5.3.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@types/node": "^22.15.0",
     "electron": "^35.2.0",
     "electron-builder": "^26.0.12",
+    "ffmpeg-static": "^5.3.0",
     "typescript": "^5.8.3"
   },
-    "build": {
+  "build": {
     "appId": "app.muxaro.desktop",
     "productName": "MUXARO",
-    "compression": "store",
+    "compression": "normal",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
-      "package.json"
+      "assets/**/*",
+      "package.json",
+      "!node_modules/**/*"
     ],
     "extraResources": [
       {
@@ -47,7 +48,8 @@
       }
     ],
     "win": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
       "target": [
         {
           "target": "portable",
