@@ -83,7 +83,7 @@ export function ThemeToggle({
           title={label}
           aria-label={label}
           aria-pressed={isDark}
-          className={`inline-flex items-center justify-center gap-2 rounded-full border border-line bg-base hover:bg-surface-elevated hover:border-line-hover text-xs font-medium text-content transition-[border-color,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+          className={`inline-flex items-center justify-center gap-2 rounded-full border border-line bg-main hover:bg-surface-elevated hover:border-line-hover text-xs font-medium text-content transition-[border-color,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
             showLabel ? 'h-8 px-3.5' : 'h-8 w-8'
           } ${className}`}
         >

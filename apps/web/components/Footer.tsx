@@ -148,7 +148,7 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-                className="group/cmd h-8 px-3.5 rounded-full border border-line bg-base hover:bg-surface-elevated hover:border-line-hover hover:-translate-y-0.5 active:translate-y-0 text-xs font-medium text-content inline-flex items-center gap-2 transition-[transform,border-color,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group/cmd h-8 px-3.5 rounded-full border border-line bg-main hover:bg-surface-elevated hover:border-line-hover hover:-translate-y-0.5 active:translate-y-0 text-xs font-medium text-content inline-flex items-center gap-2 transition-[transform,border-color,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <Command
                   className="w-3.5 h-3.5 text-brand shrink-0 transition-transform duration-200 group-hover/cmd:rotate-12"
@@ -163,7 +163,7 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
               <button
                 type="button"
                 onClick={handleScrollTop}
-                className="group/top h-8 px-3.5 rounded-full border border-line bg-base hover:bg-surface-elevated hover:border-line-hover hover:-translate-y-0.5 active:translate-y-0 text-xs font-medium text-content-secondary hover:text-content inline-flex items-center gap-1.5 transition-[transform,border-color,background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group/top h-8 px-3.5 rounded-full border border-line bg-main hover:bg-surface-elevated hover:border-line-hover hover:-translate-y-0.5 active:translate-y-0 text-xs font-medium text-content-secondary hover:text-content inline-flex items-center gap-1.5 transition-[transform,border-color,background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 aria-label="Scroll back to top"
               >
                 <ArrowUp
