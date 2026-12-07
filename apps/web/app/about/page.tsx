@@ -10,6 +10,8 @@ import {
   ArrowUpRight,
   Lock,
   Sliders,
+  Globe,
+  UserCheck,
 } from 'lucide-react';
 import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 import { constructMetadata, buildBreadcrumbsJsonLd } from '@/lib/seo';
@@ -62,7 +64,7 @@ export default function AboutPage() {
   ]);
 
   return (
-    <div className="min-h-screen bg-base">
+    <div className="min-h-screen bg-main">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbsJsonLd) }}
@@ -135,6 +137,72 @@ export default function AboutPage() {
                 </article>
               );
             })}
+          </div>
+        </section>
+
+        {/* Creator & Maintainership */}
+        <section
+          aria-labelledby="about-creator-heading"
+          className="ios-glass-card rounded-[22px] p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-brand">
+                <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Creator &amp; Lead Engineer</span>
+              </div>
+              <h2
+                id="about-creator-heading"
+                className="text-lg font-display font-semibold text-content tracking-[-0.02em]"
+              >
+                Subhransu Nayak
+              </h2>
+              <p className="text-xs text-content-secondary leading-relaxed max-w-xl">
+                Designed, architected, and maintained as an open, zero-upload utility suite across
+                Web Assembly, Windows Desktop, and Android.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href="https://subhransu-nayak-portfolio.vercel.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-9 px-4 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Portfolio</span>
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </a>
+
+              <a
+                href="https://www.linkedin.com/in/subhransu-nayak-4b33383a7/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ios-glass-pill h-9 px-4 rounded-full text-xs font-semibold text-content inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  className="w-3.5 h-3.5 text-brand shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77Z" />
+                </svg>
+                <span>LinkedIn</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-70 shrink-0" aria-hidden="true" />
+              </a>
+
+              <a
+                href="https://github.com/SubhransuNayak007"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ios-glass-pill h-9 px-4 rounded-full text-xs font-semibold text-content inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <span>GitHub</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-70 shrink-0" aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </section>
 

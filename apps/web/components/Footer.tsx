@@ -357,12 +357,32 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
           </nav>
         </div>
 
-        {/* 3. Calm Legal & Utility Colophon */}
-        <div className="pt-7 pb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs text-content-tertiary">
+        {/* 3. Calm Legal & Creator Colophon */}
+        <div className="pt-7 pb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs text-content-tertiary">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="font-medium text-content">© {currentYear} MUXARO</span>
             <span aria-hidden="true" className="hidden sm:inline-block w-px h-3 bg-line" />
-            <span>{t.footerPrivacyNote}</span>
+            <span>
+              Created by{' '}
+              <Link
+                href="/about"
+                className="font-medium text-content hover:text-brand transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                Subhransu Nayak
+              </Link>
+            </span>
+            <FooterDirectoryLink
+              href="https://subhransu-nayak-portfolio.vercel.app/"
+              externalArrow
+            >
+              Portfolio
+            </FooterDirectoryLink>
+            <FooterDirectoryLink
+              href="https://www.linkedin.com/in/subhransu-nayak-4b33383a7/"
+              externalArrow
+            >
+              LinkedIn
+            </FooterDirectoryLink>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
