@@ -1,17 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
-import {
-  ArrowUp,
-  ArrowUpRight,
-  Command,
-  Cpu,
-  HardDrive,
-  Lock,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Command } from 'lucide-react';
 import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useLocale } from '@/components/LocaleContext';
@@ -24,34 +15,73 @@ interface LocalSiliconSpecs {
 }
 
 const DEFAULT_SPECS: LocalSiliconSpecs = {
-  wasm: 'WebAssembly Engine',
-  gpu: 'Hardware Accelerated',
+  wasm: 'WebAssembly',
+  gpu: 'Hardware Canvas',
   cores: 'Local Silicon',
-  storage: 'Private Browser Memory',
+  storage: 'Browser Memory',
 };
+
+function FooterDirectoryLink({
+  href,
+  children,
+  externalArrow = false,
+  spotlightDim = false,
+}: {
+  href: string;
+  children: React.ReactNode;
+  externalArrow?: boolean;
+  spotlightDim?: boolean;
+}) {
+  const isExternal = href.startsWith('http');
+  return (
+    <Link
+      href={href}
+      target={isExternal ? '_blank' : undefined}
+      rel={isExternal ? 'noopener noreferrer' : undefined}
+      className={`group/link inline-flex items-center gap-1 py-0.5 text-[13px] text-content-secondary hover:text-content rounded transition-[color,opacity,transform] duration-200 ease-out hover:translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+        spotlightDim ? 'group-hover/col:opacity-45 hover:!opacity-100' : ''
+      }`}
+    >
+      <span className="relative after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[1px] after:w-full after:bg-content after:origin-left after:scale-x-0 group-hover/link:after:scale-x-100 after:transition-transform after:duration-200 after:ease-out">
+        {children}
+      </span>
+      {externalArrow && (
+        <ArrowUpRight
+          className="w-3 h-3 text-content-tertiary opacity-70 group-hover/link:opacity-100 group-hover/link:text-brand group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 transition-[transform,color,opacity] duration-200 ease-out"
+          aria-hidden="true"
+        />
+      )}
+    </Link>
+  );
+}
 
 export default function Footer({ toolCount }: { toolCount?: number }) {
   const currentYear = new Date().getFullYear();
   const { t } = useLocale();
+  const rawUid = useId().replace(/:/g, '');
+  const spotGradId = `mx-spot-grad-${rawUid}`;
+  const spotMaskId = `mx-spot-mask-${rawUid}`;
+
   const [specs, setSpecs] = useState<LocalSiliconSpecs>(DEFAULT_SPECS);
-  const [beamX, setBeamX] = useState<number>(50);
+  const [edgeX, setEdgeX] = useState<number>(50);
+  const [edgeActive, setEdgeActive] = useState<boolean>(false);
+  const [wordHover, setWordHover] = useState<boolean>(false);
+  const [wordPoint, setWordPoint] = useState<{ x: number; y: number }>({ x: 600, y: 95 });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const nav = navigator as Navigator & {
-      gpu?: unknown;
-      deviceMemory?: number;
-    };
+    const nav = navigator as Navigator & { gpu?: unknown };
     const wasmReady = typeof WebAssembly === 'object';
     const gpuReady = 'gpu' in nav && Boolean(nav.gpu);
-    const coresCount = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 0;
+    const coresCount =
+      typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 0;
     const hasOpfs = typeof navigator.storage?.getDirectory === 'function';
 
     setSpecs({
-      wasm: wasmReady ? 'WebAssembly Active' : 'Native JS Runtime',
-      gpu: gpuReady ? 'WebGPU + WebGL2 Ready' : 'Hardware Canvas / WebGL',
-      cores: coresCount > 0 ? `${coresCount} Logical Cores Local` : 'Local Multi-Thread',
-      storage: hasOpfs ? 'Zero-Upload · OPFS Sandbox' : 'Zero-Upload · Local Memory',
+      wasm: wasmReady ? 'WebAssembly Active' : 'Native JS',
+      gpu: gpuReady ? 'WebGPU + WebGL2' : 'Hardware Canvas',
+      cores: coresCount > 0 ? `${coresCount} Logical Cores` : 'Multi-Thread',
+      storage: hasOpfs ? 'OPFS Sandbox' : 'Local Memory',
     });
   }, []);
 
@@ -64,404 +94,371 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
   return (
     <footer
       aria-label="MUXARO Site Footer"
+      onPointerEnter={() => setEdgeActive(true)}
+      onPointerLeave={() => setEdgeActive(false)}
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         if (rect.width > 0) {
-          const pct = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
-          setBeamX(Math.round(pct));
+          setEdgeX(Math.max(4, Math.min(96, ((e.clientX - rect.left) / rect.width) * 100)));
         }
       }}
-      className="relative w-full mt-20 border-t border-line bg-surface text-content overflow-x-clip"
+      className="relative w-full mt-24 border-t border-line bg-surface text-content overflow-x-clip"
     >
-      {/* Calibrated Optical Horizon Hairline — responds subtly to pointer position */}
+      {/* Knife-sharp 1px optical horizon beam across top edge */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 inset-x-0 h-[1px] opacity-80 transition-opacity duration-300"
+        className={`pointer-events-none absolute top-0 inset-x-0 h-[1px] transition-opacity duration-300 ${
+          edgeActive ? 'opacity-100' : 'opacity-40'
+        }`}
         style={{
-          background: `radial-gradient(280px circle at ${beamX}% 0%, var(--muxaro-accent), transparent 80%)`,
+          background: `radial-gradient(280px circle at ${edgeX}% 0%, var(--muxaro-accent), transparent 80%)`,
         }}
       />
 
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-8 space-y-12">
-        {/* SECTION 1: Philosophy Manifesto + Anodized "Back-of-Enclosure" Silicon Spec Plate */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          {/* Left: Steve Jobs / Apple Hardware Craft Philosophy */}
-          <div className="lg:col-span-7 space-y-5">
+      <div className="max-w-[1200px] mx-auto px-5 sm:px-8 pt-16 pb-8">
+        {/* 1. Editorial Statement + Quiet Hardware Spec Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 pb-14 border-b border-line">
+          <div className="lg:col-span-6 space-y-5">
             <Link
               href="/"
-              className="inline-flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group"
+              className="group/brand inline-flex items-center gap-2.5 rounded-lg text-content hover:text-brand transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               aria-label="MUXARO Home"
             >
               <MuxaroLogo
-                size={26}
-                className="text-content transition-transform duration-200 group-hover:scale-105"
+                size={22}
+                className="transition-transform duration-200 ease-out group-hover/brand:scale-105"
               />
-              <span className="font-display font-semibold text-lg tracking-[-0.04em] text-content">
+              <span className="font-display font-semibold text-base tracking-[-0.03em]">
                 MUXARO
               </span>
             </Link>
 
-            <div className="space-y-2.5 max-w-xl">
-              <h2 className="font-display text-2xl sm:text-[28px] leading-[1.15] font-semibold tracking-[-0.03em] text-content">
-                Your files belong on your silicon.
-              </h2>
-              <p className="text-sm text-content-secondary leading-relaxed">
-                {t.footerTagline} Craftsmanship means finishing the unseen parts too—so every
-                render, parse, and AI rewrite stays inside your own memory with zero trackers and
-                zero noise.
-              </p>
-            </div>
+            <h2 className="font-display text-[28px] sm:text-[36px] leading-[1.1] font-semibold tracking-[-0.035em] text-content max-w-md">
+              Your files belong on your silicon.
+            </h2>
 
-            {/* Tactile Control Bar: Quick Jump, Theme Switch, Scroll Top */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <p className="text-[14px] text-content-secondary leading-[1.6] max-w-md">
+              {t.footerTagline} Craftsmanship means finishing the unseen parts too—so every
+              render, parse, and AI rewrite executes locally inside your own memory with zero
+              trackers.
+            </p>
+
+            {/* Uniform Machined Control Bar — Identical Height, Tactile Lift */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-                className="ios-glass-pill h-9 px-3.5 rounded-full text-xs font-medium text-content inline-flex items-center gap-2 hover:border-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group/cmd h-8 px-3.5 rounded-full border border-line bg-base hover:bg-surface-elevated hover:border-line-hover hover:-translate-y-0.5 active:translate-y-0 text-xs font-medium text-content inline-flex items-center gap-2 transition-[transform,border-color,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <Command className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                <span>Command Search</span>
-                <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-elevated border border-line text-content-secondary">
-                  ⌘K
-                </kbd>
+                <Command
+                  className="w-3.5 h-3.5 text-brand shrink-0 transition-transform duration-200 group-hover/cmd:rotate-12"
+                  aria-hidden="true"
+                />
+                <span>Search</span>
+                <kbd className="font-mono text-[10px] text-content-tertiary">⌘K</kbd>
               </button>
 
-              <div className="inline-flex items-center gap-1.5 ios-glass-pill h-9 pl-3 pr-1 rounded-full">
-                <span className="text-[11px] font-medium text-content-secondary">Appearance</span>
-                <ThemeToggle className="!h-7 !w-7" />
-              </div>
+              <ThemeToggle showLabel minimal />
 
               <button
                 type="button"
                 onClick={handleScrollTop}
-                className="ios-glass-pill h-9 px-3.5 rounded-full text-xs font-medium text-content-secondary hover:text-content inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group/top h-8 px-3.5 rounded-full border border-line bg-base hover:bg-surface-elevated hover:border-line-hover hover:-translate-y-0.5 active:translate-y-0 text-xs font-medium text-content-secondary hover:text-content inline-flex items-center gap-1.5 transition-[transform,border-color,background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 aria-label="Scroll back to top"
               >
-                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Back to top</span>
+                <ArrowUp
+                  className="w-3.5 h-3.5 shrink-0 transition-transform duration-150 group-hover/top:-translate-y-0.5"
+                  aria-hidden="true"
+                />
+                <span>Top</span>
               </button>
             </div>
           </div>
 
-          {/* Right: Etched Hardware Enclosure Spec Plate (Live Device Capabilities) */}
-          <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-line bg-base/75 overflow-hidden shadow-sm">
-              <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-                  <span className="text-xs font-semibold text-content">{t.zeroUploadPill}</span>
-                </div>
+          {/* Right: Quiet Typographic Spec Ledger — Precision Hairline Readouts */}
+          <div className="lg:col-span-5 lg:col-start-8 flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-content">{t.zeroUploadPill}</span>
                 <span className="font-mono text-[11px] text-content-tertiary tabular-nums">
-                  {toolCount ? `${toolCount} Engines` : 'Local Suite'}
+                  {toolCount ? `${toolCount} Local Tools` : 'Local Suite'}
                 </span>
               </div>
 
-              <dl className="divide-y divide-line text-xs">
-                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-2 text-content-secondary">
-                    <Cpu className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-                    <span>Compute Runtime</span>
-                  </dt>
-                  <dd className="font-mono text-[11px] text-content font-medium text-right">
+              <dl className="grid grid-cols-2 gap-x-8 gap-y-4">
+                <div className="pt-3 border-t border-line hover:border-brand/60 transition-colors duration-200">
+                  <dt className="text-[11px] text-content-tertiary">Runtime</dt>
+                  <dd className="mt-0.5 font-mono text-xs font-medium text-content">
                     {specs.wasm}
                   </dd>
                 </div>
-
-                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-2 text-content-secondary">
-                    <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-                    <span>Graphics &amp; AI</span>
-                  </dt>
-                  <dd className="font-mono text-[11px] text-content font-medium text-right">
+                <div className="pt-3 border-t border-line hover:border-brand/60 transition-colors duration-200">
+                  <dt className="text-[11px] text-content-tertiary">Compute</dt>
+                  <dd className="mt-0.5 font-mono text-xs font-medium text-content">
                     {specs.gpu}
                   </dd>
                 </div>
-
-                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-2 text-content-secondary">
-                    <HardDrive className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-                    <span>Execution Cores</span>
-                  </dt>
-                  <dd className="font-mono text-[11px] text-content font-medium text-right">
+                <div className="pt-3 border-t border-line hover:border-brand/60 transition-colors duration-200">
+                  <dt className="text-[11px] text-content-tertiary">Hardware</dt>
+                  <dd className="mt-0.5 font-mono text-xs font-medium text-content tabular-nums">
                     {specs.cores}
                   </dd>
                 </div>
-
-                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-2 text-content-secondary">
-                    <Lock className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
-                    <span>Data Boundary</span>
-                  </dt>
-                  <dd className="font-mono text-[11px] text-success font-medium text-right">
+                <div className="pt-3 border-t border-line hover:border-success/60 transition-colors duration-200">
+                  <dt className="text-[11px] text-content-tertiary">Boundary</dt>
+                  <dd className="mt-0.5 font-mono text-xs font-medium text-success">
                     {specs.storage}
                   </dd>
                 </div>
               </dl>
             </div>
+
+            <div className="pt-4 border-t border-line flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-content-tertiary">Native Apps</span>
+              <div className="flex flex-wrap items-center gap-4">
+                <FooterDirectoryLink href="https://github.com/SubhransuNayak007/muxaro/releases/latest">
+                  Windows .exe
+                </FooterDirectoryLink>
+                <FooterDirectoryLink href="https://github.com/SubhransuNayak007/muxaro/releases/latest">
+                  Android .apk
+                </FooterDirectoryLink>
+                <FooterDirectoryLink href="/downloads" externalArrow>
+                  Releases
+                </FooterDirectoryLink>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* SECTION 2: Clean 4-Column Studio Index (Zero Clutter, Strict Route Fidelity) */}
-        <div className="pt-8 border-t border-line grid grid-cols-2 sm:grid-cols-4 gap-8">
-          <nav aria-label="Media and Document Studios">
-            <h3 className="text-xs font-semibold text-content mb-3.5">Creative Studios</h3>
-            <ul className="space-y-2.5 text-xs text-content-secondary">
+        {/* 2. Clean 4-Column Directory with Column Spotlight Focus */}
+        <div className="py-12 grid grid-cols-2 sm:grid-cols-4 gap-x-8 gap-y-10 border-b border-line">
+          <nav aria-label="Creative and Media Studios" className="group/col">
+            <h3 className="text-xs font-semibold text-content mb-4">Studios</h3>
+            <ul className="space-y-2.5">
               <li>
-                <Link
-                  href="/ai"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/ai" spotlightDim>
                   {t.navAi}
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/pdf"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/pdf" spotlightDim>
                   PDF Studio
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools?section=video"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools?section=video" spotlightDim>
                   Video Studio
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools?section=audio"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools?section=audio" spotlightDim>
                   Audio DAW
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/image"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/image" spotlightDim>
                   Image Lab
-                </Link>
+                </FooterDirectoryLink>
               </li>
             </ul>
           </nav>
 
-          <nav aria-label="Career and Creator Tools">
-            <h3 className="text-xs font-semibold text-content mb-3.5">Career &amp; Creator</h3>
-            <ul className="space-y-2.5 text-xs text-content-secondary">
+          <nav aria-label="Career and Creator Tools" className="group/col">
+            <h3 className="text-xs font-semibold text-content mb-4">Flagships</h3>
+            <ul className="space-y-2.5">
               <li>
-                <Link
-                  href="/tools/resume-builder"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/resume-builder" spotlightDim>
                   Resume Builder
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/ats-checker"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/ats-checker" spotlightDim>
                   Multi-ATS Checker
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/one-link"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/one-link" spotlightDim>
                   One-Link Bio Studio
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/social/social-image-maker"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  Social Cards &amp; Media
-                </Link>
+                <FooterDirectoryLink href="/tools/social/social-image-maker" spotlightDim>
+                  Social Cards
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/pdf/invoice"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  Invoice &amp; Quote Maker
-                </Link>
+                <FooterDirectoryLink href="/tools/pdf/invoice" spotlightDim>
+                  Invoice &amp; Quote
+                </FooterDirectoryLink>
               </li>
             </ul>
           </nav>
 
-          <nav aria-label="Engineering and Utilities">
-            <h3 className="text-xs font-semibold text-content mb-3.5">Engineering &amp; Data</h3>
-            <ul className="space-y-2.5 text-xs text-content-secondary">
+          <nav aria-label="Engineering and Utilities" className="group/col">
+            <h3 className="text-xs font-semibold text-content mb-4">Engineering</h3>
+            <ul className="space-y-2.5">
               <li>
-                <Link
-                  href="/tools/dev/http-client"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/dev/http-client" spotlightDim>
                   Developer Suite
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/data/json-studio"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/data/json-studio" spotlightDim>
                   JSON &amp; CSV Studio
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/design/color-tools"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/design/color-tools" spotlightDim>
                   Design &amp; Color Math
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/tools/calculators/compound-interest"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/tools/calculators/compound-interest" spotlightDim>
                   Scientific &amp; Finance
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/all-tools"
-                  className="font-medium text-content hover:text-brand transition-colors rounded inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  <span>{toolCount ? `Explore ${toolCount} Tools` : 'All Tools Directory'}</span>
-                  <ArrowUpRight className="w-3 h-3 text-content-tertiary" aria-hidden="true" />
-                </Link>
+                <FooterDirectoryLink href="/all-tools" externalArrow spotlightDim>
+                  {toolCount ? `All ${toolCount} Tools` : 'All Tools'}
+                </FooterDirectoryLink>
               </li>
             </ul>
           </nav>
 
-          <nav aria-label="Architecture and Workspace">
-            <h3 className="text-xs font-semibold text-content mb-3.5">Architecture</h3>
-            <ul className="space-y-2.5 text-xs text-content-secondary">
+          <nav aria-label="Architecture and Documentation" className="group/col">
+            <h3 className="text-xs font-semibold text-content mb-4">MUXARO</h3>
+            <ul className="space-y-2.5">
               <li>
-                <Link
-                  href="/about"
-                  className="font-medium text-content hover:text-brand transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/about" spotlightDim>
                   About MUXARO
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/docs/security"
-                  className="hover:text-content transition-colors rounded inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  <span>Security &amp; Isolation</span>
-                  <ArrowUpRight className="w-3 h-3 text-content-tertiary" aria-hidden="true" />
-                </Link>
+                <FooterDirectoryLink href="/docs/security" externalArrow spotlightDim>
+                  Security &amp; Isolation
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/docs"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/docs" spotlightDim>
                   {t.navDocs}
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/settings"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/settings" spotlightDim>
                   {t.navSettings}
-                </Link>
+                </FooterDirectoryLink>
               </li>
               <li>
-                <Link
-                  href="/alternatives"
-                  className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
+                <FooterDirectoryLink href="/alternatives" spotlightDim>
                   Alternatives
-                </Link>
+                </FooterDirectoryLink>
               </li>
             </ul>
           </nav>
         </div>
 
-        {/* SECTION 3: Calm Legal & Library Colophon */}
-        <div className="pt-6 border-t border-line flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs text-content-secondary">
+        {/* 3. Calm Legal & Utility Colophon */}
+        <div className="pt-7 pb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs text-content-tertiary">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="font-medium text-content">© {currentYear} MUXARO</span>
             <span aria-hidden="true" className="hidden sm:inline-block w-px h-3 bg-line" />
-            <span className="text-content-tertiary">{t.footerPrivacyNote}</span>
+            <span>{t.footerPrivacyNote}</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-            <Link
-              href="/recent"
-              className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              Recent
-            </Link>
-            <Link
-              href="/favorites"
-              className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              Favorites
-            </Link>
-            <Link
-              href="/downloads"
-              className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              {t.navDownloads}
-            </Link>
-            <Link
-              href="/privacy"
-              className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              Privacy
-            </Link>
-            <Link
-              href="/terms"
-              className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              Terms
-            </Link>
-            <Link
-              href="/dmca"
-              className="hover:text-content transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              DMCA
-            </Link>
+            <FooterDirectoryLink href="/recent">Recent</FooterDirectoryLink>
+            <FooterDirectoryLink href="/favorites">Favorites</FooterDirectoryLink>
+            <FooterDirectoryLink href="/downloads">{t.navDownloads}</FooterDirectoryLink>
+            <FooterDirectoryLink href="/privacy">Privacy</FooterDirectoryLink>
+            <FooterDirectoryLink href="/terms">Terms</FooterDirectoryLink>
+            <FooterDirectoryLink href="/dmca">DMCA</FooterDirectoryLink>
           </div>
         </div>
 
-        {/* SECTION 4: Sculptural Architectural Finish — Precision Vernier Scale & Monogram Cutout */}
-        <div
-          aria-hidden="true"
-          className="pt-4 select-none overflow-x-clip"
-        >
-          {/* Calibrated millimeter ticks mimicking anodized optical instruments */}
-          <div className="flex items-end justify-between h-3 border-b border-line opacity-55">
-            {Array.from({ length: 33 }).map((_, idx) => (
-              <span
-                key={idx}
-                className={`w-px bg-content-tertiary ${idx % 8 === 0 ? 'h-3' : idx % 4 === 0 ? 'h-2' : 'h-1'}`}
-              />
-            ))}
-          </div>
-          <div className="mt-4 flex items-center justify-between gap-4 opacity-[0.075] hover:opacity-[0.14] transition-opacity duration-300">
-            <span className="font-display font-bold text-[clamp(2.5rem,9vw,6.25rem)] leading-[0.88] tracking-[-0.05em] text-content">
-              MUXARO
-            </span>
-            <span className="hidden sm:inline-block font-mono text-[11px] text-content tracking-normal text-right leading-tight">
-              Local Silicon Edition
-              <br />
-              Built for Speed &amp; Privacy
-            </span>
-          </div>
+        {/* 4. Sculptural Vector Monogram Stage — Zero Boxes, Precision Letterpress + Masked Light Reflection */}
+        <div className="pt-4 select-none">
+          <Link
+            href="/"
+            aria-label="MUXARO — Return to Studio Home"
+            onPointerEnter={() => setWordHover(true)}
+            onPointerLeave={() => setWordHover(false)}
+            onPointerMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                setWordPoint({
+                  x: Math.round(((e.clientX - rect.left) / rect.width) * 1200),
+                  y: Math.round(((e.clientY - rect.top) / rect.height) * 185),
+                });
+              }
+            }}
+            className="group/sig block w-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <svg
+              viewBox="0 0 1200 185"
+              className="w-full h-auto block overflow-visible"
+              aria-hidden="true"
+            >
+              <defs>
+                <radialGradient
+                  id={spotGradId}
+                  gradientUnits="userSpaceOnUse"
+                  cx={wordPoint.x}
+                  cy={wordPoint.y}
+                  r="290"
+                >
+                  <stop offset="0%" stopColor="white" stopOpacity="1" />
+                  <stop offset="52%" stopColor="white" stopOpacity="0.55" />
+                  <stop offset="100%" stopColor="white" stopOpacity="0" />
+                </radialGradient>
+                <mask id={spotMaskId}>
+                  <rect x="0" y="0" width="1200" height="185" fill={`url(#${spotGradId})`} />
+                </mask>
+              </defs>
+
+              {/* Base etched letterpress plane — calibrated architectural presence */}
+              <g className="text-content">
+                <text
+                  x="600"
+                  y="150"
+                  textAnchor="middle"
+                  className="font-display font-bold"
+                  fontSize="188"
+                  letterSpacing="-0.04em"
+                  fill="currentColor"
+                  fillOpacity="0.09"
+                  stroke="currentColor"
+                  strokeOpacity="0.22"
+                  strokeWidth="1.25"
+                >
+                  MUXARO
+                </text>
+              </g>
+
+              {/* Specular light reflection strictly inside the vector contours under cursor */}
+              <g
+                mask={`url(#${spotMaskId})`}
+                className={`transition-opacity duration-300 ease-out ${
+                  wordHover ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
+                <text
+                  x="600"
+                  y="150"
+                  textAnchor="middle"
+                  className="font-display font-bold"
+                  fontSize="188"
+                  letterSpacing="-0.04em"
+                  fill="currentColor"
+                  fillOpacity="0.92"
+                  stroke="var(--muxaro-accent)"
+                  strokeOpacity="0.95"
+                  strokeWidth="1.8"
+                >
+                  MUXARO
+                </text>
+              </g>
+            </svg>
+          </Link>
         </div>
       </div>
     </footer>

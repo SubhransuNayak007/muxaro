@@ -7,9 +7,15 @@ import { applyThemeWithSweep } from '@/lib/theme-sweep';
 
 export interface ThemeToggleProps {
   className?: string;
+  showLabel?: boolean;
+  minimal?: boolean;
 }
 
-export function ThemeToggle({ className = '' }: ThemeToggleProps) {
+export function ThemeToggle({
+  className = '',
+  showLabel = false,
+  minimal = false,
+}: ThemeToggleProps) {
   const [isDark, setIsDark] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
 
@@ -66,6 +72,32 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
 
   const label = isDark ? 'Switch to light theme' : 'Switch to dark theme';
 
+  const modeText = mounted && isDark ? 'Obsidian' : 'Daylight';
+
+  if (minimal) {
+    return (
+      <span ref={btnRef} className="inline-flex shrink-0">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={label}
+          aria-label={label}
+          aria-pressed={isDark}
+          className={`inline-flex items-center justify-center gap-2 rounded-full border border-line bg-base hover:bg-surface-elevated hover:border-line-hover text-xs font-medium text-content transition-[border-color,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+            showLabel ? 'h-8 px-3.5' : 'h-8 w-8'
+          } ${className}`}
+        >
+          {mounted && isDark ? (
+            <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+          ) : (
+            <Moon className="w-3.5 h-3.5 text-content-secondary shrink-0" aria-hidden="true" />
+          )}
+          {showLabel && <span>{modeText}</span>}
+        </button>
+      </span>
+    );
+  }
+
   return (
     <span ref={btnRef} className="inline-flex shrink-0">
       <AdaptiveGlassButton
@@ -75,13 +107,14 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
         title={label}
         aria-label={label}
         aria-pressed={isDark}
-        className={`w-10 !px-0 ${className}`}
+        className={`${showLabel ? 'h-9 px-3.5 gap-2 text-xs font-medium text-content' : 'w-10 !px-0'} ${className}`}
       >
         {mounted && isDark ? (
-          <Sun className="text-amber-400" aria-hidden="true" />
+          <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
         ) : (
-          <Moon aria-hidden="true" />
+          <Moon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         )}
+        {showLabel && <span>{modeText}</span>}
       </AdaptiveGlassButton>
     </span>
   );
