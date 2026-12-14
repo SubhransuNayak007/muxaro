@@ -24,5 +24,11 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.4"
+  },
+  "overrides": {
+    "tar": "^8.1.8",
+    "cross-spawn": "^7.1.2",
+    "minimatch": "^11.0.13",
+    "glob": "^14.0.9"
   }
 }

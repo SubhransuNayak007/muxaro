@@ -281,9 +281,9 @@ export const serviceStatusResponseSchema = z.object({
     connected: z.boolean(),
     latencyMs: z.number().nonnegative(),
   }),
-  queues: z.record(laneDepthSchema),
-  workers: z.record(workerTelemetrySchema),
-  circuitBreakers: z.record(circuitBreakerStatusSchema),
+  queues: z.record(z.string(), laneDepthSchema),
+  workers: z.record(z.string(), workerTelemetrySchema),
+  circuitBreakers: z.record(z.string(), circuitBreakerStatusSchema),
   timestamp: z.string(),
 });
 export type ServiceStatusResponse = z.infer<typeof serviceStatusResponseSchema>;

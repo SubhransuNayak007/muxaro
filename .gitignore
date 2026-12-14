@@ -63,7 +63,9 @@ assets/animations/muxaro-berhampur-launch-*.mp4
 assets/animations/muxaro-bangalore-launch-*.jpg
 assets/animations/muxaro-berhampur-launch-*.jpg
 
-# Generated Media Test Fixtures & Test Artifacts
+# Python Cache & Test Coverage
+__pycache__/
+*.pyc
 tests/media/fixtures/
 coverage/
 .nyc_output/

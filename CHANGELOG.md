@@ -22,9 +22,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Replaced fullscreen drag overlay on `/` with a focused pill-only highlight inside the Omnibox with zero text overlap.
   - Upgraded Studio Preview to 6 interactive tabs (`Video Studio`, `Remove Background`, `Compress PDF`, `Compress Video`, `Audio &amp; Whisper`, `PDF to Excel`) with deterministic `[data-studio-appearance]` tokens so both Light and Dark views render with high contrast independent of host theme.
   - Removed redundant bottom padding above `<Footer>` on `/` to eliminate the white horizontal gap in mobile dark mode.
-- **Cross-Origin Isolation &amp; Security Hardening:**
+- **Security &amp; Dependency Lockfile Remediation:**
+  - Updated `zod` (`^4.6.7`), `drizzle-orm` (`^0.45.4`), `electron` (`^45.7.0`), and added `pnpm-workspace.yaml` / npm `overrides` (`cross-spawn`, `tar`, `minimatch`, `glob`, `esbuild`, `css-what`) so `npm audit` and `pnpm audit` pass with `0` vulnerabilities across all workspace apps and packages.
   - Switched `Cross-Origin-Embedder-Policy` to `credentialless` (`next.config.mjs`, `public/_headers`) so `SharedArrayBuffer` remains active alongside HuggingFace/jsDelivr WASM model fetches.
   - Hardened `apps/api/src/routes/tunnel.ts` (`ssrfSafeFetch` options), `apps/api/src/routes/uploads.ts` (`validateSafePath`, `MAX_MULTIPART_PARTS = 10_000`), and Next.js `/api/v1/*` rate-limit headers (`resetAfterSec`).
+- **GitHub Home Alignment &amp; Brand Films:**
+  - Updated `assets/branding/muxaro-hero-v3.svg` and refreshed `assets/screenshots/*` (`homepage.png`, `bento-workbench.png`, `media-studio.png`, `mobile-studio.png`) to match the Apple Editorial Workbench UI, plus added direct `README.md` showcase links for the latest 1080p web brand films (`muxaro-bangalore-launch-web.mp4`, `muxaro-berhampur-launch-web.mp4`, `muxaro-film-en-web.mp4`).
 
 ---
 

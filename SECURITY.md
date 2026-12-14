@@ -27,8 +27,8 @@ MUXARO active development and security patches ship on the `main` branch across 
    All external binaries (`ffmpeg`, `ffprobe`, `yt-dlp`, `whisper-cli`, `piper`) execute strictly via `execFile` / `spawn` argument arrays with `shell: false`, sanitized filenames (`ProcessSanitizer`), and explicit binary path allowlists.
 6. **Electron, Android &amp; Agent Harness Safeguards:**
    Electron runs with `contextIsolation: true` and `nodeIntegration: false`, Android WebView enforces HTTPS/local asset confinement, API rate limiters return explicit `resetAfterSec` retry headers across `/api/v1/*`, and `agent-harness.ts` enforces human-in-the-loop (HITL) approval gates against untrusted document prompt injection.
-7. **Cryptographic Hygiene:**
-   Session IDs, LAN pairing PINs, and signed tokens use CSPRNG (`crypto.randomUUID` / `crypto.getRandomValues` / `HMAC-SHA256`). Automated Gitleaks, Trivy, CodeQL (`javascript-typescript` &amp; `actions`), and `npm audit` CI checks run continuously on every push and pull request.
+7. **Cryptographic &amp; Dependency Hygiene:**
+   Session IDs, LAN pairing PINs, and signed tokens use CSPRNG (`crypto.randomUUID` / `crypto.getRandomValues` / `HMAC-SHA256`). All workspace `package-lock.json` and `pnpm-lock.yaml` lockfiles (`apps/web`, `apps/api`, `apps/media-worker`, `apps/desktop`, `apps/mobile`, `packages/*`, `security/`) are continuously audited and patched to `0` known advisories via pinned `pnpm-workspace.yaml` and npm overrides, alongside Gitleaks, Trivy, and CodeQL CI gates.
 
 ---
 
