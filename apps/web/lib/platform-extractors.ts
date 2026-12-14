@@ -28,6 +28,62 @@ function hostMatches(host: string, domain: string): boolean {
   return host === domain || host.endsWith(`.${domain}`);
 }
 
+export type PlatformFetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
+let registeredServerFetcher: PlatformFetchFn | null = null;
+let allowLoopbackForTestHarness = false;
+
+export function registerPlatformServerFetcher(fn: PlatformFetchFn | null): void {
+  registeredServerFetcher = fn;
+}
+
+export function setPlatformTestLoopbackAllowed(allow: boolean): void {
+  allowLoopbackForTestHarness = allow;
+}
+
+const EDGE_ALLOWED_ORIGINS: Record<string, string> = {
+  'pinterest.com': 'https://www.pinterest.com',
+  'www.pinterest.com': 'https://www.pinterest.com',
+  'in.pinterest.com': 'https://in.pinterest.com',
+  'pin.it': 'https://pin.it',
+  'v.pinimg.com': 'https://v.pinimg.com',
+  'i.pinimg.com': 'https://i.pinimg.com',
+  'x.com': 'https://x.com',
+  'twitter.com': 'https://twitter.com',
+  'www.twitter.com': 'https://twitter.com',
+  'cdn.syndication.twimg.com': 'https://cdn.syndication.twimg.com',
+  'api.fxtwitter.com': 'https://api.fxtwitter.com',
+  'api.vxtwitter.com': 'https://api.vxtwitter.com',
+  'video.twimg.com': 'https://video.twimg.com',
+  'pbs.twimg.com': 'https://pbs.twimg.com',
+  'reddit.com': 'https://www.reddit.com',
+  'www.reddit.com': 'https://www.reddit.com',
+  'old.reddit.com': 'https://old.reddit.com',
+  'redd.it': 'https://redd.it',
+  'v.redd.it': 'https://v.redd.it',
+  'tiktok.com': 'https://www.tiktok.com',
+  'www.tiktok.com': 'https://www.tiktok.com',
+  'vm.tiktok.com': 'https://vm.tiktok.com',
+  'vt.tiktok.com': 'https://vt.tiktok.com',
+  'www.tikwm.com': 'https://www.tikwm.com',
+  'tikwm.com': 'https://www.tikwm.com',
+  'vimeo.com': 'https://vimeo.com',
+  'player.vimeo.com': 'https://player.vimeo.com',
+  'snapchat.com': 'https://www.snapchat.com',
+  'www.snapchat.com': 'https://www.snapchat.com',
+  'instagram.com': 'https://www.instagram.com',
+  'www.instagram.com': 'https://www.instagram.com',
+  'facebook.com': 'https://www.facebook.com',
+  'www.facebook.com': 'https://www.facebook.com',
+  'm.facebook.com': 'https://m.facebook.com',
+  'fb.watch': 'https://fb.watch',
+  'dailymotion.com': 'https://www.dailymotion.com',
+  'www.dailymotion.com': 'https://www.dailymotion.com',
+  'youtube.com': 'https://www.youtube.com',
+  'www.youtube.com': 'https://www.youtube.com',
+  'youtu.be': 'https://youtu.be',
+};
+
 export interface ExtractedPlatformMedia {
   platform: SupportedPlatform;
   title: string;
@@ -122,17 +178,35 @@ async function fetchWithTimeout(
   try {
     let currentUrl = url;
     for (let hop = 0; hop <= 3; hop += 1) {
-      const isNonProdLoopbackTest =
-        process.env.NODE_ENV !== 'production' &&
-        hop === 0 &&
+      const isHarnessLoopback =
+        allowLoopbackForTestHarness &&
         /^https?:\/\/127\.0\.0\.1:\d+\//i.test(currentUrl);
-      if (!isNonProdLoopbackTest) {
+      if (!isHarnessLoopback) {
         const urlCheck = validateMediaUrl(currentUrl);
         if (!urlCheck.valid) {
           throw new Error(urlCheck.error || 'Blocked unsafe URL');
         }
+        currentUrl = urlCheck.normalizedUrl;
       }
-      const res = await fetch(currentUrl, {
+
+      if (registeredServerFetcher && !isHarnessLoopback) {
+        return await registeredServerFetcher(currentUrl, {
+          ...init,
+          signal: controller.signal,
+        });
+      }
+
+      let targetHref = currentUrl;
+      if (!isHarnessLoopback && typeof window === 'undefined') {
+        const parsed = new URL(currentUrl);
+        const safeOrigin = EDGE_ALLOWED_ORIGINS[parsed.hostname.toLowerCase()];
+        if (!safeOrigin) {
+          throw new Error(`Unsupported unproxied upstream host: ${parsed.hostname}`);
+        }
+        targetHref = `${safeOrigin}${parsed.pathname}${parsed.search}`;
+      }
+
+      const res = await fetch(targetHref, {
         ...init,
         redirect: 'manual',
         signal: controller.signal,
@@ -143,7 +217,7 @@ async function fetchWithTimeout(
         if (!loc || hop >= 3) {
           throw new Error('Redirect limit exceeded or missing Location header');
         }
-        currentUrl = new URL(loc, currentUrl).toString();
+        currentUrl = new URL(loc, targetHref).toString();
         continue;
       }
       return res;

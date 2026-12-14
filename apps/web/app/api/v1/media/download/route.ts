@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateMediaUrl } from '@/lib/security-validator';
-import { assertSafePublicUrl } from '@/lib/ai/server/ssrf-guard';
+import { ssrfSafeNodeRequest } from '@/lib/ai/server/ssrf-guard';
 import { checkTrialRateLimit } from '@/lib/ai/server/provider-adapters';
 import { getSiteUrl } from '@/lib/seo';
 import {
@@ -62,33 +62,18 @@ export async function GET(req: NextRequest) {
   if (range) upstreamHeaders['Range'] = range;
 
   try {
-    const currentUrl = (await assertSafePublicUrl(check.normalizedUrl)).toString();
     const fetchWithSafeRedirects = async (urlToFetch: string, extraHeaders?: Record<string, string>) => {
-      let target = urlToFetch;
-      for (let hop = 0; hop <= 5; hop += 1) {
-        const hopSignal = AbortSignal.any([req.signal, AbortSignal.timeout(20_000)]);
-        const res = await fetch(target, {
-          method: 'GET',
-          headers: extraHeaders ? { ...upstreamHeaders, ...extraHeaders } : upstreamHeaders,
-          redirect: 'manual',
-          signal: hopSignal,
-        });
-        if (res.status >= 300 && res.status < 400) {
-          await res.body?.cancel().catch(() => {});
-          const location = res.headers.get('location');
-          if (!location || hop >= 5) {
-            throw new Error('Too many redirects or missing redirect target.');
-          }
-          const nextUrl = new URL(location, target).toString();
-          target = (await assertSafePublicUrl(nextUrl)).toString();
-          continue;
-        }
-        return { res, finalUrl: target };
-      }
-      throw new Error('Redirect limit exceeded.');
+      const { response: res, finalUrl } = await ssrfSafeNodeRequest(urlToFetch, {
+        method: 'GET',
+        headers: extraHeaders ? { ...upstreamHeaders, ...extraHeaders } : upstreamHeaders,
+        timeoutMs: 20_000,
+        maxRedirects: 5,
+        signal: req.signal,
+      });
+      return { res, finalUrl };
     };
 
-    let { res: upstream, finalUrl } = await fetchWithSafeRedirects(currentUrl);
+    let { res: upstream, finalUrl } = await fetchWithSafeRedirects(check.normalizedUrl);
 
     if (upstream.status === 403 && !range && /googlevideo\.com/i.test(finalUrl)) {
       await upstream.body?.cancel().catch(() => {});

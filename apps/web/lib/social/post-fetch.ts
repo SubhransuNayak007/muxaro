@@ -1,5 +1,5 @@
 import { validateMediaUrl } from '../security-validator.ts';
-import { assertSafePublicUrl } from '../ai/server/ssrf-guard.ts';
+import { assertSafePublicUrl, ssrfSafeNodeFetch } from '../ai/server/ssrf-guard.ts';
 import {
   createDefaultPostData,
   type SocialPostData,
@@ -12,16 +12,25 @@ const MAX_HTML_BYTES = 1_500_000;
 const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
 
+function hostIsOrSubdomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
 export function detectSocialPostPlatform(rawUrl: string): SocialPostPlatform {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-    if (host.includes('twitter.com') || host.includes('x.com') || host.includes('fxtwitter.com') || host.includes('vxtwitter.com')) {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      hostIsOrSubdomain(host, 'twitter.com') ||
+      hostIsOrSubdomain(host, 'x.com') ||
+      hostIsOrSubdomain(host, 'fxtwitter.com') ||
+      hostIsOrSubdomain(host, 'vxtwitter.com')
+    ) {
       return 'x';
     }
-    if (host.includes('threads.net') || host.includes('threads.com')) return 'threads';
-    if (host.includes('substack.com')) return 'substack';
-    if (host.includes('bsky.app')) return 'bluesky';
-    if (host.includes('mastodon.') || host.includes('fosstodon.') || host.includes('hachyderm.')) return 'mastodon';
+    if (hostIsOrSubdomain(host, 'threads.net') || hostIsOrSubdomain(host, 'threads.com')) return 'threads';
+    if (hostIsOrSubdomain(host, 'substack.com')) return 'substack';
+    if (hostIsOrSubdomain(host, 'bsky.app')) return 'bluesky';
+    if (/^(?:[a-z0-9-]+\.)?(mastodon|fosstodon|hachyderm)\.[a-z]{2,}$/i.test(host)) return 'mastodon';
   } catch {}
   return 'web';
 }
@@ -34,7 +43,7 @@ export function extractTweetId(rawUrl: string): string | null {
 export function parseBlueskyPostPath(rawUrl: string): { actor: string; rkey: string } | null {
   try {
     const u = new URL(rawUrl);
-    if (!u.hostname.toLowerCase().includes('bsky.app')) return null;
+    if (!hostIsOrSubdomain(u.hostname.toLowerCase(), 'bsky.app')) return null;
     const m = u.pathname.match(/^\/profile\/([^/]+)\/post\/([^/?#]+)/i);
     if (!m) return null;
     return { actor: decodeURIComponent(m[1]), rkey: decodeURIComponent(m[2]) };
@@ -59,18 +68,24 @@ export function formatPostTimestamp(isoOrDateStr?: string | number): string {
   return `${timeStr} · ${dateStr}`;
 }
 
+const ENTITY_MAP: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  '#39': "'",
+  '#x27': "'",
+};
+
 function decodeHtmlEntities(str: string): string {
-  return str
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#x27;/gi, "'")
-    .replace(/&#(\d+);/g, (_, num) => {
-      const code = Number(num);
+  return str.replace(/&(amp|lt|gt|quot|apos|#39|#x27|#(\d+));/gi, (match, body, dec) => {
+    if (dec) {
+      const code = Number(dec);
       return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : '';
-    });
+    }
+    return ENTITY_MAP[String(body).toLowerCase()] ?? match;
+  });
 }
 
 function cleanTweetBodyText(rawText: string, hasMedia: boolean): string {
@@ -338,34 +353,13 @@ async function fetchWithSafeRedirects(
   headers: Record<string, string>,
   signal?: AbortSignal
 ): Promise<Response> {
-  let currentUrl = startUrl;
-  for (let hop = 0; hop < 4; hop++) {
-    await assertSafePublicUrl(currentUrl);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    const onAbort = () => controller.abort();
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    try {
-      const res = await fetch(currentUrl, {
-        method: 'GET',
-        headers,
-        redirect: 'manual',
-        signal: controller.signal,
-      });
-      if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get('location');
-        if (!loc) throw new Error(`Redirect (${res.status}) missing location`);
-        currentUrl = new URL(loc, currentUrl).toString();
-        continue;
-      }
-      return res;
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-    }
-  }
-  throw new Error('Too many upstream redirects');
+  return ssrfSafeNodeFetch(startUrl, {
+    method: 'GET',
+    headers,
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxRedirects: 4,
+    signal,
+  });
 }
 
 async function readBoundedText(res: Response): Promise<string> {

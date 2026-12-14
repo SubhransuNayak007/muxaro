@@ -17,9 +17,11 @@ import {
   extractDirectMedia,
   extractPlatformMedia,
   buildExtractorResultFromPlatformMedia,
+  setPlatformTestLoopbackAllowed,
 } from '../platform-extractors.ts';
 
 async function runPlatformTests() {
+  setPlatformTestLoopbackAllowed(true);
   console.log('=== TEST 1: isHtmlPageUrl vs Direct Media Detection ===');
   assert.strictEqual(isHtmlPageUrl('https://www.pinterest.com/pin/123456789/'), true);
   assert.strictEqual(isHtmlPageUrl('https://pin.it/abcXYZ'), true);
@@ -246,6 +248,7 @@ async function runPlatformTests() {
     console.log('ALL DETERMINISTIC MULTI-PLATFORM TESTS PASSED (100%)!');
     console.log('======================================================');
   } finally {
+    setPlatformTestLoopbackAllowed(false);
     server.close();
   }
 }

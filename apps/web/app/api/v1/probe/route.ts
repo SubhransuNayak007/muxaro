@@ -1,14 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractCleanMediaUrl, validateMediaUrl } from '@/lib/security-validator';
-import { assertSafePublicUrl } from '@/lib/ai/server/ssrf-guard';
+import { assertSafePublicUrl, ssrfSafeNodeFetch } from '@/lib/ai/server/ssrf-guard';
 import { checkTrialRateLimit } from '@/lib/ai/server/provider-adapters';
 import { getSiteUrl } from '@/lib/seo';
 import {
   extractPlatformMedia,
   buildExtractorResultFromPlatformMedia,
+  registerPlatformServerFetcher,
 } from '@/lib/platform-extractors';
 import { extractMediaMetadata, detectMediaPlatform } from '@/lib/extractor-ytdlp';
 import { hasNativeFfmpegBinary } from '@/lib/media/upstream-headers';
+
+registerPlatformServerFetcher((url, init) =>
+  ssrfSafeNodeFetch(url, {
+    method: init?.method,
+    headers: init?.headers as Record<string, string> | undefined,
+    body: typeof init?.body === 'string' ? init.body : undefined,
+    signal: init?.signal ?? undefined,
+  })
+);
 
 export const runtime = 'nodejs';
 export const maxDuration = 25;

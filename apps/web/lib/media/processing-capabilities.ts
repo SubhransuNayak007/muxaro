@@ -130,3 +130,57 @@ export function getActualWasmEngine(): 'wasm-worker' | 'wasm-fallback' {
   return 'wasm-worker';
 }
 
+export interface DeviceMemoryGuardrail {
+  level: 'ok' | 'warn';
+  isMobileBrowser: boolean;
+  deviceMemoryGb: number | null;
+  safeLimitMb: number;
+  message: string | null;
+}
+
+/**
+ * Evaluates pre-flight memory headroom before allocating large ArrayBuffers
+ * in mobile Safari / 4–6 GB Android browsers (where tabs often OOM at 100–200 MB).
+ */
+export function assessDeviceMemoryGuardrail(
+  fileBytes: number,
+  engine: 'ffmpeg' | 'onnx' | 'pdf'
+): DeviceMemoryGuardrail {
+  const hasNav = typeof navigator !== 'undefined';
+  const nav = hasNav ? (navigator as Navigator & { deviceMemory?: number }) : null;
+  const ua = hasNav ? navigator.userAgent || '' : '';
+  const isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const deviceMemoryGb =
+    nav && typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)
+      ? nav.deviceMemory
+      : null;
+
+  const isConstrained = isMobileBrowser || (deviceMemoryGb !== null && deviceMemoryGb <= 4);
+  const safeLimitMb =
+    engine === 'ffmpeg'
+      ? isConstrained ? 120 : 500
+      : engine === 'onnx'
+        ? isConstrained ? 24 : 80
+        : isConstrained ? 100 : 350;
+
+  const fileMb = fileBytes / (1024 * 1024);
+  if (fileMb > safeLimitMb) {
+    const scope = isConstrained ? 'a mobile or 4 GB browser tab' : 'browser WASM memory';
+    return {
+      level: 'warn',
+      isMobileBrowser,
+      deviceMemoryGb,
+      safeLimitMb,
+      message: `Large file (${Math.round(fileMb)} MB) for ${scope} (safe guideline <= ${safeLimitMb} MB). Keep other tabs closed or use Safe Mode / our native Desktop or Android app to prevent tab crashes.`,
+    };
+  }
+
+  return {
+    level: 'ok',
+    isMobileBrowser,
+    deviceMemoryGb,
+    safeLimitMb,
+    message: null,
+  };
+}
+

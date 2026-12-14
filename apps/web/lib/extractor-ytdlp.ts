@@ -356,7 +356,20 @@ export async function extractMediaMetadata(rawUrl: string): Promise<ExtractorRes
   // 1. Ultra-fast <4.5s direct stream extraction first for social/direct links (X, Snapchat, TikTok, IG, FB, Reddit, Vimeo, Pinterest, MP4)
   if (!isYouTube && !isVercelServerless) {
     try {
-      const { extractPlatformMedia, buildExtractorResultFromPlatformMedia } = await import('./platform-extractors.ts');
+      const { ssrfSafeNodeFetch } = await import('./ai/server/ssrf-guard.ts');
+      const {
+        extractPlatformMedia,
+        buildExtractorResultFromPlatformMedia,
+        registerPlatformServerFetcher,
+      } = await import('./platform-extractors.ts');
+      registerPlatformServerFetcher((url, init) =>
+        ssrfSafeNodeFetch(url, {
+          method: init?.method,
+          headers: init?.headers as Record<string, string> | undefined,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+          signal: init?.signal ?? undefined,
+        })
+      );
       const fastMedia = await extractPlatformMedia(trimmedUrl, { timeoutMs: 4200, skipHeadProbe: true });
       if (fastMedia && (fastMedia.streamUrl || fastMedia.mediaUrl)) {
         return buildExtractorResultFromPlatformMedia(fastMedia, trimmedUrl);
@@ -388,7 +401,20 @@ export async function extractMediaMetadata(rawUrl: string): Promise<ExtractorRes
   // 3. Dedicated fast extractor fallback (skip redundant duplicate run on Vercel since /api/v1/probe races fastEdgeExtract in parallel)
   if (!isVercelServerless) {
     try {
-      const { extractPlatformMedia, buildExtractorResultFromPlatformMedia } = await import('./platform-extractors.ts');
+      const { ssrfSafeNodeFetch } = await import('./ai/server/ssrf-guard.ts');
+      const {
+        extractPlatformMedia,
+        buildExtractorResultFromPlatformMedia,
+        registerPlatformServerFetcher,
+      } = await import('./platform-extractors.ts');
+      registerPlatformServerFetcher((url, init) =>
+        ssrfSafeNodeFetch(url, {
+          method: init?.method,
+          headers: init?.headers as Record<string, string> | undefined,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+          signal: init?.signal ?? undefined,
+        })
+      );
       const platformMedia = await extractPlatformMedia(trimmedUrl, { timeoutMs: 4200, skipHeadProbe: true });
       if (platformMedia && (platformMedia.streamUrl || platformMedia.mediaUrl)) {
         return buildExtractorResultFromPlatformMedia(platformMedia, trimmedUrl);

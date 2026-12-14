@@ -27,6 +27,7 @@ import { BgTouchUpEditor } from '@/components/image/BgTouchUpEditor';
 import HonestProgressCard from '@/components/studio/HonestProgressCard';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
+import { assessDeviceMemoryGuardrail } from '@/lib/media/processing-capabilities';
 import { downloadUrlAsArtifact, isNativeAppRuntime } from '@/lib/native-bridge';
 import {
   applyImageFiltersAndWatermark,
@@ -118,6 +119,7 @@ export default function ImageStudioWorkspace({
   const [compareSplitPct, setCompareSplitPct] = useState<number>(50);
   const [processing, setProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [memoryWarning, setMemoryWarning] = useState<string | null>(null);
 
   // Tool parameters
   const [targetFormat, setTargetFormat] = useState<ImageTargetFormat>(initialFormat ?? 'webp');
@@ -244,6 +246,11 @@ export default function ImageStudioWorkspace({
       return;
     }
     const f = picked[0];
+    const guardrail = assessDeviceMemoryGuardrail(
+      f.size,
+      activeTool === 'background-remove' ? 'onnx' : 'ffmpeg'
+    );
+    setMemoryWarning(guardrail.level === 'warn' ? guardrail.message : null);
     setPrimaryFile(f);
     setArtifactFromFile(f, 'image', `/tools/image/${activeTool}`);
   };
@@ -628,6 +635,21 @@ export default function ImageStudioWorkspace({
             </label>
           ) : (
             <div className="space-y-3">
+              {memoryWarning && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-warning/30 bg-warning-bg px-3.5 py-2.5 text-xs text-warning flex items-start justify-between gap-2"
+                >
+                  <span>{memoryWarning}</span>
+                  <button
+                    type="button"
+                    onClick={() => setMemoryWarning(null)}
+                    className="font-semibold hover:underline shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
                   <span className="font-semibold text-content truncate block">{primaryFile.name}</span>

@@ -474,7 +474,7 @@ export default function Navbar({
           </button>
 
           <Link
-            href="/all-tools"
+            href="/tools"
             className="hidden lg:inline-flex items-center justify-center h-[38px] px-4 rounded-[11px] bg-content hover:opacity-90 text-surface text-[13.5px] font-medium shadow-sm whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <span>Browse all tools</span>
@@ -483,7 +483,7 @@ export default function Navbar({
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-            aria-label="Search tools"
+            aria-label="Search all tools"
             className="lg:hidden h-9 w-9 rounded-full border border-line bg-surface/80 text-content inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <DooSearchIcon className="w-4 h-4" aria-hidden="true" />
@@ -496,7 +496,7 @@ export default function Navbar({
             aria-label="Open navigation menu"
             aria-controls="mobile-fullpage-menu"
             aria-expanded={mobileSheetOpen}
-            className="lg:hidden h-9 w-9 rounded-full border border-line bg-surface/80 text-content inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="hidden sm:inline-flex lg:hidden h-9 w-9 rounded-full border border-line bg-surface/80 text-content items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <Menu className="w-4 h-4" aria-hidden="true" />
           </button>

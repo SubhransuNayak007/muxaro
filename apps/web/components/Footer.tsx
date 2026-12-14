@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowUp, ArrowUpRight, Command, Laptop, Smartphone } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Laptop, Smartphone } from 'lucide-react';
 import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useLocale } from '@/components/LocaleContext';
@@ -52,7 +52,7 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
       aria-label="MUXARO Site Footer"
       className="w-full border-t border-cinema-border bg-cinema text-cinema-ink"
     >
-      <div className="max-w-[1150px] mx-auto px-5 sm:px-6 pt-14 pb-24 lg:pb-10">
+      <div className="max-w-[1150px] mx-auto px-5 sm:px-6 pt-14 pb-24 sm:pb-10">
         {/* 1. Split Mast Brand Statement + Companion App Rows (footer.design pattern) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 pb-12 border-b border-cinema-border">
           <div className="lg:col-span-6 space-y-4">
@@ -72,16 +72,6 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-                className="h-9 px-3.5 rounded-lg border border-cinema-border bg-cinema-elevated hover:border-line-hover text-xs font-medium text-cinema-ink inline-flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                <Command className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Search</span>
-                <kbd className="font-mono text-[10px] text-cinema-muted">⌘K</kbd>
-              </button>
-
               <ThemeToggle showLabel minimal darkSurface />
 
               <button
@@ -156,17 +146,17 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
                 <FooterDirectoryLink href="/tools/pdf">PDF Studio</FooterDirectoryLink>
               </li>
               <li>
-                <FooterDirectoryLink href="/tools?section=video">Video Studio</FooterDirectoryLink>
+                <FooterDirectoryLink href="/tools/video-editor">Video Studio</FooterDirectoryLink>
               </li>
               <li>
-                <FooterDirectoryLink href="/tools?section=audio">Audio Cleanup</FooterDirectoryLink>
+                <FooterDirectoryLink href="/tools/audio-editor">Audio Studio</FooterDirectoryLink>
               </li>
               <li>
                 <FooterDirectoryLink href="/tools/image">Image Lab</FooterDirectoryLink>
               </li>
               <li>
-                <FooterDirectoryLink href="/all-tools" externalArrow>
-                  All Tools directory
+                <FooterDirectoryLink href="/tools" externalArrow>
+                  All tools
                 </FooterDirectoryLink>
               </li>
             </ul>
@@ -184,7 +174,7 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
                 </FooterDirectoryLink>
               </li>
               <li>
-                <FooterDirectoryLink href="/tools/video-compressor">Shrink Video</FooterDirectoryLink>
+                <FooterDirectoryLink href="/tools/video-compressor">Compress Video</FooterDirectoryLink>
               </li>
               <li>
                 <FooterDirectoryLink href="/tools/pdf/pdf-to-excel">PDF to Excel</FooterDirectoryLink>
@@ -204,7 +194,7 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
             <h3 className="text-xs font-semibold text-cinema-ink mb-3.5">Resources</h3>
             <ul className="space-y-2">
               <li>
-                <FooterDirectoryLink href="/about">About MUXARO</FooterDirectoryLink>
+                <FooterDirectoryLink href="/about">About Muxaro</FooterDirectoryLink>
               </li>
               <li>
                 <FooterDirectoryLink href="/docs/security" externalArrow>
@@ -230,7 +220,7 @@ export default function Footer({ toolCount }: { toolCount?: number }) {
         {/* 3. Colophon & Legal Bar */}
         <div className="pt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs text-cinema-muted">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            <span className="font-medium text-cinema-ink">© {currentYear} MUXARO</span>
+            <span className="font-medium text-cinema-ink">© {currentYear} Muxaro</span>
             <span aria-hidden="true" className="hidden sm:inline-block w-px h-3 bg-cinema-border" />
             <span>
               Created by{' '}

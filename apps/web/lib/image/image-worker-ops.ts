@@ -658,14 +658,16 @@ export async function removeBackgroundOp(
 
     let usedModelLabel = 'Edge-Decontaminated Studio Cutout';
     if (opts.engine === 'ai-neural') {
-      reportProgress(16, 'Initializing neural segmentation model…');
+      reportProgress(16, 'Downloading private AI engine (~24–40 MB, one-time)…');
       let loaded: { segmenter: any; RawImage: any; modelId: string };
       try {
         loaded = await getRmbgSegmenter((ev) => {
-          if (ev?.status === 'progress' && typeof ev.progress === 'number') {
+          if (ev?.status === 'done' || (ev?.status === 'progress' && (ev.progress ?? 0) >= 95)) {
+            reportProgress(60, 'Caching private AI engine offline…');
+          } else if (ev?.status === 'progress' && typeof ev.progress === 'number') {
             reportProgress(
               16 + Math.round((ev.progress / 100) * 44),
-              'Downloading neural segmentation weights…'
+              `Downloading private AI engine (${Math.round(ev.progress)}%, one-time)…`
             );
           }
         });
@@ -677,7 +679,7 @@ export async function removeBackgroundOp(
         );
       }
 
-      reportProgress(66, `Running neural segmentation (${loaded.modelId})…`);
+      reportProgress(66, `Processing your file locally (${loaded.modelId})…`);
       const srcImg = fgSurf.ctx.getImageData(0, 0, w, h);
       const rawInput = new loaded.RawImage(new Uint8ClampedArray(srcImg.data), w, h, 4);
       const out = await loaded.segmenter(rawInput);

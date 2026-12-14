@@ -13,7 +13,7 @@ import {
   Scissors,
   ShieldCheck,
 } from 'lucide-react';
-import { ALL_STUDIO_TOOLS, STUDIO_COUNTS } from '@/lib/tools-catalog';
+import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 
 const POPULAR_WORKFLOWS = [
   {
@@ -133,11 +133,14 @@ export default function HomeAppleShowcase() {
 
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <Link
-                  href="/tools"
+                  href="/tools/video-editor"
                   className="inline-flex items-center gap-1.5 text-sm font-medium text-content underline underline-offset-4 decoration-line-hover hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
                 >
-                  <span>Browse all {ALL_STUDIO_TOOLS.length} tools</span>
+                  <span>Explore Video Studio</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+                <Link href="/tools" className="text-xs font-medium text-content-secondary hover:text-content transition-colors">
+                  All tools
                 </Link>
                 <Link href="/tools/pdf" className="text-xs font-medium text-content-secondary hover:text-content transition-colors">
                   PDF hub
@@ -146,10 +149,10 @@ export default function HomeAppleShowcase() {
                   Image hub
                 </Link>
                 <Link href="/tools/audio-editor" className="text-xs font-medium text-content-secondary hover:text-content transition-colors">
-                  Audio studio
+                  Audio Studio
                 </Link>
                 <Link href="/ai" className="text-xs font-medium text-content-secondary hover:text-content transition-colors">
-                  AI assistant
+                  Ask AI
                 </Link>
               </div>
             </div>
@@ -164,6 +167,7 @@ export default function HomeAppleShowcase() {
                       alt="Clean wooden desk with a laptop for local document and media editing"
                       width={1440}
                       height={960}
+                      loading="lazy"
                       decoding="async"
                       className="w-full h-full object-cover"
                     />
@@ -183,6 +187,7 @@ export default function HomeAppleShowcase() {
                       alt="Hands reviewing printed forms and notebooks on a bright desk"
                       width={1440}
                       height={960}
+                      loading="lazy"
                       decoding="async"
                       className="w-full h-full object-cover"
                     />
@@ -218,8 +223,8 @@ export default function HomeAppleShowcase() {
                 Privacy you can check in this tab.
               </h2>
 
-              <p className="text-sm sm:text-[16px] text-content-secondary leading-[1.6] max-w-[44ch]">
-                Most converters upload your files to remote servers. Muxaro runs {STUDIO_COUNTS.pdf} PDF, {STUDIO_COUNTS.image} image, audio, and video tools directly on your computer.
+              <p className="text-sm sm:text-[16px] text-content-secondary leading-[1.6] max-w-[46ch]">
+                Every PDF, photo, audio, and video tool—plus developer, data, text, and calculator utilities—runs locally in your browser so your files are never uploaded. Only URL fetchers and optional external AI keys use the internet.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -228,7 +233,7 @@ export default function HomeAppleShowcase() {
                   onClick={runLivePrivacyCheck}
                   className="h-10 px-4 rounded-[11px] bg-content text-surface hover:opacity-90 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
-                  <span>Check this page</span>
+                  <span>Verify zero uploads</span>
                 </button>
                 <Link
                   href="/docs/security"
@@ -284,6 +289,7 @@ export default function HomeAppleShowcase() {
                     alt="Camera lens beside an aluminum laptop on dark slate"
                     width={1344}
                     height={756}
+                    loading="lazy"
                     decoding="async"
                     className="w-full h-full object-cover"
                   />

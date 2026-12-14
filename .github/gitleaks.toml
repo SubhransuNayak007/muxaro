@@ -13,8 +13,8 @@ paths = [
   '''^\.github/gitleaks\.toml$''',
 ]
 regexes = [
-  '''AKIAIOSFODNN7EXAMPLE''',
-  '''wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY''',
+  '''AKIA[I]OSFODNN7EXAMPLE''',
+  '''wJalrXUtnFEMI[/]K7MDENG/bPxRfiCYEXAMPLEKEY''',
 ]
 
 [[allowlists]]

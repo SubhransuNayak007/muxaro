@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { createServer } from '../server.js';
+import { MediaWorkerService } from '../service.js';
 import { FastifyInstance } from 'fastify';
 
 describe('Media Worker Fastify Server API', () => {
@@ -24,7 +25,7 @@ describe('Media Worker Fastify Server API', () => {
       sampleVideo
     ]);
 
-    server = createServer();
+    server = createServer(new MediaWorkerService({ scratchDirectory: testDir }));
     await server.ready();
   });
 

@@ -1,5 +1,8 @@
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',
@@ -125,6 +128,208 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   return parsed;
 }
 
+export interface PinnedPublicTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+export async function resolveSafePublicTarget(rawUrl: string): Promise<PinnedPublicTarget> {
+  const parsed = await assertSafePublicUrl(rawUrl);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) {
+    return { url: parsed, address: host, family: net.isIPv6(host) ? 6 : 4 };
+  }
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (!records || records.length === 0) {
+    throw new Error(`Unable to resolve DNS for "${host}".`);
+  }
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw new Error(`Blocked DNS resolution to private address for "${host}".`);
+    }
+  }
+  const first = records[0];
+  return { url: parsed, address: first.address, family: first.family === 6 ? 6 : 4 };
+}
+
+function sendPinnedHttpRequest(
+  target: PinnedPublicTarget,
+  opts: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  }
+): Promise<Response> {
+  const isHttps = target.url.protocol === 'https:';
+  const port = target.url.port ? Number(target.url.port) : isHttps ? 443 : 80;
+  const reqPath = `${target.url.pathname || '/'}${target.url.search || ''}`;
+  const rawHost = target.url.hostname.replace(/^\[|\]$/g, '');
+  const sniServername = net.isIP(rawHost) ? undefined : rawHost;
+
+  return new Promise<Response>((resolve, reject) => {
+    if (opts.signal?.aborted) {
+      reject(opts.signal.reason instanceof Error ? opts.signal.reason : new Error('Request aborted'));
+      return;
+    }
+
+    let settled = false;
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      opts.signal?.removeEventListener('abort', onAbort);
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    const transport = isHttps ? https : http;
+    const headers: Record<string, string> = {
+      ...opts.headers,
+      Host: target.url.host,
+    };
+    if (opts.body !== undefined && !('Content-Length' in headers) && !('content-length' in headers)) {
+      headers['Content-Length'] = String(Buffer.byteLength(opts.body));
+    }
+
+    const req = transport.request(
+      {
+        host: target.address,
+        port,
+        path: reqPath,
+        method: opts.method,
+        headers,
+        ...(isHttps && sniServername ? { servername: sniServername } : {}),
+        lookup: ((_hostname: string, lookupOpts: unknown, cb?: unknown) => {
+          if (typeof lookupOpts === 'function') {
+            (lookupOpts as (err: null, addr: string, fam: number) => void)(null, target.address, target.family);
+            return;
+          }
+          const fn = cb as (err: null, addr: string | Array<{ address: string; family: number }>, fam?: number) => void;
+          if (lookupOpts && typeof lookupOpts === 'object' && (lookupOpts as { all?: boolean }).all) {
+            fn(null, [{ address: target.address, family: target.family }]);
+            return;
+          }
+          fn(null, target.address, target.family);
+        }) as unknown as net.LookupFunction,
+      },
+      (inRes) => {
+        if (settled) {
+          inRes.resume();
+          return;
+        }
+        settled = true;
+        opts.signal?.removeEventListener('abort', onAbort);
+
+        const status = inRes.statusCode ?? 502;
+        const statusText = inRes.statusMessage ?? '';
+        const outHeaders = new Headers();
+        for (const [k, v] of Object.entries(inRes.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) outHeaders.append(k, item);
+          } else {
+            outHeaders.set(k, v);
+          }
+        }
+
+        const isNullBody =
+          opts.method.toUpperCase() === 'HEAD' ||
+          status === 101 ||
+          status === 204 ||
+          status === 205 ||
+          status === 304 ||
+          (status >= 300 && status < 400);
+
+        if (isNullBody) {
+          inRes.resume();
+          resolve(new Response(null, { status, statusText, headers: outHeaders }));
+          return;
+        }
+
+        const webStream = Readable.toWeb(inRes) as unknown as ReadableStream<Uint8Array>;
+        resolve(new Response(webStream, { status, statusText, headers: outHeaders }));
+      }
+    );
+
+    const onAbort = () => {
+      const reason = opts.signal?.reason instanceof Error ? opts.signal.reason : new Error('Request aborted');
+      req.destroy(reason);
+      finishReject(reason);
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+
+    req.on('error', finishReject);
+    if (opts.body !== undefined) {
+      req.write(opts.body);
+    }
+    req.end();
+  });
+}
+
+export interface SsrfNodeRequestOptions {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  maxRedirects?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Node-only SSRF-safe and DNS-rebinding-safe HTTP requester that validates every hop
+ * and connects directly to the pinned validated IP address while preserving Host/SNI.
+ */
+export async function ssrfSafeNodeRequest(
+  rawUrl: string,
+  options: SsrfNodeRequestOptions = {}
+): Promise<{ response: Response; finalUrl: string }> {
+  const maxRedirects = options.maxRedirects ?? 5;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  let method = (options.method || 'GET').toUpperCase();
+  let body = method === 'POST' || method === 'PUT' || method === 'PATCH' ? options.body : undefined;
+  let current = await resolveSafePublicTarget(rawUrl);
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const hopSignal = options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs);
+
+    const resp = await sendPinnedHttpRequest(current, {
+      method,
+      headers: options.headers || {},
+      body,
+      signal: hopSignal,
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      await resp.body?.cancel().catch(() => {});
+      const location = resp.headers.get('location');
+      if (!location || hop >= maxRedirects) {
+        throw new Error(`Too many redirects or missing redirect target from ${current.url.toString()}.`);
+      }
+      if ((resp.status === 301 || resp.status === 302 || resp.status === 303) && method === 'POST') {
+        method = 'GET';
+        body = undefined;
+      }
+      const nextUrl = new URL(location, current.url).toString();
+      current = await resolveSafePublicTarget(nextUrl);
+      continue;
+    }
+
+    return { response: resp, finalUrl: current.url.toString() };
+  }
+
+  throw new Error('Too many upstream redirects.');
+}
+
+export async function ssrfSafeNodeFetch(
+  rawUrl: string,
+  options: SsrfNodeRequestOptions = {}
+): Promise<Response> {
+  const { response } = await ssrfSafeNodeRequest(rawUrl, options);
+  return response;
+}
+
 export async function safePublicFetch(
   rawUrl: string,
   options: {
@@ -140,62 +345,45 @@ export async function safePublicFetch(
   const maxBytes = options.maxBytes ?? 1_500_000;
   const maxRedirects = options.maxRedirects ?? 3;
 
-  let currentUrl = (await assertSafePublicUrl(rawUrl)).toString();
-  let hops = 0;
+  const { response: resp, finalUrl } = await ssrfSafeNodeRequest(rawUrl, {
+    method: options.method || 'GET',
+    headers: {
+      'User-Agent': 'MUXARO-Research/3.0 (+https://muxaro.vercel.app)',
+      Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5',
+      ...(options.headers || {}),
+    },
+    body: options.method === 'POST' ? options.body : undefined,
+    timeoutMs,
+    maxRedirects,
+  });
 
-  while (true) {
-    const resp = await fetch(currentUrl, {
-      method: options.method || 'GET',
-      headers: {
-        'User-Agent': 'MUXARO-Research/3.0 (+https://muxaro.vercel.app)',
-        Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5',
-        ...(options.headers || {}),
-      },
-      body: options.method === 'POST' ? options.body : undefined,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (resp.status >= 300 && resp.status < 400) {
-      await resp.body?.cancel().catch(() => {});
-      const location = resp.headers.get('location');
-      if (!location || hops >= maxRedirects) {
-        throw new Error(`Too many redirects or missing redirect target from ${currentUrl}.`);
-      }
-      const nextUrl = new URL(location, currentUrl).toString();
-      currentUrl = (await assertSafePublicUrl(nextUrl)).toString();
-      hops += 1;
-      continue;
-    }
-
-    const contentType = resp.headers.get('content-type') || 'text/plain';
-    if (!resp.body) {
-      return { finalUrl: currentUrl, status: resp.status, contentType, text: '' };
-    }
-
-    const reader = resp.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (value) {
-        total += value.byteLength;
-        if (total > maxBytes) {
-          chunks.push(value.subarray(0, value.byteLength - (total - maxBytes)));
-          await reader.cancel().catch(() => {});
-          break;
-        }
-        chunks.push(value);
-      }
-    }
-
-    const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-    return {
-      finalUrl: currentUrl,
-      status: resp.status,
-      contentType,
-      text: merged.toString('utf8'),
-    };
+  const contentType = resp.headers.get('content-type') || 'text/plain';
+  if (!resp.body) {
+    return { finalUrl, status: resp.status, contentType, text: '' };
   }
+
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        chunks.push(value.subarray(0, value.byteLength - (total - maxBytes)));
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+    }
+  }
+
+  const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  return {
+    finalUrl,
+    status: resp.status,
+    contentType,
+    text: merged.toString('utf8'),
+  };
 }

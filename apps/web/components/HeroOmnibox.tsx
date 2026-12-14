@@ -1,12 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import Link from 'next/link';
 import {
-  ClipboardPaste,
   Link2,
   Loader2,
-  Plus,
   X,
 } from 'lucide-react';
 import {
@@ -195,25 +192,6 @@ export default function HeroOmnibox({
     return () => window.removeEventListener('paste', handleGlobalPaste);
   }, [mode, onModeChange, onUrlChange, submitInput]);
 
-  const handlePasteClick = async () => {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-        const text = await navigator.clipboard.readText();
-        const trimmed = text.trim();
-        if (trimmed) {
-          onUrlChange(trimmed);
-          setDetectedPlatform(detectPlatform(trimmed));
-          inputRef.current?.focus();
-          if (/^https?:\/\//i.test(trimmed)) {
-            submitInput(trimmed);
-          }
-          return;
-        }
-      }
-    } catch {}
-    inputRef.current?.focus();
-  };
-
   const handleSubmitForm = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = url.trim();
@@ -255,12 +233,9 @@ export default function HeroOmnibox({
           </div>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={onPickFile}
-              aria-label="Choose a file from your device"
-              title="Choose a file"
-              className="h-[44px] w-[42px] rounded-[13px] inline-flex items-center justify-center text-content-secondary hover:text-content hover:bg-surface-elevated transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            <span
+              aria-hidden="true"
+              className="h-[44px] w-[40px] rounded-[13px] inline-flex items-center justify-center text-content-secondary shrink-0 pointer-events-none"
             >
               {probing ? (
                 <Loader2 className="w-4 h-4 text-brand motion-safe:animate-spin" aria-hidden="true" />
@@ -269,9 +244,9 @@ export default function HeroOmnibox({
               ) : hasInput && !looksLikeUrl ? (
                 <DooSparkleIcon className="w-4 h-4 text-content" />
               ) : (
-                <Plus className="w-4 h-4" aria-hidden="true" />
+                <DooSearchIcon className="w-4 h-4" />
               )}
-            </button>
+            </span>
 
             <input
               ref={inputRef}
@@ -283,12 +258,21 @@ export default function HeroOmnibox({
               }}
               onFocus={() => onFocusChange?.(true)}
               onBlur={() => onFocusChange?.(false)}
-              placeholder="File link, task, or drop here…"
-              aria-label="Paste a web link or describe a file task"
+              placeholder="Ask a task, drop a file, or paste a link…"
+              aria-label="Ask a task, drop a file, or paste a web link"
               className="muxaro-bare-input flex-1 min-w-0 h-[44px] px-1.5 bg-transparent border-0 text-[15px] text-content placeholder:text-content-tertiary font-sans focus:outline-none focus:ring-0 select-text"
             />
 
-            {hasInput ? (
+            {hasInput && looksLikeUrl && (
+              <span
+                title="Fetching web links requires an internet connection"
+                className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-warning-bg text-warning text-[11px] font-medium shrink-0"
+              >
+                Needs internet
+              </span>
+            )}
+
+            {hasInput && (
               <button
                 type="button"
                 onClick={() => {
@@ -300,16 +284,6 @@ export default function HeroOmnibox({
                 className="h-9 w-9 rounded-full inline-flex items-center justify-center text-content-tertiary hover:text-content hover:bg-surface-elevated transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handlePasteClick}
-                aria-label="Paste link from clipboard"
-                title="Paste link"
-                className="hidden sm:inline-flex h-9 w-9 rounded-full items-center justify-center text-content-tertiary hover:text-content hover:bg-surface-elevated transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                <ClipboardPaste className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
 
@@ -332,7 +306,7 @@ export default function HeroOmnibox({
         )}
       </form>
 
-      {/* Secondary Quiet Action Line (matching Almanac secondary prompt) */}
+      {/* Secondary Quiet Action Line (browser-only sample trigger, zero unverified binary links) */}
       <p className="text-[13px] text-content-secondary text-center leading-relaxed">
         No file handy?{' '}
         <button
@@ -342,13 +316,6 @@ export default function HeroOmnibox({
         >
           Try a sample PDF
         </button>
-        {' or '}
-        <Link
-          href="/downloads"
-          className="font-medium text-content underline underline-offset-4 decoration-line-hover hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
-        >
-          download for Desktop
-        </Link>
       </p>
 
       {(inputError || url.length > 256) && (

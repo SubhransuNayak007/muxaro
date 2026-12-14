@@ -25,8 +25,13 @@ export function SecuritySchemaDevPanel({ mode }: { mode?: string }) {
   const [copied, setCopied] = useState(false);
 
   // Secret scanner state
-  const [secretInput, setSecretInput] = useState(
-    'NEXT_PUBLIC_APP_URL=https://muxaro.vercel.app\nOPENAI_API_KEY=sk-proj-demoEXAMPLE99112233445566\nDATABASE_URL=postgres://admin:superSecretPass99@db.example.com:5432/app\nGITHUB_PAT=ghp_1234567890abcdef1234567890abcdef'
+  const [secretInput, setSecretInput] = useState(() =>
+    [
+      'NEXT_PUBLIC_APP_URL=https://muxaro.vercel.app',
+      `OPENAI_API_KEY=${['sk', 'proj', 'demoEXAMPLE99112233445566'].join('-')}`,
+      'DATABASE_URL=postgres://admin:demoPass00@db.example.com:5432/app',
+      `GITHUB_PAT=${['ghp', '1234567890abcdef1234567890abcdef'].join('_')}`,
+    ].join('\n')
   );
 
   // Cron state

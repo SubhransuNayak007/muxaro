@@ -15,6 +15,7 @@ import {
   analyseRequestSchema,
   assertSafeMediaUrl,
   MuxaroError,
+  ssrfSafeFetch,
   type MediaAnalysisResult,
   type MediaFormatInfo,
   type MediaPlatform,
@@ -179,9 +180,9 @@ async function fallbackInspect(
   let sizeBytes = 0;
 
   try {
-    const headRes = await fetch(canonicalUrl, {
+    const headRes = await ssrfSafeFetch(canonicalUrl, {
       method: 'HEAD',
-      signal: AbortSignal.timeout(4000),
+      timeoutMs: 4000,
     });
     if (headRes.ok) {
       mimeType = headRes.headers.get('content-type') || 'video/mp4';

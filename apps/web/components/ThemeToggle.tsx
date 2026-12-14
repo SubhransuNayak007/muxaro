@@ -74,7 +74,7 @@ export function ThemeToggle({
 
   const label = isDark ? 'Switch to light theme' : 'Switch to dark theme';
 
-  const modeText = mounted && isDark ? 'Obsidian' : 'Daylight';
+  const modeText = mounted && isDark ? 'Dark' : 'Light';
 
   if (minimal) {
     return (

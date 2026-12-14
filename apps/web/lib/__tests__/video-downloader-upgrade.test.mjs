@@ -8,9 +8,12 @@ import {
   extractTikTok,
   extractPlatformMedia,
   buildExtractorResultFromPlatformMedia,
+  setPlatformTestLoopbackAllowed,
 } from '../platform-extractors.ts';
 import { classifyMediaSourceUrl } from '../media/source-resolver.ts';
 import { tryClientCorsSafeExtract } from '../media/client-fallback-extractor.ts';
+
+setPlatformTestLoopbackAllowed(true);
 
 test('URL classifier recognizes Snapchat, X, YouTube, Threads, Dailymotion, and direct CDNs', () => {
   const snap = classifyMediaSourceUrl('https://www.snapchat.com/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYc2V2emR2d2R5AZJ0y');

@@ -67,6 +67,6 @@ test('all-tools directory and ToolsCatalogGrid stay complete and deduplicated', 
   }
 
   assert.ok(gridSrc.includes('UTILITY_EXTRA_CATALOG'), 'ToolsCatalogGrid must include UTILITY_EXTRA_CATALOG');
-  assert.ok(footerSrc.includes("'/all-tools'") || footerSrc.includes('"/all-tools"'), 'Footer must link to /all-tools');
+  assert.ok(footerSrc.includes("'/tools'") || footerSrc.includes('"/tools"'), 'Footer must link to canonical /tools directory');
   assert.ok(toolsPageSrc.includes("'/all-tools'") || toolsPageSrc.includes('"/all-tools"'), '/tools page must link to /all-tools');
 });

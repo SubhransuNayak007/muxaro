@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { spawn } from 'node:child_process';
 import { validateMediaUrl } from '@/lib/security-validator';
-import { assertSafePublicUrl } from '@/lib/ai/server/ssrf-guard';
+import { assertSafePublicUrl, ssrfSafeNodeRequest } from '@/lib/ai/server/ssrf-guard';
 import { checkTrialRateLimit } from '@/lib/ai/server/provider-adapters';
 import { getSiteUrl } from '@/lib/seo';
 import {
@@ -41,26 +41,18 @@ function withMuxHeaders(extra?: Record<string, string>, req?: NextRequest): Reco
 }
 
 async function resolveSafeRedirectsForFfmpeg(rawUrl: string): Promise<string> {
-  let current = (await assertSafePublicUrl(rawUrl)).toString();
-  for (let hop = 0; hop < 4; hop += 1) {
-    const head = await fetch(current, {
+  try {
+    const { response: head, finalUrl } = await ssrfSafeNodeRequest(rawUrl, {
       method: 'HEAD',
-      redirect: 'manual',
-      headers: { 'User-Agent': resolveUpstreamUserAgent(current) },
-      signal: AbortSignal.timeout(4500),
-    }).catch((err) => {
-      throw new Error(err instanceof Error ? err.message : 'Unable to verify upstream media URL.');
+      headers: { 'User-Agent': resolveUpstreamUserAgent(rawUrl) },
+      timeoutMs: 4500,
+      maxRedirects: 4,
     });
     await head.body?.cancel().catch(() => {});
-    if (head.status >= 300 && head.status < 400) {
-      const loc = head.headers.get('location');
-      if (!loc) throw new Error('Redirect missing Location header.');
-      current = (await assertSafePublicUrl(new URL(loc, current).toString())).toString();
-      continue;
-    }
-    return current;
+    return finalUrl;
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : 'Unable to verify upstream media URL.');
   }
-  throw new Error('Too many redirects on upstream media URL.');
 }
 
 function normalizeContainer(raw: string | null): MuxContainer {

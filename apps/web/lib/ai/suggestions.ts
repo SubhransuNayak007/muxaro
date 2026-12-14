@@ -88,7 +88,7 @@ export function generateDynamicFileSuggestions(params: {
         label: 'Scan Keys & Secrets',
         description: 'Detect and hide API keys or tokens privately',
         kind: 'prompt',
-        promptText: '/secrets AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+        promptText: '/secrets DEMO_TOKEN=muxaro_local_redaction_sample_token_01',
       },
     ];
   }

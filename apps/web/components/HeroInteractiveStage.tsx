@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AudioLines,
   Check,
@@ -14,12 +15,13 @@ import {
   Moon,
   MoveHorizontal,
   Scissors,
-  Search,
   Sparkles,
   Sun,
+  Upload,
   ZoomIn,
 } from 'lucide-react';
 import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
 
 type DemoTabId = 'video_edit' | 'cutout' | 'pdf' | 'video' | 'audio' | 'excel';
 
@@ -60,8 +62,11 @@ const SIDEBAR_QUICK_LINKS = [
 ] as const;
 
 export default function HeroInteractiveStage() {
+  const router = useRouter();
+  const { setArtifactFromFile } = useOpenedArtifact();
   const [windowDark, setWindowDark] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<DemoTabId>('video_edit');
+  const [previewDragActive, setPreviewDragActive] = useState<boolean>(false);
 
   // Interactive preview controls
   const [nleRatio, setNleRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
@@ -105,8 +110,8 @@ export default function HeroInteractiveStage() {
     {
       id: 'cutout',
       label: 'Remove Background',
-      heading: 'Neural Background Cutout',
-      badge: 'RMBG',
+      heading: 'Background Cutout',
+      badge: 'Cutout',
       href: '/tools/image/background-remove',
       cta: 'Open cutout',
       icon: <Scissors className="w-4 h-4 shrink-0" aria-hidden="true" />,
@@ -131,9 +136,9 @@ export default function HeroInteractiveStage() {
     },
     {
       id: 'audio',
-      label: 'Audio & Whisper',
-      heading: 'Audio Clean & Script',
-      badge: 'AI',
+      label: 'Audio & Captions',
+      heading: 'Audio Studio & Captions',
+      badge: 'Clean',
       href: '/tools/audio-editor',
       cta: 'Open Audio Studio',
       icon: <Mic className="w-4 h-4 shrink-0" aria-hidden="true" />,
@@ -168,12 +173,54 @@ export default function HeroInteractiveStage() {
   const subtotal = INVOICE_ROWS.reduce((s, r) => s + r.amount, 0);
   const grandTotal = subtotal * (1 + excelTaxPct / 100);
 
+  const handlePreviewDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPreviewDragActive(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    const domainMap: Record<DemoTabId, 'video' | 'image' | 'pdf' | 'audio'> = {
+      video_edit: 'video',
+      cutout: 'image',
+      pdf: 'pdf',
+      video: 'video',
+      audio: 'audio',
+      excel: 'pdf',
+    };
+    setArtifactFromFile(file, domainMap[activeTab], currentTab.href);
+    router.push(currentTab.href);
+  };
+
   return (
     <div
-      aria-label="Interactive workspace preview"
+      aria-label="Interactive workspace preview — drop a file here to launch tool"
       data-studio-appearance={windowDark ? 'dark' : 'light'}
-      className={`muxaro-demo-window w-full rounded-[14px] border overflow-hidden ${frameShell}`}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPreviewDragActive(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        e.stopPropagation();
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setPreviewDragActive(false);
+        }
+      }}
+      onDrop={handlePreviewDrop}
+      className={`muxaro-demo-window relative w-full rounded-[14px] border overflow-hidden ${
+        previewDragActive ? 'ring-2 ring-brand border-brand' : frameShell
+      }`}
     >
+      {previewDragActive && (
+        <div className="absolute inset-0 z-30 bg-surface/95 flex flex-col items-center justify-center gap-2 px-4 text-center pointer-events-none">
+          <Upload className="w-6 h-6 text-brand" aria-hidden="true" />
+          <p className={`text-sm font-semibold ${primaryText}`}>
+            Drop file to launch {currentTab.label}
+          </p>
+        </div>
+      )}
       {/* Top Studio Bar */}
       <div className={`h-11 px-3.5 sm:px-4 border-b flex items-center justify-between gap-3 ${toolbarBar}`}>
         <div className="flex items-center gap-2 shrink-0">
@@ -181,24 +228,19 @@ export default function HeroInteractiveStage() {
           <span className={`text-xs font-medium ${primaryText}`}>Studio preview</span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-          className={`h-7 flex-1 max-w-[340px] px-2.5 rounded-lg border text-xs inline-flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${searchPill}`}
-        >
-          <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">Jump to any tool…</span>
-        </button>
+        <span className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium ${mutedCopy}`}>
+          <span>Interactive demo — drop a file here to launch {currentTab.label}</span>
+        </span>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setWindowDark((prev) => !prev)}
-            aria-label={windowDark ? 'Switch preview to light appearance' : 'Switch preview to dark appearance'}
+            aria-label={windowDark ? 'Switch preview frame to light appearance' : 'Switch preview frame to dark appearance'}
             className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${searchPill}`}
           >
             {windowDark ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span className="hidden sm:inline">{windowDark ? 'Light view' : 'Dark view'}</span>
+            <span className="hidden sm:inline">{windowDark ? 'Preview light' : 'Preview dark'}</span>
           </button>
         </div>
       </div>
@@ -459,7 +501,7 @@ export default function HeroInteractiveStage() {
                       Original
                     </div>
                     <div className="pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-md bg-surface/95 border border-line text-content text-[11px] font-medium">
-                      RMBG Cutout
+                      PNG Cutout
                     </div>
 
                     <input
@@ -692,7 +734,7 @@ export default function HeroInteractiveStage() {
                     <span className="font-mono">{audioDenoise ? 'ON' : 'OFF'}</span>
                   </button>
                   <p className={`text-xs leading-relaxed ${mutedCopy}`}>
-                    Whisper offline transcription, 10-band EQ, loudness normalization &amp; WAV/MP3 stem export.
+                    Automatic captions, noise cleanup, 10-band EQ, loudness normalization &amp; WAV/MP3 stem export.
                   </p>
                 </div>
               </div>

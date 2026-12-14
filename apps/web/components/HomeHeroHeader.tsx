@@ -14,15 +14,15 @@ export function HomeHeroCopy() {
         {locale === 'en' ? (
           <>
             <span className="block">Every file tool</span>
-            <span className="block italic font-normal">built for your device.</span>
+            <span className="block">built for your device.</span>
           </>
         ) : (
           <span>{t.heroTitle}</span>
         )}
       </h1>
 
-      <p className="home-hero-subtitle text-[15px] sm:text-[17px] text-content-secondary leading-[1.5] max-w-[46ch] mx-auto text-pretty">
-        PDF, video, photo, audio, and spreadsheet tools. Nothing leaves your device.
+      <p className="home-hero-subtitle text-[15px] sm:text-[17px] text-content leading-[1.55] max-w-[48ch] mx-auto text-pretty">
+        PDF, video, photo, audio, and spreadsheet tools processed directly in your browser.
       </p>
     </header>
   );

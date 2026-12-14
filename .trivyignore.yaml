@@ -1,0 +1,10 @@
+# Trivy ignore configuration for verified non-secret test vectors and vendored regex patterns
+secrets:
+  - id: aws-access-key-id
+    paths:
+      - .github/gitleaks.toml
+      - qa/harness/verify-r2-sigv4.ts
+  - id: aws-secret-access-key
+    paths:
+      - .github/gitleaks.toml
+      - qa/harness/verify-r2-sigv4.ts

@@ -58,6 +58,7 @@ assets/animations/.bangalore-launch-work/
 assets/animations/.berhampur-launch-work/
 assets/animations/*.wav
 assets/animations/*-4k-*.mp4
+!assets/animations/muxaro-product-film-4k-en.mp4
 assets/animations/muxaro-bangalore-launch-*.mp4
 assets/animations/muxaro-berhampur-launch-*.mp4
 assets/animations/muxaro-bangalore-launch-*.jpg

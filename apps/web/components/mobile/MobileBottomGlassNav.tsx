@@ -8,11 +8,9 @@ import {
   Clock,
   Home,
   LayoutGrid,
-  Search,
   Settings,
   Sparkles,
 } from 'lucide-react';
-import { AdaptiveGlassButton } from '@/components/glass/AdaptiveGlass';
 import { useGlassAppearance } from '@/lib/glass-mode';
 import { triggerHapticTap } from '@/lib/native-bridge';
 
@@ -270,7 +268,7 @@ export default function MobileBottomGlassNav() {
   const dock = (
     <nav
       aria-label="Mobile quick navigation"
-      className={`muxaro-web-only-chrome lg:hidden fixed z-40 pointer-events-none ${
+      className={`muxaro-web-only-chrome sm:hidden fixed z-40 pointer-events-none ${
         isOff ? 'left-0 right-0 bottom-0' : 'left-3 right-3 max-w-md mx-auto'
       }`}
       style={
@@ -279,52 +277,7 @@ export default function MobileBottomGlassNav() {
           : { bottom: 'calc(0.65rem + env(safe-area-inset-bottom, 0px))' }
       }
     >
-      {/* Floating Round AI Shortcut Bubble directly above Settings (hidden when already on /ai) */}
-      {!isAiRoute && (
-        <div
-          className={`pointer-events-none absolute flex justify-center ${
-            isOff
-              ? 'bottom-[calc(100%+0.55rem)] right-2 w-1/5'
-              : 'bottom-[calc(100%+0.45rem)] right-2 w-1/5'
-          }`}
-        >
-          {isOff ? (
-            <Link
-              href="/ai"
-              prefetch
-              onPointerEnter={() => router.prefetch('/ai')}
-              onClick={() => void triggerHapticTap()}
-              aria-label="Open Ask AI"
-              className="pointer-events-auto relative w-11 h-11 rounded-full bg-surface border border-line shadow-sm inline-flex items-center justify-center text-brand active:scale-95 transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <span className="relative inline-flex items-center justify-center">
-                <Sparkles className="w-[18px] h-[18px] text-brand" aria-hidden="true" />
-              </span>
-            </Link>
-          ) : (
-            <AdaptiveGlassButton
-              asChild
-              size="md"
-              material="clear"
-              aria-label="Open Ask AI"
-              className="pointer-events-auto !w-12 !h-12 !px-0 rounded-full relative inline-flex items-center justify-center"
-            >
-              <Link
-                href="/ai"
-                prefetch
-                onPointerEnter={() => router.prefetch('/ai')}
-                onClick={() => void triggerHapticTap()}
-              >
-                <span className="relative z-20 inline-flex items-center justify-center">
-                  <Sparkles className="w-[19px] h-[19px] text-brand" aria-hidden="true" />
-                </span>
-              </Link>
-            </AdaptiveGlassButton>
-          )}
-        </div>
-      )}
-
-      {/* Main 5-Slot Navigation Container */}
+      {/* Main 5-Slot Phone Dock (strictly < 640px, zero floating FAB overlays) */}
       <div
         className={`pointer-events-auto relative w-full ${
           isOff
@@ -340,7 +293,7 @@ export default function MobileBottomGlassNav() {
         <div
           ref={trackRef}
           role="tablist"
-          aria-label="Primary studio destinations"
+          aria-label="Primary mobile destinations"
           data-glass-host={activeLiquid ? '' : undefined}
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
@@ -369,19 +322,21 @@ export default function MobileBottomGlassNav() {
           {renderTab(TAB_ITEMS[0])}
           {renderTab(TAB_ITEMS[1])}
 
-          {/* Slot 2: Focal Center Quick Search */}
-          <div data-dock-search="true" className="relative z-10 flex items-center justify-center">
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHapticTap();
-                window.dispatchEvent(new CustomEvent('muxaro:open-command'));
-              }}
-              aria-label="Search all tools"
-              className="w-11 h-11 rounded-[16px] bg-brand text-brand-fg shadow-md hover:bg-brand-hover active:scale-95 transition-transform duration-150 inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          {/* Slot 2: Focal Center Ask AI Destination (eliminates floating FAB collision + redundant search) */}
+          <div className="relative z-10 flex items-center justify-center">
+            <Link
+              href="/ai"
+              prefetch
+              onClick={() => void triggerHapticTap()}
+              aria-label="Open Ask AI Assistant"
+              className={`w-11 h-11 rounded-[16px] shadow-md active:scale-95 transition-transform duration-150 inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                isAiRoute
+                  ? 'bg-content text-surface'
+                  : 'bg-brand text-brand-fg hover:bg-brand-hover'
+              }`}
             >
-              <Search className="w-[19px] h-[19px]" aria-hidden="true" />
-            </button>
+              <Sparkles className="w-[19px] h-[19px]" aria-hidden="true" />
+            </Link>
           </div>
 
           {renderTab(TAB_ITEMS[2])}

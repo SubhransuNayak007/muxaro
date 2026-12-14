@@ -77,6 +77,8 @@ jobs:
           scan-type: fs
           scan-ref: "."
           scanners: vuln,misconfig,secret
+          skip-dirs: "apps/web/public/vendor"
+          trivyignores: ".trivyignore.yaml"
           format: sarif
           output: trivy-results.sarif
           severity: CRITICAL

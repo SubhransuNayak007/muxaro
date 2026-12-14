@@ -35,7 +35,7 @@
 
 <p>
   <a href="https://muxaro.vercel.app"><strong>Launch Web Studio</strong></a> ·
-  <a href="#-latest-brand-films--launch-editions"><strong>Watch Brand Films</strong></a> ·
+  <a href="#-latest-product-film-4k"><strong>Watch Product Film (4K)</strong></a> ·
   <a href="#-latest-upgrades--whats-changed"><strong>What's Changed</strong></a> ·
   <a href="#-interface-gallery"><strong>Home &amp; Studio Gallery</strong></a> ·
   <a href="#-release-apps--downloads-v300"><strong>Apps (.exe / .apk)</strong></a> ·
@@ -48,42 +48,25 @@
 
 ---
 
-## 🎬 Latest Brand Films &amp; Launch Editions
+## 🎬 Latest Product Film (4K)
 
 <div align="center">
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <strong>Bangalore Launch Edition (1080p Web Master)</strong><br />
-      <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-bangalore-launch-web.mp4" title="Watch MUXARO Bangalore Launch Film">
-        <img src="assets/animations/muxaro-bangalore-launch-poster.jpg" alt="MUXARO Bangalore Launch Film Poster" width="100%" />
-      </a><br />
-      <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-bangalore-launch-web.mp4"><strong>▶ Play / Download <code>muxaro-bangalore-launch-web.mp4</code> (11.4 MB)</strong></a>
-    </td>
-    <td width="50%" align="center">
-      <strong>Berhampur Launch Edition (1080p Web Master)</strong><br />
-      <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-berhampur-launch-web.mp4" title="Watch MUXARO Berhampur Launch Film">
-        <img src="assets/animations/muxaro-berhampur-launch-poster.jpg" alt="MUXARO Berhampur Launch Film Poster" width="100%" />
-      </a><br />
-      <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-berhampur-launch-web.mp4"><strong>▶ Play / Download <code>muxaro-berhampur-launch-web.mp4</code> (10.4 MB)</strong></a>
-    </td>
-  </tr>
-</table>
-
-<p align="center">
-  <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-film-en-web.mp4" title="Watch MUXARO Studio Product Film (English &amp; हिन्दी)">
-    <img src="assets/animations/muxaro-v3-demo.gif" alt="MUXARO Apple Editorial Workbench, Video Studio, Neural Cutout & ReAct Copilot Preview" width="880" />
+<p>
+  <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/assets/animations/muxaro-product-film-4k-en.mp4" title="Watch MUXARO 4K Product Film (English)">
+    <img src="apps/web/public/film/muxaro-film-poster.jpg" alt="MUXARO 4K Product Film Poster — Click to Play" width="880" />
   </a>
 </p>
 
-| Brand &amp; Product Video Asset | Edition / Resolution | Size | Watch / Stream |
+<p>
+  <a href="https://github.com/SubhransuNayak007/muxaro/raw/main/assets/animations/muxaro-product-film-4k-en.mp4">
+    <strong>▶ Play <code>muxaro-product-film-4k-en.mp4</code> (4K UHD · H.264 · 66.0 MB)</strong>
+  </a>
+</p>
+
+| Product Film | Edition / Resolution | Size | Watch / Stream |
 | :--- | :---: | :---: | :--- |
-| **Bangalore Launch Brand Film** *(Latest)* | `1080p H.264` · Web | `11.4 MB` | [**▶ Play `muxaro-bangalore-launch-web.mp4`**](https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-bangalore-launch-web.mp4) |
-| **Berhampur Launch Brand Film** *(Latest)* | `1080p H.264` · Web | `10.4 MB` | [**▶ Play `muxaro-berhampur-launch-web.mp4`**](https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-berhampur-launch-web.mp4) |
-| **Homepage Product Film (English)** | `1080p H.264` · `EN/HI` Subs | `14.2 MB` | [**▶ Play `muxaro-film-en-web.mp4`**](https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-film-en-web.mp4) |
-| **Homepage Product Film (हिन्दी)** | `1080p H.264` · `HI/EN` Subs | `14.2 MB` | [**▶ Play `muxaro-film-web.mp4`**](https://github.com/SubhransuNayak007/muxaro/raw/main/apps/web/public/film/muxaro-film-web.mp4) |
-| **Flagship Studio Cut** | `1920 × 1080` · `60 fps` | `5.51 MB` | [**▶ Play `muxaro-v3-film.mp4`**](https://github.com/SubhransuNayak007/muxaro/releases/download/v3.0.0/muxaro-v3-film.mp4) |
+| **MUXARO Flagship Product Film (English)** | `4K UHD H.264` · `EN` | `66.0 MB` | [**▶ Play `muxaro-product-film-4k-en.mp4`**](https://github.com/SubhransuNayak007/muxaro/raw/main/assets/animations/muxaro-product-film-4k-en.mp4) |
 
 </div>
 
@@ -305,7 +288,7 @@ muxaro/
 │   ├── shared/             # Common types & utilities
 │   └── source-adapters/    # Compliant URL inspection adapters
 ├── assets/
-│   ├── animations/         # muxaro-v3-film.mp4 (1080p60), muxaro-v3-promo.mp4, muxaro-v3-demo.gif
+│   ├── animations/         # muxaro-product-film-4k-en.mp4 (4K UHD H.264 flagship film)
 │   ├── branding/           # muxaro-hero-v3.svg, muxaro-logo.svg, mark SVGs
 │   ├── diagrams/           # architecture.svg, database.svg, media-pipeline.svg
 │   └── screenshots/        # Fresh 1280x800 Studio UI captures across core tools & mobile

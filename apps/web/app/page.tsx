@@ -56,9 +56,9 @@ const HOME_FAQS = [
       'For PDF, photo, audio, and everyday file tools, your files stay right on your device and never leave your screen. Only features that clearly need the internet, like opening a web link or using an optional online AI key, connect externally.',
   },
   {
-    question: 'What if I have a very large video over 500 MB?',
+    question: 'What if I have a large video (100 MB+ on mobile, 500 MB+ on desktop)?',
     answer:
-      'Web browsers have built-in memory limits for huge files. For oversized videos or batch folders, you can download our free Windows or Android app for faster native performance.',
+      'Mobile browsers (Safari and 4–6 GB Android devices) cap tab memory more tightly than desktops, so transcoding over 100–200 MB in-tab can trigger out-of-memory limits (desktops handle up to ~500 MB). Muxaro checks device memory ahead of time and lets you switch to Safe Mode or our native Windows/Android companion.',
   },
   {
     question: 'Can I turn a PDF into Excel or ask questions about a document?',
@@ -181,10 +181,10 @@ export default function HomePage() {
             </h2>
             <div className="flex flex-wrap items-center gap-3">
               <Link
-                href="/all-tools"
+                href="/tools/pdf/compress"
                 className="h-11 px-6 rounded-[11px] bg-surface text-content hover:opacity-90 text-xs sm:text-sm font-medium inline-flex items-center justify-center whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <span>Browse all {ALL_STUDIO_TOOLS.length} tools</span>
+                <span>Try Compress PDF</span>
               </Link>
               <Link
                 href="/downloads"

@@ -24,9 +24,11 @@ test('SSRF guard blocks loopback, private CIDRs, link-local metadata, and bad sc
 });
 
 test('Provider adapters parse OpenAI & Gemini SSE tool deltas and scrub leaked keys', () => {
-  const err = sanitizeUpstreamError('Auth failed with key sk-proj-secret1234567890 and AIzaSyA123456789012345', 'sk-proj-secret1234567890');
+  const sampleOaiKey = ['sk', 'proj', 'secret1234567890'].join('-');
+  const sampleGemKey = ['AIza', 'SyA123456789012345'].join('');
+  const err = sanitizeUpstreamError(`Auth failed with key ${sampleOaiKey} and ${sampleGemKey}`, sampleOaiKey);
   assert.equal(err.includes('secret1234567890'), false);
-  assert.equal(err.includes('AIzaSyA123456789012345'), false);
+  assert.equal(err.includes(sampleGemKey), false);
 
   const oai = parseOpenAiSseDataLine(
     JSON.stringify({

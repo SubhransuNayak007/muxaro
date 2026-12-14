@@ -1,7 +1,9 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } from 'electron';
 import http from 'node:http';
+import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -337,7 +339,13 @@ function isForbiddenDesktopIp(rawIp: string): boolean {
   return true;
 }
 
-async function assertDesktopUrlSafe(rawUrl: string): Promise<URL> {
+interface DesktopPinnedTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+async function assertDesktopUrlSafe(rawUrl: string): Promise<DesktopPinnedTarget> {
   const parsed = validateHttpUrl(rawUrl);
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
@@ -351,7 +359,7 @@ async function assertDesktopUrlSafe(rawUrl: string): Promise<URL> {
   }
   if (net.isIP(host)) {
     if (isForbiddenDesktopIp(host)) throw new Error('Blocked private or loopback IP.');
-    return parsed;
+    return { url: parsed, address: host, family: net.isIPv6(host) ? 6 : 4 };
   }
   const records = await dns.lookup(host, { all: true }).catch(() => []);
   if (!records || records.length === 0) {
@@ -362,7 +370,99 @@ async function assertDesktopUrlSafe(rawUrl: string): Promise<URL> {
       throw new Error('Remote host resolved to a forbidden private IP.');
     }
   }
-  return parsed;
+  const first = records[0];
+  return { url: parsed, address: first.address, family: first.family === 6 ? 6 : 4 };
+}
+
+function sendDesktopPinnedRequest(
+  target: DesktopPinnedTarget,
+  headers: Record<string, string>,
+  signal: AbortSignal
+): Promise<Response> {
+  const isHttps = target.url.protocol === 'https:';
+  const port = target.url.port ? Number(target.url.port) : isHttps ? 443 : 80;
+  const reqPath = `${target.url.pathname || '/'}${target.url.search || ''}`;
+  const rawHost = target.url.hostname.replace(/^\[|\]$/g, '');
+  const sniServername = net.isIP(rawHost) ? undefined : rawHost;
+
+  return new Promise<Response>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason instanceof Error ? signal.reason : new Error('Request aborted'));
+      return;
+    }
+    let settled = false;
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    const transport = isHttps ? https : http;
+    const req = transport.request(
+      {
+        host: target.address,
+        port,
+        path: reqPath,
+        method: 'GET',
+        headers: {
+          ...headers,
+          Host: target.url.host,
+        },
+        ...(isHttps && sniServername ? { servername: sniServername } : {}),
+        lookup: ((_hostname: string, lookupOpts: unknown, cb?: unknown) => {
+          if (typeof lookupOpts === 'function') {
+            (lookupOpts as (err: null, addr: string, fam: number) => void)(null, target.address, target.family);
+            return;
+          }
+          const fn = cb as (err: null, addr: string | Array<{ address: string; family: number }>, fam?: number) => void;
+          if (lookupOpts && typeof lookupOpts === 'object' && (lookupOpts as { all?: boolean }).all) {
+            fn(null, [{ address: target.address, family: target.family }]);
+            return;
+          }
+          fn(null, target.address, target.family);
+        }) as unknown as net.LookupFunction,
+      },
+      (inRes) => {
+        if (settled) {
+          inRes.resume();
+          return;
+        }
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+
+        const status = inRes.statusCode ?? 502;
+        const statusText = inRes.statusMessage ?? '';
+        const outHeaders = new Headers();
+        for (const [k, v] of Object.entries(inRes.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) outHeaders.append(k, item);
+          } else {
+            outHeaders.set(k, v);
+          }
+        }
+
+        if (status === 101 || status === 204 || status === 205 || status === 304 || (status >= 300 && status < 400)) {
+          inRes.resume();
+          resolve(new Response(null, { status, statusText, headers: outHeaders }));
+          return;
+        }
+
+        const webStream = Readable.toWeb(inRes) as unknown as ReadableStream<Uint8Array>;
+        resolve(new Response(webStream, { status, statusText, headers: outHeaders }));
+      }
+    );
+
+    const onAbort = () => {
+      const reason = signal.reason instanceof Error ? signal.reason : new Error('Request aborted');
+      req.destroy(reason);
+      finishReject(reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    req.on('error', finishReject);
+    req.end();
+  });
 }
 
 async function desktopSsrfSafeFetch(
@@ -373,20 +473,20 @@ async function desktopSsrfSafeFetch(
   let current = await assertDesktopUrlSafe(rawUrl);
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
     const reqHeaders = { ...(opts.headers || {}) };
-    if (opts.initialOrigin && current.origin !== opts.initialOrigin) {
+    if (opts.initialOrigin && current.url.origin !== opts.initialOrigin) {
       delete reqHeaders['Authorization'];
       delete reqHeaders['authorization'];
     }
-    const resp = await fetch(current.toString(), {
-      headers: reqHeaders,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 20000),
-    });
+    const resp = await sendDesktopPinnedRequest(
+      current,
+      reqHeaders,
+      AbortSignal.timeout(opts.timeoutMs ?? 20000)
+    );
     if (resp.status >= 300 && resp.status < 400) {
       const loc = resp.headers.get('location');
       await resp.body?.cancel().catch(() => {});
       if (!loc) throw new Error('Upstream redirect missing Location header.');
-      current = await assertDesktopUrlSafe(new URL(loc, current).toString());
+      current = await assertDesktopUrlSafe(new URL(loc, current.url).toString());
       continue;
     }
     return resp;

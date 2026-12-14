@@ -27,6 +27,7 @@ import {
 import { executeUnifiedModelTurn, getSavedAiMode } from '@/lib/ai/model-router';
 import { getBrowserOfflineWhisper } from '@/lib/ai/speech-engine';
 import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
+import { assessDeviceMemoryGuardrail } from '@/lib/media/processing-capabilities';
 import { removeBackgroundOp } from '@/lib/image/image-worker-ops';
 import { saveOrShareArtifact } from '@/lib/native-bridge';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
@@ -157,6 +158,7 @@ export default function VideoStudioShell() {
   // Premiere Timeline Mode
   const [toolMode, setToolMode] = useState<TimelineToolMode>('select');
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [memoryGuardrailMsg, setMemoryGuardrailMsg] = useState<string | null>(null);
 
   // Studio Inspector Active Panel
   const [activePanel, setActivePanel] = useState<VideoToolPanel>('agent');
@@ -337,6 +339,10 @@ export default function VideoStudioShell() {
     if (!incoming.length) return;
     setErrorMsg(null);
     setResult(null);
+
+    const incomingTotalBytes = incoming.reduce((sum, f) => sum + f.size, 0);
+    const guardrail = assessDeviceMemoryGuardrail(incomingTotalBytes, 'ffmpeg');
+    setMemoryGuardrailMsg(guardrail.level === 'warn' ? guardrail.message : null);
 
     const newAssets: MediaSourceAsset[] = [];
     const newAudioFlags: Record<string, boolean> = {};
@@ -1464,6 +1470,21 @@ export default function VideoStudioShell() {
 
       {/* Premiere Pro 4-Quadrant Upper Studio + Full-Width Lower Multi-Track Timeline */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden border-t border-line/70 bg-surface-elevated/20">
+        {memoryGuardrailMsg && (
+          <div
+            role="status"
+            className="mx-3 mt-2 rounded-xl border border-warning/30 bg-warning-bg px-3.5 py-2 text-xs text-warning flex items-center justify-between gap-3 shrink-0"
+          >
+            <span>{memoryGuardrailMsg}</span>
+            <button
+              type="button"
+              onClick={() => setMemoryGuardrailMsg(null)}
+              className="font-semibold hover:underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {/* Upper Studio Quadrant Row */}
         <div className="flex-1 min-h-0 flex overflow-hidden">
           {/* Desktop Vertical Icon Navigation Rail */}

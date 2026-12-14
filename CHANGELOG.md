@@ -26,8 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Updated `zod` (`^4.6.7`), `drizzle-orm` (`^0.45.4`), `electron` (`^45.7.0`), and added `pnpm-workspace.yaml` / npm `overrides` (`cross-spawn`, `tar`, `minimatch`, `glob`, `esbuild`, `css-what`) so `npm audit` and `pnpm audit` pass with `0` vulnerabilities across all workspace apps and packages.
   - Switched `Cross-Origin-Embedder-Policy` to `credentialless` (`next.config.mjs`, `public/_headers`) so `SharedArrayBuffer` remains active alongside HuggingFace/jsDelivr WASM model fetches.
   - Hardened `apps/api/src/routes/tunnel.ts` (`ssrfSafeFetch` options), `apps/api/src/routes/uploads.ts` (`validateSafePath`, `MAX_MULTIPART_PARTS = 10_000`), and Next.js `/api/v1/*` rate-limit headers (`resetAfterSec`).
-- **GitHub Home Alignment &amp; Brand Films:**
-  - Updated `assets/branding/muxaro-hero-v3.svg` and refreshed `assets/screenshots/*` (`homepage.png`, `bento-workbench.png`, `media-studio.png`, `mobile-studio.png`) to match the Apple Editorial Workbench UI, plus added direct `README.md` showcase links for the latest 1080p web brand films (`muxaro-bangalore-launch-web.mp4`, `muxaro-berhampur-launch-web.mp4`, `muxaro-film-en-web.mp4`).
+- **GitHub Home Alignment, Security Remediation &amp; 4K Product Film:**
+  - Updated `assets/branding/muxaro-hero-v3.svg` and refreshed `assets/screenshots/*` (`homepage.png`, `bento-workbench.png`, `media-studio.png`, `mobile-studio.png`) to match the Apple Editorial Workbench UI, showcasing the single flagship 4K English product film (`assets/animations/muxaro-product-film-4k-en.mp4`).
+  - Eliminated remaining CodeQL SSRF and URL/entity-decoding findings via IP-pinned `ssrfSafeNodeRequest` / `sendDesktopPinnedRequest` (`apps/web/lib/ai/server/ssrf-guard.ts`, `apps/web/app/api/v1/media/{download,mux}/route.ts`, `apps/web/lib/platform-extractors.ts`, `apps/web/lib/social/post-fetch.ts`, `apps/api/src/routes/analyse.ts`, `apps/desktop/src/main.ts`), aligned `apps/media-worker/src/__tests__/server.test.ts` scratch directory isolation, and removed synthetic secret false positives for Trivy (`apps/web/lib/ai/suggestions.ts`, `SecuritySchemaDevPanel.tsx`, `.github/gitleaks.toml`, `.trivyignore.yaml`).
 
 ---
 

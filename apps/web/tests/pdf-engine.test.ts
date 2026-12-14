@@ -27,13 +27,13 @@ import { extractRawPdfBuffers } from '../lib/pdf/pdf-browser.ts';
 import { formatOcrOutputAs, type OcrPageOutput } from '../lib/pdf/ocr-engine.ts';
 import { classifyPdfFont } from '../lib/pdf/font-matcher.ts';
 
-test('Tools catalog contains 14 Video tools and 38 PDF tools (52 total)', () => {
-  assert.equal(CREATOR_TOOLS_CATALOG.length, 14);
-  assert.equal(PDF_TOOLS_CATALOG.length, 38);
-  assert.equal(ALL_STUDIO_TOOLS.length, 52);
+test('Tools catalog contains 20 Creator/Video tools, 48 PDF tools, and 637 total tools', () => {
+  assert.equal(CREATOR_TOOLS_CATALOG.length, 20);
+  assert.equal(PDF_TOOLS_CATALOG.length, 48);
+  assert.equal(ALL_STUDIO_TOOLS.length, 637);
 
   const hrefs = new Set(ALL_STUDIO_TOOLS.map((t) => t.href));
-  assert.equal(hrefs.size, 52, 'All 52 tool routes must be unique');
+  assert.equal(hrefs.size, ALL_STUDIO_TOOLS.length, 'All studio tool routes must be unique');
 });
 
 test('parsePageRange handles ranges, odd/even, last, and invalid tokens', () => {
