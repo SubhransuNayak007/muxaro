@@ -102,7 +102,13 @@ export class FFmpegEngine {
         wasmURL: wasmBlob,
       });
       this.isLoaded = true;
-      this.loadedFrom = typeof window !== 'undefined' && config?.wasmURL ? 'local' : 'cdn';
+      this.loadedFrom = config?.wasmURL
+        ? 'local'
+        : localCore.startsWith('http://127.0.0.1') ||
+          localCore.startsWith('http://localhost') ||
+          localCore.startsWith('/')
+          ? 'local'
+          : 'cdn';
       return this.loadedFrom;
     } catch (loadErr) {
       this.isLoaded = false;

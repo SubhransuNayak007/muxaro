@@ -291,10 +291,8 @@ export function redactSensitiveData(value: unknown, depth: number = 0): unknown 
  * Extracts normalized client IP from a Fastify request safely.
  */
 export function extractClientIp(request: FastifyRequest): string {
-  const xff = request.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim().length > 0 && process.env.TRUST_PROXY === 'true') {
-    return xff.split(',')[0].trim();
-  }
+  // Fastify's request.ip is derived from configured trusted proxies.
+  // Do not parse X-Forwarded-For directly; clients can forge that header.
   return request.ip || request.socket?.remoteAddress || '127.0.0.1';
 }
 

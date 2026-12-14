@@ -1,17 +1,11 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import HomeWorkspace from '@/components/HomeWorkspace';
-
-const HomeInteractiveBento = dynamic(() => import('@/components/HomeInteractiveBento'));
-import {
-  LocalArchitectureBand,
-  LiveWorkspaceStrip,
-  StudioCraftShowcases,
-} from '@/components/HomeWorkbenchSections';
-import { HomeHeroCopy, HomeHeroSuitePills } from '@/components/HomeHeroHeader';
+import HeroInteractiveStage from '@/components/HeroInteractiveStage';
+import HomeAppleShowcase from '@/components/HomeAppleShowcase';
+import { HomeHeroCopy } from '@/components/HomeHeroHeader';
 import {
   constructMetadata,
   buildToolSoftwareAppJsonLd,
@@ -21,71 +15,67 @@ import {
 import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 
 export const metadata: Metadata = constructMetadata({
-  title: `Muxaro Tools — ${ALL_STUDIO_TOOLS.length} Free Browser PDF, Video, Image & Dev Tools`,
-  description:
-    `Run ${ALL_STUDIO_TOOLS.length} free browser-local tools on Muxaro Tools: PDF editor & compression, video/audio studio, AI background remover, developer tools, and offline Copilot with zero ads.`,
+  title: `Muxaro — Free Private PDF, Video, Photo & Everyday File Tools`,
+  description: `Shrink PDFs, trim videos, remove photo backgrounds, and convert files right in your browser. ${ALL_STUDIO_TOOLS.length} free tools with no sign-up and no ads.`,
   path: '/',
   keywords: [
     'muxaro',
     'muxaro tools',
-    'muxaro studio',
-    'free online browser tools',
-    'private browser pdf tools',
-    'local ai assistant webgpu',
-    '8k video downloader',
-    'discord 10mb video compressor',
-    'lossless video trimmer browser',
-    'ocr searchable pdf',
+    'free pdf compressor',
+    'private pdf tools',
+    'merge split sign pdf',
+    'video compressor 10mb',
+    'remove image background free',
+    'pdf to excel converter',
   ],
 });
 
 const HOME_STEPS = [
   {
-    name: 'Paste a URL, prompt, or drop any file',
-    text: 'Enter a media link up to 8K, ask Muxaro AI, or drop PDF, MP4, MP3, PNG, JSON, CSV, or ZIP files.',
+    name: 'Drop any file or pick a task',
+    text: 'Drop a PDF, video, photo, audio clip, Word doc, or spreadsheet right onto the page.',
   },
   {
-    name: 'Run locally in browser memory',
-    text: 'PDF, Image, Audio, Text, Archive, Pyodide Python, and Tier-1 Video tools run with zero server uploads.',
+    name: 'Finish your edit right on your device',
+    text: 'Your file is processed directly inside your browser without waiting for uploads.',
   },
   {
-    name: 'Save or chain outputs',
-    text: 'Download results directly or pass outputs across Copilot, PDF Reader, and Batch Workflows.',
+    name: 'Save or keep going',
+    text: 'Download your finished file immediately, or send it straight into another tool.',
   },
 ];
 
 const HOME_FAQS = [
   {
-    question: 'What is Muxaro Tools and how many tools are included?',
-    answer: `Muxaro Tools is an ad-free, local-first browser workbench featuring ${ALL_STUDIO_TOOLS.length} tools across PDF editing, media compression, audio DAW, image optimization, developer/data utilities, calculators, and Copilot.`,
+    question: 'Do I need an account or subscription to use Muxaro?',
+    answer: `No. All ${ALL_STUDIO_TOOLS.length} tools are completely free with no sign-up, no watermarks, no daily limits, and no ads.`,
   },
   {
-    question: 'Which Muxaro tools run 100% offline in browser memory?',
+    question: 'Are my files uploaded to a server?',
     answer:
-      'All PDF Studio engines, Image Studio, Audio DAW, Dev/Data/Design/Calculator tools, and Pyodide Python run completely offline via WebAssembly. Remote URL stream fetching and optional BYO API AI keys make external requests only when invoked.',
+      'For PDF, photo, audio, and everyday file tools, your files stay right on your device and never leave your screen. Only features that clearly need the internet, like opening a web link or using an optional online AI key, connect externally.',
   },
   {
-    question: 'What are the browser memory limits and desktop companion benefits?',
+    question: 'What if I have a very large video over 500 MB?',
     answer:
-      'Browser tabs cap WebAssembly heaps around 2 GB RAM and cold-cache large engines (like FFmpeg.wasm or WebGPU models) on first use. For files over 500 MB or native speed, install the optional Windows x64 or Android builds.',
+      'Web browsers have built-in memory limits for huge files. For oversized videos or batch folders, you can download our free Windows or Android app for faster native performance.',
   },
   {
-    question: 'How does Muxaro Copilot work with or without API keys?',
+    question: 'Can I turn a PDF into Excel or ask questions about a document?',
     answer:
-      'Copilot converts PDF to Excel, creates .xlsx sheets, plans multi-phase PDF edits, and executes Python offline with zero API keys. You can also connect Ollama/LM Studio locally or bring your own Gemini, OpenAI, Anthropic, OpenRouter, or Groq key.',
+      'Yes. You can convert PDF tables into clean Excel spreadsheets right away, or use the built-in Assistant to summarize, clean up, and organize your files without any API key.',
   },
 ];
 
 export default function HomePage() {
   const webAppJsonLd = buildToolSoftwareAppJsonLd({
-    name: `Muxaro Tools — ${ALL_STUDIO_TOOLS.length} Local-First PDF, Media & Copilot Studios`,
-    description:
-      `${ALL_STUDIO_TOOLS.length} local-first PDF, video, audio, image, developer, data, and utility tools paired with MUXARO Copilot.`,
+    name: `Muxaro — ${ALL_STUDIO_TOOLS.length} Free Private File Tools`,
+    description: `${ALL_STUDIO_TOOLS.length} free tools for PDFs, videos, photos, audio, and spreadsheets, processed directly on your device.`,
     path: '/',
     features: [
-      `${ALL_STUDIO_TOOLS.length} tools organized across unified studios`,
-      '100% Offline WebAssembly engines for PDF, Image, Audio, and Dev suites',
-      'Offline-first Copilot for Excel, multi-phase PDF workflows, Pyodide sandbox, and API/local models',
+      `${ALL_STUDIO_TOOLS.length} free tools organized by everyday tasks`,
+      'Private on-device processing for PDFs, photos, audio, and everyday files',
+      'Built-in AI assistant and free desktop and mobile companions',
     ],
   });
 
@@ -116,66 +106,94 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
       />
 
-      {/* Calm iOS Minimalist Hero + Liquid Glass Instrument */}
-      <section className="w-full pt-10 pb-10 sm:pt-16 sm:pb-12 muxaro-glass-stage">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
+      {/* Stage 1: Painterly Sky Canvas + Minimal Hero + Peeking Dark Studio Window */}
+      <section className="home-hero-stage relative overflow-hidden">
+        <div aria-hidden="true" className="muxaro-hero-sky">
+          <picture>
+            <source srcSet="/visuals/hero-clouds-canvas.webp" type="image/webp" />
+            <img src="/visuals/hero-clouds-canvas.jpg" alt="" />
+          </picture>
+        </div>
+        <div aria-hidden="true" className="muxaro-paper-grain" />
+
+        <div className="relative z-10 max-w-[1100px] w-full mx-auto px-5 sm:px-6 space-y-6">
           <HomeHeroCopy />
+          <HomeWorkspace />
+        </div>
 
-          <div className="max-w-3xl mx-auto">
-            <div className="mac-glass-box rounded-[26px] p-1.5 sm:p-2">
-              <div className="rounded-[20px] border border-black/[0.08] dark:border-white/[0.08] bg-[#FCF9F2] dark:bg-[#11131B] p-3.5 sm:p-5">
-                <HomeWorkspace />
-              </div>
-            </div>
-          </div>
-
-          <HomeHeroSuitePills />
+        <div className="relative z-10 max-w-[1060px] w-full mx-auto px-5 sm:px-6 mt-9 sm:mt-11">
+          <HeroInteractiveStage />
         </div>
       </section>
 
-      {/* Conditional Live Pinned & Recent Session Strip (hidden until real user usage) */}
-      <LiveWorkspaceStrip />
+      {/* Stage 2 & 3: Everyday Workflows + Verifiable On-Device Proof */}
+      <HomeAppleShowcase />
 
-      {/* Flagship Five-Engine Bento Showcase */}
-      <StudioCraftShowcases />
-
-      {/* Interactive Card-Driven Playgrounds & Tabbed Studio Matrix (Zero Text Slop) */}
-      <HomeInteractiveBento />
-
-      {/* Privacy, Browser Memory Limit & Companion App Advantage */}
-      <LocalArchitectureBand />
-
-      {/* Compact Structured FAQ */}
+      {/* Stage 4: Dark Editorial FAQ & Closing CTA Band (transitions smoothly into dark footer) */}
       <section
-        className="muxaro-cv-section max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-line space-y-4"
+        className="w-full bg-cinema text-cinema-ink border-t border-cinema-border py-20 sm:py-28"
         aria-labelledby="home-faq-heading"
       >
-        <div className="flex items-baseline justify-between gap-4">
-          <h2
-            id="home-faq-heading"
-            className="text-lg font-display font-medium text-content tracking-[-0.02em]"
-          >
-            Quick Answers
-          </h2>
-          <Link href="/docs" className="text-xs font-semibold text-brand hover:underline">
-            Docs ↗
-          </Link>
-        </div>
-        <div className="ios-glass-card rounded-[20px] divide-y divide-line overflow-hidden">
-          {HOME_FAQS.map((item) => (
-            <details key={item.question} className="group px-5 py-3.5">
-              <summary className="flex items-center justify-between gap-4 cursor-pointer list-none text-xs sm:text-sm font-semibold text-content select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
-                <span>{item.question}</span>
-                <ChevronDown
-                  className="w-4 h-4 text-content-tertiary shrink-0 transition-transform duration-200 group-open:rotate-180"
-                  aria-hidden="true"
-                />
-              </summary>
-              <p className="mt-2 text-xs text-content-secondary leading-relaxed max-w-3xl">
-                {item.answer}
+        <div className="max-w-[1150px] mx-auto px-5 sm:px-6 space-y-20 sm:space-y-24">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+            <div className="lg:col-span-4 space-y-4">
+              <p className="text-xs font-medium text-cinema-muted">Questions</p>
+              <h2
+                id="home-faq-heading"
+                className="font-serif font-normal text-3xl sm:text-[42px] leading-[1.1] tracking-[-0.025em] text-cinema-ink"
+              >
+                <span className="block">A few things</span>
+                <span className="block text-cinema-muted">to know.</span>
+              </h2>
+              <p className="text-sm text-cinema-muted leading-[1.6] max-w-[32ch]">
+                Clear answers about privacy, file sizes, and working offline.
               </p>
-            </details>
-          ))}
+              <Link
+                href="/docs"
+                className="inline-flex items-center gap-1 text-xs font-medium text-cinema-ink underline underline-offset-4 decoration-cinema-border hover:opacity-85 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded pt-1"
+              >
+                <span>Help &amp; guides</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="lg:col-span-8 border-t border-b border-cinema-border divide-y divide-cinema-border">
+              {HOME_FAQS.map((item) => (
+                <details key={item.question} className="group py-5">
+                  <summary className="list-none cursor-pointer flex items-center justify-between gap-4 text-[15px] sm:text-base font-medium text-cinema-ink select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded py-1">
+                    <span>{item.question}</span>
+                    <Plus
+                      className="w-4 h-4 text-cinema-muted shrink-0 transition-transform duration-200 group-open:rotate-45 motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <p className="mt-3 text-sm text-cinema-muted leading-[1.65] max-w-[66ch]">
+                    {item.answer}
+                  </p>
+                </details>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-16 border-t border-cinema-border space-y-6">
+            <h2 className="font-serif font-normal text-4xl sm:text-6xl leading-[1.06] tracking-[-0.03em] text-cinema-ink max-w-2xl">
+              Every tool, ready when you are.
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/all-tools"
+                className="h-11 px-6 rounded-[11px] bg-surface text-content hover:opacity-90 text-xs sm:text-sm font-medium inline-flex items-center justify-center whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <span>Browse all {ALL_STUDIO_TOOLS.length} tools</span>
+              </Link>
+              <Link
+                href="/downloads"
+                className="h-11 px-5 rounded-[11px] border border-cinema-border bg-cinema-elevated hover:border-line-hover text-cinema-ink text-xs sm:text-sm font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <span>Get Desktop &amp; Android</span>
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
     </div>

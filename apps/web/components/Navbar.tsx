@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   ArrowUpRight,
   AudioLines,
@@ -20,7 +20,7 @@ import {
   Home,
   Image as ImageIcon,
   Info,
-  MoreVertical,
+  Menu,
   Palette,
   Settings,
   Share2,
@@ -31,148 +31,94 @@ import {
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { EcoModeToggle } from '@/components/EcoModeToggle';
 import { useLocale } from '@/components/LocaleContext';
 import { DooSearchIcon } from '@/components/icons/DooIcons';
-import {
-  AdaptiveGlassButton,
-  AdaptiveGlassTabs,
-} from '@/components/glass/AdaptiveGlass';
 import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
-import {
-  ALL_STUDIO_TOOLS,
-  AUDIO_SIGNALS_CATALOG,
-  AUDIO_TOOLS_CATALOG,
-  CALC_TOOLS_CATALOG,
-  CREATOR_TOOLS_CATALOG,
-  DATA_TOOLS_CATALOG,
-  DESIGN_TOOLS_CATALOG,
-  DEV_TOOLS_CATALOG,
-  IMAGE_EXTRA_CATALOG,
-  IMAGE_TOOLS_CATALOG,
-  PDF_EXTRA_CATALOG,
-  PDF_TOOLS_CATALOG,
-  SOCIAL_TOOLS_CATALOG,
-  TEXT_TOOLS_CATALOG,
-  UTILITIES_TOOLS_CATALOG,
-  UTILITY_EXTRA_CATALOG,
-} from '@/lib/tools-catalog';
-
 interface MobileCategoryEntry {
   id: string;
   label: string;
   href: string;
-  count: number;
+  defaultCount: number;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const MOBILE_TOOL_CATEGORIES: ReadonlyArray<MobileCategoryEntry> = [
-  {
-    id: 'video',
-    label: 'Video',
-    href: '/tools?section=video',
-    count: CREATOR_TOOLS_CATALOG.length,
-    icon: Film,
-  },
-  {
-    id: 'pdf',
-    label: 'PDF',
-    href: '/tools/pdf',
-    count: PDF_TOOLS_CATALOG.length + PDF_EXTRA_CATALOG.length,
-    icon: FileText,
-  },
-  {
-    id: 'audio',
-    label: 'Audio',
-    href: '/tools?section=audio',
-    count: AUDIO_TOOLS_CATALOG.length + AUDIO_SIGNALS_CATALOG.length,
-    icon: AudioLines,
-  },
-  {
-    id: 'image',
-    label: 'Images',
-    href: '/tools/image',
-    count: IMAGE_TOOLS_CATALOG.length + IMAGE_EXTRA_CATALOG.length,
-    icon: ImageIcon,
-  },
-  {
-    id: 'resume',
-    label: 'Resume & ATS',
-    href: '/tools/ats-checker',
-    count: 2,
-    icon: Briefcase,
-  },
-  {
-    id: 'dev',
-    label: 'Developer',
-    href: '/tools/dev/http-client',
-    count: DEV_TOOLS_CATALOG.length,
-    icon: Code2,
-  },
-  {
-    id: 'data',
-    label: 'Data & JSON',
-    href: '/tools/data/json-studio',
-    count: DATA_TOOLS_CATALOG.length,
-    icon: Database,
-  },
-  {
-    id: 'design',
-    label: 'Design & Color',
-    href: '/tools/design/color-tools',
-    count: DESIGN_TOOLS_CATALOG.length,
-    icon: Palette,
-  },
-  {
-    id: 'text',
-    label: 'Writing & Text',
-    href: '/tools/text/markdown-editor',
-    count: TEXT_TOOLS_CATALOG.length,
-    icon: Type,
-  },
-  {
-    id: 'calc',
-    label: 'Calculators',
-    href: '/tools/calculators/compound-interest',
-    count: CALC_TOOLS_CATALOG.length,
-    icon: Calculator,
-  },
-  {
-    id: 'social',
-    label: 'Social & Bio',
-    href: '/tools/one-link',
-    count: SOCIAL_TOOLS_CATALOG.length,
-    icon: Share2,
-  },
-  {
-    id: 'utilities',
-    label: 'Utilities',
-    href: '/tools/utilities',
-    count: Math.max(
-      1,
-      UTILITIES_TOOLS_CATALOG.length + UTILITY_EXTRA_CATALOG.length - 2
-    ),
-    icon: Wrench,
-  },
+  { id: 'video', label: 'Video', href: '/tools?section=video', defaultCount: 38, icon: Film },
+  { id: 'pdf', label: 'PDF', href: '/tools/pdf', defaultCount: 80, icon: FileText },
+  { id: 'audio', label: 'Audio', href: '/tools?section=audio', defaultCount: 18, icon: AudioLines },
+  { id: 'image', label: 'Images', href: '/tools/image', defaultCount: 86, icon: ImageIcon },
+  { id: 'resume', label: 'Resume & ATS', href: '/tools/ats-checker', defaultCount: 2, icon: Briefcase },
+  { id: 'dev', label: 'Developer', href: '/tools/dev/http-client', defaultCount: 95, icon: Code2 },
+  { id: 'data', label: 'Data & JSON', href: '/tools/data/json-studio', defaultCount: 54, icon: Database },
+  { id: 'design', label: 'Design & Color', href: '/tools/design/color-tools', defaultCount: 24, icon: Palette },
+  { id: 'text', label: 'Writing & Text', href: '/tools/text/markdown-editor', defaultCount: 28, icon: Type },
+  { id: 'calc', label: 'Calculators', href: '/tools/calculators/compound-interest', defaultCount: 63, icon: Calculator },
+  { id: 'social', label: 'Social & Bio', href: '/tools/one-link', defaultCount: 12, icon: Share2 },
+  { id: 'utilities', label: 'Utilities', href: '/tools/utilities', defaultCount: 60, icon: Wrench },
 ];
 
-export default function Navbar() {
+export default function Navbar({
+  toolCount = 634,
+  categoryCounts,
+}: {
+  toolCount?: number;
+  categoryCounts?: Record<string, number>;
+} = {}) {
   const pathname = usePathname() || '/';
-  const router = useRouter();
   const { t } = useLocale();
 
   const headerRef = useRef<HTMLElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const isHome = pathname === '/';
+  const [homeScrolled, setHomeScrolled] = useState<boolean>(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(false);
   const [mobileAllToolsExpanded, setMobileAllToolsExpanded] = useState<boolean>(false);
   const [portalMounted, setPortalMounted] = useState<boolean>(false);
 
   useEffect(() => {
+    if (!isHome || typeof window === 'undefined') {
+      setHomeScrolled(false);
+      return;
+    }
+    const onScroll = () => setHomeScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [isHome]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
     setPortalMounted(true);
   }, []);
 
+  const openMobileSheet = useCallback(() => {
+    if (!portalMounted) setPortalMounted(true);
+    setMobileSheetOpen(true);
+  }, [portalMounted]);
+
+  const closeMobileSheet = useCallback((restoreFocus = true) => {
+    if (typeof document !== 'undefined') {
+      const overlay = document.getElementById('mobile-fullpage-menu');
+      const active = document.activeElement as HTMLElement | null;
+      if (overlay && active && overlay.contains(active)) {
+        active.blur();
+      }
+    }
+    setMobileSheetOpen(false);
+    if (restoreFocus && typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        menuTriggerRef.current?.focus();
+      });
+    }
+  }, []);
+
+  const openMobileSearch = useCallback(() => {
+    closeMobileSheet(false);
+    window.dispatchEvent(new CustomEvent('muxaro:open-command'));
+  }, [closeMobileSheet]);
+
   const navLinks = React.useMemo(
     () => [
-      { href: '/', label: t.navStudio },
       { href: '/ai', label: t.navAi },
       { href: '/tools', label: t.navTools },
       { href: '/tools/pdf', label: t.navPdf },
@@ -207,92 +153,51 @@ export default function Navbar() {
     [pathname]
   );
 
-  const derivedNavHref =
-    navLinks.find((link) => isLinkActive(link.href))?.href ?? '';
-  const [activeNavHref, setActiveNavHref] = useState<string>(derivedNavHref);
-
   useEffect(() => {
-    setMobileSheetOpen(false);
-    setActiveNavHref(derivedNavHref);
-  }, [pathname, derivedNavHref]);
-
-  useEffect(() => {
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    if (conn?.saveData) return;
-
-    const prefetchRoutes = () => {
-      for (const link of navLinks) {
-        router.prefetch(link.href);
-      }
-    };
-
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(prefetchRoutes, { timeout: 2200 });
-      return () => win.cancelIdleCallback?.(idleId);
-    }
-
-    const timer = setTimeout(prefetchRoutes, 1200);
-    return () => clearTimeout(timer);
-  }, [navLinks, router]);
+    closeMobileSheet(false);
+  }, [pathname, closeMobileSheet]);
 
   // Allow mobile hero "All Tools ⌄" pill to open full-page sheet directly to categories
   useEffect(() => {
     const handleOpenCategories = () => {
       setMobileAllToolsExpanded(true);
-      setMobileSheetOpen(true);
+      openMobileSheet();
     };
     window.addEventListener('muxaro:open-mobile-categories', handleOpenCategories);
     return () => {
       window.removeEventListener('muxaro:open-mobile-categories', handleOpenCategories);
     };
-  }, []);
+  }, [openMobileSheet]);
 
-  // Lock body scroll and listen for Escape while full-page mobile menu is open
+  // Close on Escape while mobile sheet is open (zero body overflow mutation avoids INP reflow)
   useEffect(() => {
     if (!mobileSheetOpen) return;
 
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileSheetOpen(false);
+      if (e.key === 'Escape') closeMobileSheet(true);
     };
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [mobileSheetOpen]);
+  }, [mobileSheetOpen, closeMobileSheet]);
 
   const mobileFullPageOverlay = (
     <div
       id="mobile-fullpage-menu"
       role="dialog"
       aria-modal="true"
-      aria-label="MUXARO Mobile Navigation"
+      aria-label="Muxaro mobile navigation"
       aria-hidden={!mobileSheetOpen}
-      className={`fixed inset-0 z-50 lg:hidden overflow-hidden transition-[visibility] duration-[380ms] motion-reduce:transition-none ${
+      inert={!mobileSheetOpen ? true : undefined}
+      className={`fixed inset-0 z-[80] lg:hidden overflow-hidden transition-[visibility] duration-200 motion-reduce:transition-none ${
         mobileSheetOpen ? 'visible pointer-events-auto' : 'invisible pointer-events-none'
       }`}
     >
-      {/* Backdrop Scrim */}
+      {/* Top-Down Full-Page Solid Sheet (100% opaque GPU transform only -> <20ms INP) */}
       <div
-        aria-hidden="true"
-        onClick={() => setMobileSheetOpen(false)}
-        className={`absolute inset-0 bg-black/25 dark:bg-black/55 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-          mobileSheetOpen ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-
-      {/* Top-Down Full-Page Solid Sheet (100% opaque across Glass Off, Frost & Liquid Glass) */}
-      <div
-        className={`relative w-full h-[100dvh] flex flex-col bg-main text-content shadow-2xl will-change-transform transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`relative isolate w-full h-[100dvh] flex flex-col bg-main text-content overscroll-contain transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           mobileSheetOpen ? 'translate-y-0' : '-translate-y-full'
         }`}
         style={{
@@ -308,18 +213,18 @@ export default function Navbar() {
         >
           <Link
             href="/"
-            onClick={() => setMobileSheetOpen(false)}
+            onClick={() => closeMobileSheet(false)}
             className="inline-flex items-center gap-2 text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded-lg"
           >
             <MuxaroLogo size={22} />
-            <span className="font-display font-semibold text-[17px] tracking-[-0.04em]">
-              MUXARO
+            <span className="font-serif font-normal text-[19px] tracking-[-0.025em]">
+              Muxaro
             </span>
           </Link>
 
           <button
             type="button"
-            onClick={() => setMobileSheetOpen(false)}
+            onClick={() => closeMobileSheet(true)}
             aria-label="Close navigation menu"
             className="w-9 h-9 rounded-full border border-line bg-main hover:bg-surface-elevated text-content inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
@@ -328,76 +233,72 @@ export default function Navbar() {
         </div>
 
         {/* Scrollable Clean Navigation */}
-        <div className="flex-1 overflow-y-auto px-4 pt-5 pb-8">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pt-5 pb-8">
           <div className="max-w-lg mx-auto space-y-6">
+            <button
+              type="button"
+              onClick={openMobileSearch}
+              className="w-full px-4 py-3 rounded-2xl border border-line bg-surface hover:border-line-hover text-left flex items-center justify-between gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <span className="inline-flex items-center gap-2.5 min-w-0">
+                <DooSearchIcon className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                <span className="text-sm text-content-secondary truncate">
+                  {t.searchPlaceholder || 'Search all tools…'}
+                </span>
+              </span>
+              <span className="text-xs text-content-tertiary shrink-0 tabular-nums">
+                {toolCount} tools
+              </span>
+            </button>
+
             {/* Primary Destinations — Zero Duplicate Links, No Standalone PDF / Video / Search Clutter */}
             <nav aria-label="Primary destinations" className="space-y-2.5">
-              <div
-                className={`transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  mobileSheetOpen
-                    ? 'opacity-100 translate-y-0 delay-[60ms]'
-                    : 'opacity-0 -translate-y-3'
+              <Link
+                href="/"
+                onClick={() => closeMobileSheet(false)}
+                aria-current={pathname === '/' ? 'page' : undefined}
+                className={`flex items-center justify-between px-4 py-3.5 rounded-2xl border text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  pathname === '/'
+                    ? 'bg-surface border-brand/40 text-content font-semibold shadow-sm'
+                    : 'bg-surface border-line text-content hover:border-line-hover'
                 }`}
               >
-                <Link
-                  href="/"
-                  onClick={() => setMobileSheetOpen(false)}
-                  aria-current={pathname === '/' ? 'page' : undefined}
-                  className={`flex items-center justify-between px-4 py-3.5 rounded-2xl border text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                    pathname === '/'
-                      ? 'bg-surface border-brand/40 text-content font-semibold shadow-sm'
-                      : 'bg-surface border-line text-content hover:border-line-hover'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-3">
-                    <Home className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-                    <span>{t.navStudio}</span>
-                  </span>
-                  <ArrowUpRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
-                </Link>
-              </div>
+                <span className="inline-flex items-center gap-3">
+                  <Home className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                  <span>{t.navStudio}</span>
+                </span>
+                <ArrowUpRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
+              </Link>
 
-              <div
-                className={`transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  mobileSheetOpen
-                    ? 'opacity-100 translate-y-0 delay-[110ms]'
-                    : 'opacity-0 -translate-y-3'
+              <Link
+                href="/ai"
+                onClick={() => closeMobileSheet(false)}
+                aria-current={pathname.startsWith('/ai') ? 'page' : undefined}
+                className={`flex items-center justify-between px-4 py-3.5 rounded-2xl border text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  pathname.startsWith('/ai')
+                    ? 'bg-surface border-brand/40 text-content font-semibold shadow-sm'
+                    : 'bg-surface border-line text-content hover:border-line-hover'
                 }`}
               >
-                <Link
-                  href="/ai"
-                  onClick={() => setMobileSheetOpen(false)}
-                  aria-current={pathname.startsWith('/ai') ? 'page' : undefined}
-                  className={`flex items-center justify-between px-4 py-3.5 rounded-2xl border text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                    pathname.startsWith('/ai')
-                      ? 'bg-surface border-brand/40 text-content font-semibold shadow-sm'
-                      : 'bg-surface border-line text-content hover:border-line-hover'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-3">
-                    <Sparkles className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-                    <span>{t.navAi}</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-content-tertiary">Local AI</span>
-                </Link>
-              </div>
+                <span className="inline-flex items-center gap-3">
+                  <Sparkles className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                  <span>{t.navAi}</span>
+                </span>
+                <ArrowUpRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
+              </Link>
 
               {/* All Tools Split Row + Side Down-Arrow Category Drawer */}
               <div
-                className={`rounded-2xl border bg-surface overflow-hidden transition-[opacity,transform,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                className={`rounded-2xl border bg-surface overflow-hidden transition-colors duration-150 ${
                   mobileAllToolsExpanded || isLinkActive('/tools')
                     ? 'border-brand/40 shadow-sm'
                     : 'border-line'
-                } ${
-                  mobileSheetOpen
-                    ? 'opacity-100 translate-y-0 delay-[160ms]'
-                    : 'opacity-0 -translate-y-3'
                 }`}
               >
                 <div className="flex items-stretch">
                   <Link
                     href="/tools"
-                    onClick={() => setMobileSheetOpen(false)}
+                    onClick={() => closeMobileSheet(false)}
                     className="flex-1 min-w-0 px-4 py-3.5 flex items-center gap-3 hover:bg-surface-elevated/45 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
                     <Grid2x2 className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
@@ -406,7 +307,7 @@ export default function Navbar() {
                         All Tools
                       </span>
                       <span className="block text-[11px] text-content-tertiary mt-0.5">
-                        {ALL_STUDIO_TOOLS.length} browser utilities · tap arrow for categories
+                        {toolCount} tools
                       </span>
                     </span>
                   </Link>
@@ -424,7 +325,7 @@ export default function Navbar() {
                     className="w-14 border-l border-line bg-surface-elevated flex items-center justify-center text-content-secondary hover:text-content transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus shrink-0"
                   >
                     <ChevronDown
-                      className={`w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                      className={`w-4 h-4 transition-transform duration-200 ease-out motion-reduce:transition-none ${
                         mobileAllToolsExpanded ? 'rotate-180 text-brand' : ''
                       }`}
                       aria-hidden="true"
@@ -432,56 +333,43 @@ export default function Navbar() {
                   </button>
                 </div>
 
-                {/* Smooth Category Grid Accordion */}
-                <div
-                  id="mobile-tool-categories-accordion"
-                  aria-hidden={!mobileAllToolsExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    mobileAllToolsExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0'
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <div className="p-3 border-t border-line bg-main grid grid-cols-2 gap-2">
-                      {MOBILE_TOOL_CATEGORIES.map((cat) => {
-                        const CatIcon = cat.icon;
-                        return (
-                          <Link
-                            key={cat.id}
-                            href={cat.href}
-                            tabIndex={mobileAllToolsExpanded ? undefined : -1}
-                            onClick={() => setMobileSheetOpen(false)}
-                            className="rounded-xl border border-line bg-surface hover:border-brand/40 px-2.5 py-2.5 flex items-center justify-between gap-2 transition-[border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                          >
-                            <span className="inline-flex items-center gap-2 min-w-0">
-                              <span className="w-7 h-7 rounded-lg bg-surface-elevated border border-line flex items-center justify-center shrink-0">
-                                <CatIcon className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                              </span>
-                              <span className="text-xs font-medium text-content truncate">
-                                {cat.label}
-                              </span>
+                {/* Instant Category Grid Drawer (contain: layout style avoids multi-frame grid thrashing) */}
+                {mobileAllToolsExpanded && (
+                  <div
+                    id="mobile-tool-categories-accordion"
+                    className="p-3 border-t border-line bg-main grid grid-cols-2 gap-2"
+                    style={{ backgroundColor: 'var(--muxaro-bg-base)' }}
+                  >
+                    {MOBILE_TOOL_CATEGORIES.map((cat) => {
+                      const CatIcon = cat.icon;
+                      return (
+                        <Link
+                          key={cat.id}
+                          href={cat.href}
+                          onClick={() => setMobileSheetOpen(false)}
+                          className="rounded-xl border border-line bg-surface hover:border-brand/40 px-2.5 py-2.5 flex items-center justify-between gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <span className="w-7 h-7 rounded-lg bg-surface-elevated border border-line flex items-center justify-center shrink-0">
+                              <CatIcon className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
                             </span>
-                            <span className="font-mono text-[10px] text-content-tertiary tabular-nums shrink-0">
-                              {cat.count}
+                            <span className="text-xs font-medium text-content truncate">
+                              {cat.label}
                             </span>
-                          </Link>
-                        );
-                      })}
-                    </div>
+                          </span>
+                          <span className="font-mono text-[10px] text-content-tertiary tabular-nums shrink-0">
+                            {categoryCounts?.[cat.id] ?? cat.defaultCount}
+                          </span>
+                        </Link>
+                      );
+                    })}
                   </div>
-                </div>
+                )}
               </div>
             </nav>
 
             {/* Compact Workspace Grid */}
-            <div
-              className={`space-y-2 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                mobileSheetOpen
-                  ? 'opacity-100 translate-y-0 delay-[210ms]'
-                  : 'opacity-0 -translate-y-3'
-              }`}
-            >
+            <div className="space-y-2">
               <p className="px-1 text-[11px] font-medium text-content-tertiary">Workspace</p>
               <div className="grid grid-cols-2 gap-2">
                 {mobileWorkspaceLinks.map((item) => {
@@ -517,11 +405,10 @@ export default function Navbar() {
           <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ThemeToggle showLabel minimal />
-              <EcoModeToggle showLabel />
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success shrink-0">
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>0 Uploads</span>
+              <span>Nothing uploaded</span>
             </span>
           </div>
         </div>
@@ -532,83 +419,89 @@ export default function Navbar() {
   return (
     <header
       ref={headerRef}
-      className="muxaro-refraction-band ios-glass-bar w-full border-b border-black/[0.08] dark:border-white/[0.10] transition-colors"
+      className={`muxaro-site-nav w-full ${
+        isHome ? (homeScrolled ? 'is-home-scrolled' : 'is-home-top') : ''
+      }`}
     >
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
-        {/* Left: Monolithic Prism Monogram & Architectural Wordmark */}
-        <Link
-          href="/"
-          className="flex items-center gap-2 rounded-xl whitespace-nowrap shrink-0 text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group"
-          aria-label="MUXARO Home"
-        >
-          <MuxaroLogo
-            size={24}
-            className="text-content transition-transform duration-150 group-hover:scale-105"
-          />
-          <span className="font-display font-semibold text-[17px] sm:text-[18px] tracking-[-0.04em] text-content">
-            MUXARO
-          </span>
-        </Link>
+      <div className="muxaro-site-nav-inner max-w-[1280px] mx-auto px-5 sm:px-6 h-[72px] flex items-center justify-between gap-6">
+        {/* Left: Monogram & Editorial Wordmark + Quiet Navigation Links */}
+        <div className="flex items-center gap-7 min-w-0">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 rounded-lg whitespace-nowrap shrink-0 text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            aria-label="MUXARO Home"
+          >
+            <MuxaroLogo size={26} className="text-content" />
+            <span className="font-serif font-normal text-[23px] leading-none tracking-[-0.03em] text-content">
+              Muxaro
+            </span>
+          </Link>
 
-        {/* Center (Desktop lg+): WebGL2 Liquid Glass Lens Navigation Pill */}
-        <div className="hidden lg:flex items-center gap-2 min-w-0">
           <nav
             aria-label="Main navigation"
-            className="max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full"
+            className="hidden lg:flex items-center gap-1 min-w-0"
           >
-            <AdaptiveGlassTabs<string>
-              aria-label="Main navigation"
-              size="md"
-              value={activeNavHref || '/'}
-              onValueChange={(nextHref) => {
-                setActiveNavHref(nextHref);
-                if (nextHref && nextHref !== pathname) {
-                  router.push(nextHref);
-                }
-              }}
-              options={navLinks.map((link) => ({
-                value: link.href,
-                label: link.label,
-              }))}
-              className="bg-black/[0.045] dark:bg-white/[0.08] border border-black/[0.05] dark:border-white/[0.09]"
-              highlightClassName="bg-white dark:bg-zinc-800 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.12]"
-            />
+            {navLinks.map((link) => {
+              const active = isLinkActive(link.href);
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`px-3 py-1.5 rounded-lg text-[14.5px] border whitespace-nowrap transition-[color,background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                    active && !isHome
+                      ? 'font-medium text-content bg-surface border-line shadow-sm'
+                      : 'border-transparent font-normal text-content-secondary hover:text-content'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
           </nav>
-
-          <AdaptiveGlassButton
-            size="md"
-            material="clear"
-            onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-            aria-label="Search tools or open command palette"
-            icon={<DooSearchIcon aria-hidden="true" />}
-            iconPosition="start"
-            className="!px-3.5 text-xs font-medium text-content-secondary hover:text-content"
-          >
-            <span>{t.searchPlaceholder}</span>
-            <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-black/[0.05] dark:bg-white/[0.1] ml-0.5">
-              ⌘K
-            </kbd>
-          </AdaptiveGlassButton>
         </div>
 
-        {/* Right Controls: Desktop keeps Eco + Theme; Mobile Web (< lg) keeps Theme + clean 3-Dots trigger (zero Search button) */}
-        <div className="flex items-center gap-2 shrink-0 relative">
-          <EcoModeToggle showLabel className="hidden lg:inline-flex" />
-          <ThemeToggle />
+        {/* Right Controls: Clean Paper Search Pill + Obsidian Action Button + Theme Toggle */}
+        <div className="flex items-center gap-2.5 shrink-0 relative">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
+            aria-label="Search tools or open command palette"
+            className="hidden lg:inline-flex items-center gap-2 h-[38px] px-4 rounded-[11px] border border-line-hover bg-surface/95 hover:bg-surface text-content text-[13.5px] font-medium shadow-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <DooSearchIcon className="w-3.5 h-3.5 text-content-secondary" aria-hidden="true" />
+            <span>Search tools</span>
+          </button>
 
-          <span className="inline-flex lg:hidden">
-            <AdaptiveGlassButton
-              size="md"
-              material="clear"
-              onClick={() => setMobileSheetOpen(true)}
-              aria-label="Open studio navigation menu"
-              aria-expanded={mobileSheetOpen}
-              aria-controls="mobile-fullpage-menu"
-              className="w-10 !px-0"
-            >
-              <MoreVertical className="w-5 h-5" aria-hidden="true" />
-            </AdaptiveGlassButton>
-          </span>
+          <Link
+            href="/all-tools"
+            className="hidden lg:inline-flex items-center justify-center h-[38px] px-4 rounded-[11px] bg-content hover:opacity-90 text-surface text-[13.5px] font-medium shadow-sm whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <span>Browse all tools</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
+            aria-label="Search tools"
+            className="lg:hidden h-9 w-9 rounded-full border border-line bg-surface/80 text-content inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <DooSearchIcon className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            ref={menuTriggerRef}
+            type="button"
+            onClick={openMobileSheet}
+            aria-label="Open navigation menu"
+            aria-controls="mobile-fullpage-menu"
+            aria-expanded={mobileSheetOpen}
+            className="lg:hidden h-9 w-9 rounded-full border border-line bg-surface/80 text-content inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <Menu className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <ThemeToggle />
         </div>
       </div>
 

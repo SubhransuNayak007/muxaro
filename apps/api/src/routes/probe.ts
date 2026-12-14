@@ -14,35 +14,9 @@
 import crypto from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import { getMuxaroRedis } from '@muxaro/db';
+import { validateUrlSafety } from '@muxaro/shared';
 import { ProbeService, detectPlatform } from '../services/probe.service.js';
 import { requireTurnstileIfConfigured } from '../plugins/turnstile.js';
-
-function isSsrfTarget(targetUrl: string): boolean {
-  try {
-    const parsed = new URL(targetUrl);
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
-      /^169\.254\./.test(host)
-    ) {
-      return true;
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return true;
-    }
-  } catch {
-    return true;
-  }
-  return false;
-}
 
 const PROBE_CACHE_TTL_SECONDS = 15 * 60; // 15 min hot manifest cache
 
@@ -76,7 +50,8 @@ export const probeRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    if (isSsrfTarget(rawUrl)) {
+    const ssrfResult = await validateUrlSafety(rawUrl, { resolveDns: process.env.NODE_ENV !== 'test' });
+    if (!ssrfResult.safe) {
       return reply.code(403).send({
         success: false,
         error: {
@@ -87,7 +62,7 @@ export const probeRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    let canonicalUrlForCache = rawUrl;
+    let canonicalUrlForCache = ssrfResult.normalizedUrl || rawUrl;
     try {
       const parsedCacheUrl = new URL(rawUrl);
       for (const param of ['si', 'feature', 'pp', 'fbclid', 'igshid']) {

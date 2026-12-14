@@ -236,15 +236,27 @@ export function selectActiveToolDefinitions(options: {
     });
   }
 
-  const tokens = lower.split(/\W+/).filter((w) => w.length >= 3);
-  const matchedCatalogHints = UNIFIED_52_TOOL_REGISTRY.filter((t) =>
-    tokens.some(
-      (tok) =>
-        t.plainTitle.toLowerCase().includes(tok) ||
-        t.id.includes(tok) ||
-        t.keywords.some((c: string) => c.toLowerCase().includes(tok))
-    )
-  ).slice(0, 6);
+  const tokens = [...new Set(lower.split(/\W+/).filter((w) => w.length >= 3))];
+  const matchedCatalogHints = UNIFIED_52_TOOL_REGISTRY
+    .map((tool) => {
+      const title = tool.plainTitle.toLowerCase();
+      const description = tool.description.toLowerCase();
+      const keywords = tool.keywords.map((word) => word.toLowerCase());
+      const searchText = `${title} ${tool.id} ${keywords.join(' ')}`;
+      const score =
+        (lower.length >= 3 && (title.includes(lower) || keywords.some((word) => word.includes(lower))) ? 12 : 0) +
+        tokens.reduce((sum, token) =>
+          sum +
+          (title.includes(token) ? 4 : 0) +
+          (tool.id.includes(token) ? 3 : 0) +
+          (keywords.some((word) => word.includes(token)) ? 3 : 0) +
+          (description.includes(token) ? 1 : 0), 0);
+      return { tool, score };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.tool.plainTitle.localeCompare(b.tool.plainTitle))
+    .slice(0, 6)
+    .map(({ tool }) => tool);
 
   return { tools: selected.slice(0, 9), matchedCatalogHints };
 }

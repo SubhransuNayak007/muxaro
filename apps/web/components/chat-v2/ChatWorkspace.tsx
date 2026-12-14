@@ -133,14 +133,14 @@ export default function ChatWorkspace({
         {/* Kibo Architectural Drop Reticle */}
         {dragOver && (
           <div className="pointer-events-none absolute inset-3 z-40 rounded-2xl border border-dashed border-brand/70 bg-base/80 backdrop-blur-md flex items-center justify-center">
-            <div className="relative px-7 py-5 rounded-2xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#131620] shadow-xl text-center space-y-1.5">
+            <div className="relative px-7 py-5 rounded-2xl border border-line bg-surface shadow-lg text-center space-y-1.5">
               <span className="absolute top-2 left-2 w-2.5 h-2.5 border-t-2 border-l-2 border-brand" aria-hidden="true" />
               <span className="absolute top-2 right-2 w-2.5 h-2.5 border-t-2 border-r-2 border-brand" aria-hidden="true" />
               <span className="absolute bottom-2 left-2 w-2.5 h-2.5 border-b-2 border-l-2 border-brand" aria-hidden="true" />
               <span className="absolute bottom-2 right-2 w-2.5 h-2.5 border-b-2 border-r-2 border-brand" aria-hidden="true" />
               <div className="text-sm font-semibold text-content">Drop artifact into workspace</div>
               <div className="text-[11px] font-mono text-content-secondary">
-                PDF · CSV · JSON · MP4 · MP3 · PNG (stays 100% local)
+                PDF, CSV, JSON, MP4, MP3, PNG (stays local)
               </div>
             </div>
           </div>

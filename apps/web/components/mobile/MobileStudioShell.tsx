@@ -63,6 +63,7 @@ import {
 import GoogleDriveModal from '@/components/native/GoogleDriveModal';
 import FloatingMobileDock from '@/components/mobile/FloatingMobileDock';
 import { useBackOverlay } from '@/lib/native-navigation';
+import { applyThemeWithSweep } from '@/lib/theme-sweep';
 import { getToolIcon, TOOL_ICON_TONE } from '@/lib/tool-icons';
 import {
   CHAT_SESSIONS_HYDRATED_EVENT,
@@ -343,22 +344,10 @@ export default function MobileStudioShell() {
     setTimeout(() => setStatusNotice(null), 2400);
   };
 
-  const toggleTheme = () => {
+  const toggleTheme = (event?: React.MouseEvent<HTMLElement>) => {
     void triggerHapticTap();
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    try {
-      const root = document.documentElement;
-      if (nextDark) {
-        root.classList.add('dark');
-        root.setAttribute('data-theme', 'dark');
-        localStorage.setItem('theme', 'dark');
-      } else {
-        root.classList.remove('dark');
-        root.setAttribute('data-theme', 'light');
-        localStorage.setItem('theme', 'light');
-      }
-    } catch {}
+    const nextDark = !(document.documentElement.classList.contains('dark') || document.documentElement.getAttribute('data-theme') === 'dark');
+    applyThemeWithSweep(nextDark, event?.currentTarget, setIsDark);
   };
 
   const toggleLightweight = () => {
@@ -420,7 +409,8 @@ export default function MobileStudioShell() {
     void triggerHapticTap();
     const photo = await captureNativeCameraPhoto();
     if (photo) {
-      routeLocalFile(photo);
+      setArtifactFromFile(photo, 'image', '/m');
+      openTool('/tools/pdf/make-pdf?handoff=1');
       return;
     }
     openTool('/tools/pdf/make-pdf');
@@ -819,6 +809,21 @@ export default function MobileStudioShell() {
           }
           aria-hidden={tab !== 'studio'}
         >
+          <button
+            type="button"
+            onClick={() => void handleQuickCameraCapture()}
+            className="muxaro-spring-tap w-full min-h-[54px] rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.07] px-3.5 py-2.5 flex items-center gap-3 text-left hover:border-emerald-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <span className="w-9 h-9 rounded-xl border border-emerald-500/20 bg-emerald-500/10 flex items-center justify-center shrink-0 text-emerald-700 dark:text-emerald-300">
+              <Camera className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-content">Scan to PDF</span>
+              <span className="block text-[11px] text-content-secondary">Capture pages, straighten, enhance, and add OCR</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-content-tertiary shrink-0" aria-hidden="true" />
+          </button>
+
           {/* Compact Single-Row Chat Session Switcher */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             <button

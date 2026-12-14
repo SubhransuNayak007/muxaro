@@ -17,6 +17,7 @@ import type {
   WorkerResponseMessage,
 } from './types.ts';
 import { FFmpegEngine } from './ffmpeg-engine.ts';
+import { recordMediaProcessingMetric, type MediaProcessingOperation } from '@/lib/media/processing-telemetry';
 
 export class FFmpegWorkerClient {
   private static instance: FFmpegWorkerClient | null = null;
@@ -25,6 +26,7 @@ export class FFmpegWorkerClient {
   private isInitializing = false;
   private isReady = false;
   private initPromise: Promise<void> | null = null;
+  private taskMutex: Promise<void> = Promise.resolve();
   private callbacks: Map<
     string,
     {
@@ -34,6 +36,75 @@ export class FFmpegWorkerClient {
       onLog?: (log: string) => void;
     }
   > = new Map();
+
+  private acquireMutex(signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Operation aborted.', 'AbortError'));
+    }
+    let release!: () => void;
+    const prev = this.taskMutex;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    this.taskMutex = prev.then(
+      () => gate,
+      () => gate
+    );
+    return prev.then(
+      () => {
+        if (signal?.aborted) {
+          release();
+          throw new DOMException('Operation aborted.', 'AbortError');
+        }
+        return release;
+      },
+      () => {
+        if (signal?.aborted) {
+          release();
+          throw new DOMException('Operation aborted.', 'AbortError');
+        }
+        return release;
+      }
+    );
+  }
+
+  private async withTelemetry(
+    operation: MediaProcessingOperation,
+    inputBytes: number,
+    task: () => Promise<FFmpegTaskResult>,
+    signal?: AbortSignal
+  ): Promise<FFmpegTaskResult> {
+    const release = await this.acquireMutex(signal);
+    const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    try {
+      const result = await task();
+      const engine = result.engine || (this.worker ? 'wasm-worker' : 'wasm-fallback');
+      const enriched = { ...result, engine } as FFmpegTaskResult;
+      recordMediaProcessingMetric({
+        operation,
+        engine,
+        inputBytes: Math.max(0, inputBytes),
+        outputBytes: Math.max(0, result.sizeBytes || result.blob.size),
+        elapsedMs: Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - started)),
+        success: true,
+        recordedAt: Date.now(),
+      });
+      return enriched;
+    } catch (error) {
+      recordMediaProcessingMetric({
+        operation,
+        engine: this.worker ? 'wasm-worker' : 'wasm-fallback',
+        inputBytes: Math.max(0, inputBytes),
+        outputBytes: 0,
+        elapsedMs: Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - started)),
+        success: false,
+        recordedAt: Date.now(),
+      });
+      throw error;
+    } finally {
+      release();
+    }
+  }
 
   /**
    * Singleton accessor for shared worker instance.
@@ -284,16 +355,17 @@ export class FFmpegWorkerClient {
    * Converts video container with default stream copy.
    */
   public async convert(options: ConvertTaskOptions): Promise<FFmpegTaskResult> {
-    await this.init();
+    return this.withTelemetry('convert', options.file.size, async () => {
+      await this.init();
 
-    if (!this.worker && this.fallbackEngine) {
-      return this.fallbackEngine.convert(options);
-    }
+      if (!this.worker && this.fallbackEngine) {
+        return { ...(await this.fallbackEngine.convert(options)), engine: 'wasm-fallback' };
+      }
 
     const id = `convert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const fileName = options.fileName || (options.file instanceof File ? options.file.name : 'video.mp4');
 
-    return this.dispatchWorkerTask(
+      return this.dispatchWorkerTask(
       id,
       {
         id,
@@ -308,23 +380,25 @@ export class FFmpegWorkerClient {
         },
       },
       options
-    );
+      );
+    }, options.signal);
   }
 
   /**
    * Extracts audio track with default stream copy.
    */
   public async extractAudio(options: ExtractAudioTaskOptions): Promise<FFmpegTaskResult> {
-    await this.init();
+    return this.withTelemetry('extract-audio', options.file.size, async () => {
+      await this.init();
 
-    if (!this.worker && this.fallbackEngine) {
-      return this.fallbackEngine.extractAudio(options);
-    }
+      if (!this.worker && this.fallbackEngine) {
+        return { ...(await this.fallbackEngine.extractAudio(options)), engine: 'wasm-fallback' };
+      }
 
     const id = `extract_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const fileName = options.fileName || (options.file instanceof File ? options.file.name : 'video.mp4');
 
-    return this.dispatchWorkerTask(
+      return this.dispatchWorkerTask(
       id,
       {
         id,
@@ -338,18 +412,20 @@ export class FFmpegWorkerClient {
         },
       },
       options
-    );
+      );
+    }, options.signal);
   }
 
   /**
    * Merges separate video and audio files into a unified container.
    */
   public async merge(options: MergeTaskOptions): Promise<FFmpegTaskResult> {
-    await this.init();
+    return this.withTelemetry('merge', options.videoFile.size + options.audioFile.size, async () => {
+      await this.init();
 
-    if (!this.worker && this.fallbackEngine) {
-      return this.fallbackEngine.merge(options);
-    }
+      if (!this.worker && this.fallbackEngine) {
+        return { ...(await this.fallbackEngine.merge(options)), engine: 'wasm-fallback' };
+      }
 
     const id = `merge_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const videoFileName =
@@ -359,7 +435,7 @@ export class FFmpegWorkerClient {
       options.audioFileName ||
       (options.audioFile instanceof File ? options.audioFile.name : 'audio.m4a');
 
-    return this.dispatchWorkerTask(
+      return this.dispatchWorkerTask(
       id,
       {
         id,
@@ -375,7 +451,8 @@ export class FFmpegWorkerClient {
         },
       },
       options
-    );
+      );
+    }, options.signal);
   }
 
   /**
@@ -392,44 +469,50 @@ export class FFmpegWorkerClient {
       return this.merge(config);
     }
     if (config.action === 'exec') {
-      await this.init();
-      if (!this.worker && this.fallbackEngine) {
-        return this.fallbackEngine.exec(config);
-      }
-      const inputFiles: Array<{ name: string; data?: Blob; buffer?: ArrayBuffer }> = [];
-      const transferables: Transferable[] = [];
-      for (const input of config.inputFiles) {
-        if (typeof Blob !== 'undefined' && input.data instanceof Blob) {
-          // Pass File/Blob zero-copy so the worker can mount it via WORKERFS without cloning into RAM
-          inputFiles.push({ name: input.name, data: input.data });
-        } else if (input.data instanceof ArrayBuffer) {
-          inputFiles.push({ name: input.name, buffer: input.data });
-          transferables.push(input.data);
-        } else {
-          const view = input.data as Uint8Array;
-          const sliced = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
-          inputFiles.push({ name: input.name, buffer: sliced });
-          transferables.push(sliced);
+      const totalInputBytes = config.inputFiles.reduce((acc, input) => {
+        if ('size' in input.data && typeof input.data.size === 'number') return acc + input.data.size;
+        return acc + (input.data as ArrayBuffer | Uint8Array).byteLength;
+      }, 0);
+      return this.withTelemetry('exec', totalInputBytes, async () => {
+        await this.init();
+        if (!this.worker && this.fallbackEngine) {
+          return { ...(await this.fallbackEngine.exec(config)), engine: 'wasm-fallback' };
         }
-      }
+        const inputFiles: Array<{ name: string; data?: Blob; buffer?: ArrayBuffer }> = [];
+        const transferables: Transferable[] = [];
+        for (const input of config.inputFiles) {
+          if (typeof Blob !== 'undefined' && input.data instanceof Blob) {
+            // Pass File/Blob zero-copy so the worker can mount it via WORKERFS without cloning into RAM
+            inputFiles.push({ name: input.name, data: input.data });
+          } else if (input.data instanceof ArrayBuffer) {
+            inputFiles.push({ name: input.name, buffer: input.data });
+            transferables.push(input.data);
+          } else {
+            const view = input.data as Uint8Array;
+            const sliced = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
+            inputFiles.push({ name: input.name, buffer: sliced });
+            transferables.push(sliced);
+          }
+        }
 
-      const id = `exec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      return this.dispatchWorkerTask(
-        id,
-        {
+        const id = `exec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        return this.dispatchWorkerTask(
           id,
-          type: 'exec',
-          payload: {
-            args: config.args,
-            inputFiles,
-            outputFileName: config.outputFileName,
-            outputMimeType: config.outputMimeType,
-            durationSec: config.durationSec,
+          {
+            id,
+            type: 'exec',
+            payload: {
+              args: config.args,
+              inputFiles,
+              outputFileName: config.outputFileName,
+              outputMimeType: config.outputMimeType,
+              durationSec: config.durationSec,
+            },
           },
-        },
-        config,
-        transferables
-      );
+          config,
+          transferables
+        );
+      }, config.signal);
     }
     throw new Error(`Unsupported task action: ${(config as { action: string }).action}`);
   }
@@ -438,6 +521,13 @@ export class FFmpegWorkerClient {
    * Terminates active worker or fallback engine.
    */
   public terminate(): void {
+    const pendingCallbacks = Array.from(this.callbacks.values());
+    this.callbacks.clear();
+    for (const cb of pendingCallbacks) {
+      try {
+        cb.reject(new Error('FFmpeg worker terminated.'));
+      } catch {}
+    }
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
@@ -449,6 +539,5 @@ export class FFmpegWorkerClient {
     this.isReady = false;
     this.isInitializing = false;
     this.initPromise = null;
-    this.callbacks.clear();
   }
 }

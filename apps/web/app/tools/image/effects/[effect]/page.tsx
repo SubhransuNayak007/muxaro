@@ -7,6 +7,7 @@ import {
   constructMetadata,
 } from '@/lib/seo';
 import ImageEffectsStudioExtension from '@/components/image/ImageEffectsStudioExtension';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 import {
   EXTRA_IMAGE_SPEC_MAP,
   EXTRA_IMAGE_TOOL_SPECS,
@@ -64,7 +65,9 @@ export default async function ImageEffectPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareJsonLd) }}
       />
-      <ImageEffectsStudioExtension slug={spec.slug} />
+      <ClientModuleBoundary moduleName={spec.title}>
+        <ImageEffectsStudioExtension slug={spec.slug} />
+      </ClientModuleBoundary>
     </>
   );
 }

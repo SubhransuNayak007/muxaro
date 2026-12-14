@@ -130,7 +130,7 @@ export default function StudioAppFrame<T extends string>({
       {/* Desktop / Tablet Frosted Workstation Rail (Plain structural panel + Glass controls) */}
       <aside
         aria-label="Primary studio rail"
-        className={`hidden md:flex flex-col shrink-0 border-r border-line app-rail-surface transition-[width] duration-200 ${
+        className={`hidden md:flex flex-col shrink-0 border-r border-line app-rail-surface transition-[transform,opacity] duration-200 motion-reduce:transition-none ${
           railCollapsed ? 'w-[72px]' : 'w-[244px]'
         }`}
       >
@@ -270,10 +270,10 @@ export default function StudioAppFrame<T extends string>({
                 </span>
               </div>
               {desktopDiag && (
-                <div className="flex items-center gap-2 text-[10px] font-mono text-content-tertiary">
-                  <span>{desktopDiag.hasFfmpeg ? 'FFmpeg ✓' : 'WASM'}</span>
-                  <span>{desktopDiag.hasYtdlp ? 'yt-dlp ✓' : ''}</span>
-                  <span>{desktopDiag.cpus}C</span>
+                <div className="flex items-center gap-2 text-[10px] text-content-tertiary tabular-nums">
+                  <span>{desktopDiag.hasFfmpeg ? 'FFmpeg ready' : 'WASM'}</span>
+                  <span>{desktopDiag.hasYtdlp ? 'yt-dlp ready' : ''}</span>
+                  <span>{desktopDiag.cpus} cores</span>
                 </div>
               )}
             </div>
@@ -511,7 +511,7 @@ export default function StudioAppFrame<T extends string>({
                   onOpenCommandPalette();
                 }}
                 aria-label="Search tools"
-                className="w-12 !px-0 bg-white/80 dark:bg-[#131620]/86 border border-black/[0.08] dark:border-white/[0.14]"
+                className="w-12 !px-0 bg-surface/85 border border-line"
               >
                 <Search aria-hidden="true" />
               </GlassButton>

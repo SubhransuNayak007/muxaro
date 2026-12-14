@@ -62,14 +62,14 @@ export default function GoogleDriveModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45"
       role="dialog"
       aria-modal="true"
       aria-label="Import file from Google Drive"
       onClick={onClose}
     >
       <div
-        className="muxaro-sheet-enter w-full max-w-md rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4 shadow-2xl"
+        className="muxaro-popover-surface muxaro-apple-popup w-full max-w-md rounded-[26px] p-5 sm:p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">

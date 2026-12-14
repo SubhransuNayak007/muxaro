@@ -14,65 +14,28 @@ import React, {
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+  type PopoverProps,
+} from '@ui-sdk/react/popover';
 import { useGlassAppearance } from '@/lib/glass-mode';
 import type { GlassButtonProps, GlassButtonSize } from '@/components/liquid-glass/glass-button';
 import type { GlassTabsProps, GlassTabOption } from '@/components/liquid-glass/glass-tabs';
+import type {
+  GlassPopoverProps,
+  GlassPopoverTriggerProps,
+  GlassPopoverContentProps,
+  GlassPopoverCloseProps,
+} from '@/components/liquid-glass/glass-popover';
 import type { RangeSliderProps } from '@/components/liquid-glass/controls/RangeSlider';
 import type { SwitchProps } from '@/components/liquid-glass/controls/Switch';
 
-const LiquidGlassButton = dynamic(
-  () => import('@/components/liquid-glass').then((m) => m.GlassButton),
-  { ssr: false }
-);
-
-const LiquidGlassTabs = dynamic(
-  () => import('@/components/liquid-glass').then((m) => m.GlassTabs),
-  { ssr: false }
-) as <T extends string>(props: GlassTabsProps<T>) => ReactElement;
-
-const LiquidGlassButtonGroup = dynamic(
-  () => import('@/components/liquid-glass').then((m) => m.GlassButtonGroup),
-  { ssr: false }
-);
-
-const LiquidGlassButtonGroupItem = dynamic(
-  () => import('@/components/liquid-glass').then((m) => m.GlassButtonGroupItem),
-  { ssr: false }
-);
-
-const LiquidGlassButtonGroupSeparator = dynamic(
-  () => import('@/components/liquid-glass').then((m) => m.GlassButtonGroupSeparator),
-  { ssr: false }
-);
-
-const LiquidGlassDropdownMenu = dynamic(
-  () => import('@/components/liquid-glass/glass-dropdown-menu').then((m) => m.GlassDropdownMenu),
-  { ssr: false }
-);
-
-const LiquidGlassDropdownMenuTrigger = dynamic(
-  () =>
-    import('@/components/liquid-glass/glass-dropdown-menu').then(
-      (m) => m.GlassDropdownMenuTrigger
-    ),
-  { ssr: false }
-);
-
-const LiquidGlassDropdownMenuContent = dynamic(
-  () =>
-    import('@/components/liquid-glass/glass-dropdown-menu').then(
-      (m) => m.GlassDropdownMenuContent
-    ),
-  { ssr: false }
-);
-
-const LiquidGlassDropdownMenuItem = dynamic(
-  () =>
-    import('@/components/liquid-glass/glass-dropdown-menu').then(
-      (m) => m.GlassDropdownMenuItem
-    ),
-  { ssr: false }
-);
+type LiquidGlassModule = typeof import('@/components/liquid-glass');
 
 const LiquidRangeSlider = dynamic(
   () => import('@/components/liquid-glass/controls/RangeSlider').then((m) => m.RangeSlider),
@@ -89,9 +52,23 @@ const LazyGlassToaster = dynamic(
   { ssr: false }
 );
 
-function useIsLiquidActive(): boolean {
+let liquidBundleCache: LiquidGlassModule | null = null;
+let liquidBundlePromise: Promise<LiquidGlassModule> | null = null;
+
+function ensureLiquidBundle(): Promise<LiquidGlassModule> {
+  if (!liquidBundlePromise) {
+    liquidBundlePromise = import('@/components/liquid-glass').then((mod) => {
+      liquidBundleCache = mod;
+      return mod;
+    });
+  }
+  return liquidBundlePromise;
+}
+
+function useLiquidGlassModule(): LiquidGlassModule | null {
   const { mode, mounted } = useGlassAppearance();
   const [nativeApp, setNativeApp] = useState(false);
+  const [mod, setMod] = useState<LiquidGlassModule | null>(liquidBundleCache);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -99,8 +76,24 @@ function useIsLiquidActive(): boolean {
     }
   }, []);
 
-  if (!mounted) return false;
-  return nativeApp || mode === 'liquid';
+  const wantsLiquid = mounted && (nativeApp || mode === 'liquid');
+
+  useEffect(() => {
+    if (!wantsLiquid || mod) return;
+    let active = true;
+    void ensureLiquidBundle().then((loaded) => {
+      if (active) setMod(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [wantsLiquid, mod]);
+
+  return wantsLiquid ? mod : null;
+}
+
+function useIsLiquidActive(): boolean {
+  return Boolean(useLiquidGlassModule());
 }
 
 const BTN_SIZES: Record<GlassButtonSize, string> = {
@@ -124,9 +117,10 @@ export function AdaptiveGlassButton({
   type = 'button',
   ...rest
 }: GlassButtonProps) {
-  const isLiquid = useIsLiquidActive();
+  const liquidMod = useLiquidGlassModule();
 
-  if (isLiquid) {
+  if (liquidMod) {
+    const LiquidGlassButton = liquidMod.GlassButton;
     return (
       <LiquidGlassButton
         material={material}
@@ -144,7 +138,7 @@ export function AdaptiveGlassButton({
   }
 
   const baseCls =
-    `inline-flex items-center justify-center rounded-full font-medium whitespace-nowrap select-none cursor-pointer transition-transform duration-150 active:scale-[0.97] disabled:opacity-45 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+    `inline-flex shrink-0 items-center justify-center rounded-full font-semibold whitespace-nowrap select-none cursor-pointer transition-transform duration-150 active:scale-[0.97] disabled:opacity-45 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&_svg]:shrink-0 ${
       material === 'clear' ? 'ios-glass-pill text-content' : 'shadow-sm'
     } ${BTN_SIZES[size]} ${className}`.trim();
 
@@ -187,9 +181,43 @@ export function AdaptiveGlassTabs<T extends string>({
   className = '',
   ...aria
 }: GlassTabsProps<T>) {
-  const isLiquid = useIsLiquidActive();
+  const liquidMod = useLiquidGlassModule();
+  const groupRef = useRef<HTMLDivElement>(null);
+  const btnRefs = useRef<Map<T, HTMLButtonElement>>(new Map());
+  const [indicator, setIndicator] = useState<{ x: number; w: number; ready: boolean }>({
+    x: 0,
+    w: 0,
+    ready: false,
+  });
 
-  if (isLiquid) {
+  useEffect(() => {
+    if (liquidMod) return;
+    const measure = () => {
+      if (value === null) {
+        setIndicator({ x: 0, w: 0, ready: false });
+        return;
+      }
+      const btn = btnRefs.current.get(value);
+      if (!btn) {
+        setIndicator((prev) => (prev.ready ? { x: 0, w: 0, ready: false } : prev));
+        return;
+      }
+      const w = btn.offsetWidth;
+      const x = btn.offsetLeft - 4;
+      if (w > 0) {
+        setIndicator({ x, w, ready: true });
+      }
+    };
+    measure();
+    const el = groupRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, options, size, liquidMod]);
+
+  if (liquidMod) {
+    const LiquidGlassTabs = liquidMod.GlassTabs as <U extends string>(props: GlassTabsProps<U>) => ReactElement;
     return (
       <LiquidGlassTabs<T>
         options={options}
@@ -206,23 +234,38 @@ export function AdaptiveGlassTabs<T extends string>({
 
   return (
     <div
+      ref={groupRef}
       role="radiogroup"
       aria-label={aria['aria-label']}
       className={`ios-glass-pill relative inline-flex items-center gap-1 rounded-full p-1 ${className}`.trim()}
     >
+      {indicator.ready && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1 bottom-1 left-1 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${highlightClassName}`}
+          style={{
+            width: `${indicator.w}px`,
+            transform: `translate3d(${indicator.x}px, 0, 0)`,
+          }}
+        />
+      )}
       {options.map((opt: GlassTabOption<T>) => {
         const selected = value === opt.value;
         return (
           <button
             key={opt.value}
+            ref={(node) => {
+              if (node) btnRefs.current.set(opt.value, node);
+              else btnRefs.current.delete(opt.value);
+            }}
             type="button"
             role="radio"
             aria-checked={selected}
             aria-label={opt['aria-label']}
             onClick={() => onValueChange(opt.value)}
-            className={`relative inline-flex items-center justify-center rounded-full font-medium whitespace-nowrap select-none cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${TAB_SIZES[size]} ${
+            className={`relative z-[1] inline-flex items-center justify-center rounded-full font-semibold whitespace-nowrap select-none cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${TAB_SIZES[size]} ${
               selected
-                ? `text-content ${highlightClassName}`
+                ? `text-content ${indicator.ready ? '' : highlightClassName}`
                 : 'text-content-secondary hover:text-content'
             }`}
           >
@@ -248,8 +291,9 @@ export function AdaptiveGlassButtonGroup({
   material?: 'clear' | 'tinted';
   'aria-label'?: string;
 }) {
-  const isLiquid = useIsLiquidActive();
-  if (isLiquid) {
+  const liquidMod = useLiquidGlassModule();
+  if (liquidMod) {
+    const LiquidGlassButtonGroup = liquidMod.GlassButtonGroup;
     return (
       <LiquidGlassButtonGroup size={_size} material={_material} className={className} {...rest}>
         {children}
@@ -286,8 +330,9 @@ export function AdaptiveGlassButtonGroupItem({
   reveal?: string;
   onClick?: React.MouseEventHandler;
 }) {
-  const isLiquid = useIsLiquidActive();
-  if (isLiquid) {
+  const liquidMod = useLiquidGlassModule();
+  if (liquidMod) {
+    const LiquidGlassButtonGroupItem = liquidMod.GlassButtonGroupItem;
     return (
       <LiquidGlassButtonGroupItem
         asChild={asChild}
@@ -334,8 +379,9 @@ export function AdaptiveGlassButtonGroupSeparator({
 }: {
   className?: string;
 }) {
-  const isLiquid = useIsLiquidActive();
-  if (isLiquid) {
+  const liquidMod = useLiquidGlassModule();
+  if (liquidMod) {
+    const LiquidGlassButtonGroupSeparator = liquidMod.GlassButtonGroupSeparator;
     return <LiquidGlassButtonGroupSeparator className={className} />;
   }
   return (
@@ -354,18 +400,16 @@ const DropdownContext = createContext<DropdownCtx>({ open: false, setOpen: () =>
 
 export function AdaptiveGlassDropdownMenu({
   children,
-  tempo,
 }: {
   children?: ReactNode;
   tempo?: 'default' | 'quick';
 }) {
-  const isLiquid = useIsLiquidActive();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const ctxVal = useMemo(() => ({ open, setOpen }), [open]);
 
   useEffect(() => {
-    if (isLiquid || !open) return;
+    if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -380,11 +424,7 @@ export function AdaptiveGlassDropdownMenu({
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isLiquid, open]);
-
-  if (isLiquid) {
-    return <LiquidGlassDropdownMenu tempo={tempo}>{children}</LiquidGlassDropdownMenu>;
-  }
+  }, [open]);
 
   return (
     <DropdownContext.Provider value={ctxVal}>
@@ -407,20 +447,7 @@ export function AdaptiveGlassDropdownMenuTrigger({
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
-  const isLiquid = useIsLiquidActive();
   const { open, setOpen } = useContext(DropdownContext);
-
-  if (isLiquid) {
-    return (
-      <LiquidGlassDropdownMenuTrigger
-        aria-label={ariaLabel}
-        data-testid={dataTestId}
-        className={className}
-      >
-        {children}
-      </LiquidGlassDropdownMenuTrigger>
-    );
-  }
 
   return (
     <button
@@ -430,7 +457,7 @@ export function AdaptiveGlassDropdownMenuTrigger({
       aria-label={ariaLabel}
       data-testid={dataTestId}
       onClick={() => setOpen((v) => !v)}
-      className={`ios-glass-pill h-10 px-3.5 rounded-full inline-flex items-center justify-center text-content font-medium transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`.trim()}
+      className={`ios-glass-pill h-10 px-3.5 rounded-full inline-flex items-center justify-center text-content font-medium transition-transform duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`.trim()}
     >
       {children}
     </button>
@@ -446,16 +473,7 @@ export function AdaptiveGlassDropdownMenuContent({
   align?: 'start' | 'center' | 'end';
   className?: string;
 }) {
-  const isLiquid = useIsLiquidActive();
   const { open } = useContext(DropdownContext);
-
-  if (isLiquid) {
-    return (
-      <LiquidGlassDropdownMenuContent align={align} className={className}>
-        {children}
-      </LiquidGlassDropdownMenuContent>
-    );
-  }
 
   if (!open) return null;
 
@@ -465,7 +483,7 @@ export function AdaptiveGlassDropdownMenuContent({
   return (
     <div
       role="menu"
-      className={`ios-glass-card absolute ${alignCls} top-12 z-50 rounded-2xl p-1.5 shadow-elevated ${className}`.trim()}
+      className={`muxaro-popover-surface muxaro-apple-popup absolute ${alignCls} top-12 z-[90] rounded-2xl p-1.5 ${className}`.trim()}
     >
       <div className="max-h-72 overflow-y-auto flex flex-col gap-0.5">{children}</div>
     </div>
@@ -481,16 +499,7 @@ export function AdaptiveGlassDropdownMenuItem({
   onSelect?: () => void;
   className?: string;
 }) {
-  const isLiquid = useIsLiquidActive();
   const { setOpen } = useContext(DropdownContext);
-
-  if (isLiquid) {
-    return (
-      <LiquidGlassDropdownMenuItem onSelect={onSelect} className={className}>
-        {children}
-      </LiquidGlassDropdownMenuItem>
-    );
-  }
 
   return (
     <button
@@ -500,10 +509,83 @@ export function AdaptiveGlassDropdownMenuItem({
         onSelect?.();
         setOpen(false);
       }}
-      className={`w-full px-2.5 rounded-xl flex items-center text-left text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`.trim()}
+      className={`w-full px-2.5 rounded-xl flex items-center text-left text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`.trim()}
     >
       {children}
     </button>
+  );
+}
+
+export function AdaptiveGlassPopover({
+  children,
+  from: _from,
+  tempo: _tempo,
+  ...options
+}: GlassPopoverProps & PopoverProps) {
+  return <Popover {...options}>{children}</Popover>;
+}
+
+export function AdaptiveGlassPopoverTrigger({
+  children,
+  className = '',
+  ...rest
+}: GlassPopoverTriggerProps) {
+  return (
+    <PopoverTrigger
+      className={`ios-glass-pill h-9 px-3.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-medium text-content-secondary hover:text-content transition-transform duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`.trim()}
+      {...rest}
+    >
+      {children}
+    </PopoverTrigger>
+  );
+}
+
+export function AdaptiveGlassPopoverContent({
+  children,
+  className = '',
+  over = 'edge',
+  side = 'bottom',
+  align = 'end',
+  sideOffset = 8,
+  ...rest
+}: GlassPopoverContentProps) {
+  return (
+    <PopoverContent
+      side={over === 'center' ? 'bottom' : side}
+      align={align}
+      sideOffset={sideOffset}
+      className={`z-[90] muxaro-popover-surface muxaro-apple-popup w-72 max-w-[calc(100vw-1rem)] rounded-3xl p-4 text-content outline-none ${className}`.trim()}
+      {...rest}
+    >
+      {children}
+    </PopoverContent>
+  );
+}
+
+export function AdaptiveGlassPopoverTitle({
+  className = '',
+  ...rest
+}: { className?: string } & Omit<ComponentProps<typeof PopoverTitle>, 'className' | 'render'>) {
+  return <PopoverTitle className={`text-xs font-semibold tracking-tight text-content ${className}`.trim()} {...rest} />;
+}
+
+export function AdaptiveGlassPopoverDescription({
+  className = '',
+  ...rest
+}: { className?: string } & Omit<ComponentProps<typeof PopoverDescription>, 'className' | 'render'>) {
+  return <PopoverDescription className={`text-xs leading-relaxed text-content-secondary ${className}`.trim()} {...rest} />;
+}
+
+export function AdaptiveGlassPopoverClose({
+  variant: _variant = 'quiet',
+  className = '',
+  ...rest
+}: GlassPopoverCloseProps) {
+  return (
+    <PopoverClose
+      className={`inline-flex items-center justify-center rounded-full transition-colors duration-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`.trim()}
+      {...rest}
+    />
   );
 }
 
@@ -629,10 +711,10 @@ export function AdaptiveGlassToaster({
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => setReady(true), { timeout: 1800 });
+      const id = win.requestIdleCallback(() => setReady(true), { timeout: 5000 });
       return () => win.cancelIdleCallback?.(id);
     }
-    const t = setTimeout(() => setReady(true), 900);
+    const t = setTimeout(() => setReady(true), 3500);
     return () => clearTimeout(t);
   }, []);
 

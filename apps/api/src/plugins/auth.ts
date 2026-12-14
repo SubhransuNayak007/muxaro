@@ -7,8 +7,8 @@
 
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
-import crypto from 'node:crypto';
-import { getDb, users, dailyUsageLedger, mediaJobs, type User, eq, and, sql, inArray } from '@muxaro/db';
+import { getDb, users, dailyUsageLedger, mediaJobs, eq, and, sql, inArray } from '@muxaro/db';
+import { resolveRequestAuth } from '../middleware/auth.middleware.js';
 import {
   USER_TIERS,
   TIER_CONFIGS,
@@ -16,7 +16,7 @@ import {
   type TierLimits,
   MuxaroError,
 } from '@muxaro/shared';
-import { extractClientIp, hashIp } from './rate-limiter.js';
+import { hashIp } from './rate-limiter.js';
 
 export interface UserSessionPayload {
   id: string;
@@ -44,60 +44,25 @@ declare module 'fastify' {
   }
 }
 
-function extractCookieValue(cookieHeader: string | undefined, cookieName: string): string | null {
-  if (!cookieHeader) return null;
-  const prefix = `${cookieName}=`;
-  for (const rawCookie of cookieHeader.split(';')) {
-    const cookie = rawCookie.trim();
-    if (cookie.startsWith(prefix)) {
-      const rawVal = cookie.substring(prefix.length).trim();
-      if (!rawVal) return null;
-      try {
-        return decodeURIComponent(rawVal);
-      } catch {
-        return rawVal;
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * Extracts session token from Authorization header or cookie
- */
-function extractToken(req: FastifyRequest): string | null {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7).trim();
-    if (token) return token;
-  }
-
-  return extractCookieValue(req.headers.cookie, 'muxaro_session');
-}
-
-const GUEST_COOKIE_RE = /^guest_[a-f0-9]{16,64}$/i;
-
 const authPluginCallback: FastifyPluginAsync = async (fastify) => {
   const db = getDb();
 
-  fastify.addHook('onRequest', async (request: FastifyRequest) => {
-    const clientIp = extractClientIp(request);
-    const guestCookie = extractCookieValue(request.headers.cookie, 'muxaro_guest');
-    const stableGuestSeed =
-      guestCookie && GUEST_COOKIE_RE.test(guestCookie) ? guestCookie : clientIp;
-    const guestIpHash = hashIp(stableGuestSeed);
+  fastify.addHook('onRequest', async (request: FastifyRequest, reply) => {
+    // Identity is accepted only from a live, unexpired server-side session.
+    // Never trust caller-supplied x-user-id values or user IDs as bearer tokens.
+    const auth = resolveRequestAuth(request, reply);
+    const guestIpHash = hashIp(auth.guestId);
     request.guestIpHash = guestIpHash;
 
     let resolvedUser: UserSessionPayload | null = null;
 
-    // 1. Direct user-id override header (internal services, admin tooling, testing)
-    const directUserId = request.headers['x-user-id'];
-    if (typeof directUserId === 'string' && directUserId.length > 0) {
+    // Map validated account sessions to the media database's tier row.
+    if (auth.authenticated && auth.user) {
       try {
         const [foundUser] = await db
           .select()
           .from(users)
-          .where(eq(users.id, directUserId))
+          .where(eq(users.id, auth.user.id))
           .limit(1);
 
         if (foundUser) {
@@ -113,44 +78,7 @@ const authPluginCallback: FastifyPluginAsync = async (fastify) => {
           };
         }
       } catch {
-        // Fallback to guest
-      }
-    }
-
-    // 2. Token-based session resolution
-    if (!resolvedUser) {
-      const token = extractToken(request);
-      if (token) {
-        try {
-          // If token is UUID, direct user lookup
-          const isUuid =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-              token
-            );
-
-          if (isUuid) {
-            const [foundUser] = await db
-              .select()
-              .from(users)
-              .where(eq(users.id, token))
-              .limit(1);
-
-            if (foundUser) {
-              const tier = (USER_TIERS.includes(foundUser.tier as UserTier)
-                ? foundUser.tier
-                : 'free_account') as UserTier;
-
-              resolvedUser = {
-                id: foundUser.id,
-                email: foundUser.email,
-                tier,
-                displayName: foundUser.displayName,
-              };
-            }
-          }
-        } catch {
-          // Fallback to guest
-        }
+        // Fail closed to the guest tier if the media account row is absent.
       }
     }
 

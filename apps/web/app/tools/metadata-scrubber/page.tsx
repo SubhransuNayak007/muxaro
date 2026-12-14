@@ -93,9 +93,9 @@ export default function MetadataScrubberPage() {
 
   return (
     <StudioToolShell
-      title="Metadata inspector & privacy scrubber"
-      description="Inspect exact video codecs, HDR transfer curves, frame rates, and hidden GPS/camera/software tags—then strip every tracking tag losslessly in 1 second."
-      badgeText="Zero-Reencode Scrub"
+      title="Remove Video Info"
+      description="View and remove camera, GPS, and app details."
+      badgeText="Metadata"
       executionMode="hybrid"
       submitLabel="Strip All Metadata Losslessly"
       previewCommand="ffmpeg -i input.mp4 -map 0:V? -map 0:a? -map_chapters -1 -map_metadata -1 -map_metadata:s -1 -fflags +bitexact -c copy -movflags +faststart clean.mp4"

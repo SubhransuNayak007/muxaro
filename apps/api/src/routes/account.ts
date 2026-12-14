@@ -10,6 +10,8 @@
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import { getDb, mediaJobs, eq, desc } from '@muxaro/db';
 import { TIER_CONFIGS } from '@muxaro/shared';
+import { requireAuth } from '../middleware/auth.middleware.js';
+import { authService } from '../services/auth.service.js';
 
 export const accountRoutes: FastifyPluginAsync = async (fastify) => {
   const db = getDb();
@@ -122,5 +124,34 @@ export const accountRoutes: FastifyPluginAsync = async (fastify) => {
       jobs: items,
       requestId: request.id,
     });
+  });
+
+  // PATCH /account/preferences
+  fastify.patch('/account/preferences', async (request: FastifyRequest, reply: FastifyReply) => {
+    const auth = await requireAuth(request, reply);
+    if (!auth || reply.sent || !auth.user || !auth.session) return;
+
+    const body = (request.body || {}) as Record<string, unknown>;
+    try {
+      const updated = authService.updateUserProfile(
+        auth.user.id,
+        { preferences: body },
+        auth.session.mfaVerified
+      );
+      return reply.status(200).send({
+        success: true,
+        data: updated,
+        requestId: request.id,
+      });
+    } catch (err: any) {
+      return reply.status(err?.statusCode || 400).send({
+        success: false,
+        error: {
+          code: err?.code || 'ERR_PREFERENCES_UPDATE',
+          message: err?.message || 'Unable to update account preferences.',
+        },
+        requestId: request.id,
+      });
+    }
   });
 };

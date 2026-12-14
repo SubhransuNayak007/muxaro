@@ -1,7 +1,7 @@
 import { getRuntimePlatform, isDesktopApp, isCapacitorApp } from '@/lib/native-bridge';
 import { maskPromptWithPiiMap, unmaskResponseWithPiiMap } from './pii-detector';
 import { buildGroundedSystemAndUserPrompt } from './prompt-guard';
-import { buildTier0ExtractiveAnswer, queryRagSpace, queryRagSpaceHybrid } from './local-rag';
+import { buildTier0ExtractiveAnswer, isBroadDocumentRequest, queryRagSpace, queryRagSpaceHybrid } from './local-rag';
 import {
   PROVIDER_DEFAULT_MODELS,
   loadAiV3Settings,
@@ -1425,10 +1425,17 @@ export async function runGroundedRagAnswer(params: {
   piiMaskedCount: number;
 }> {
   const { index, question, mode, modelName } = params;
-  const citations = await queryRagSpaceHybrid(index, question, 6).catch(() => queryRagSpace(index, question, 6));
+  const isBroadAnalysis = isBroadDocumentRequest(question);
+  // Broad asks need representative document passages, not lexical matches for
+  // words such as "analyze" or "PDF" that may never appear in the file.
+  const retrievalQuestion = isBroadAnalysis ? '' : question;
+  const citations = await queryRagSpaceHybrid(index, retrievalQuestion, 8).catch(() => queryRagSpace(index, retrievalQuestion, 8));
+  const groundedQuestion = isBroadAnalysis
+    ? `Analyze the attached document and summarize its purpose, key points, important details, and any clear conclusions. Use only the supplied document passages and cite page numbers. Original request: ${question}`
+    : question;
 
   if (mode === 'tier0-offline' || !citations.length) {
-    const out = buildTier0ExtractiveAnswer(index, question, citations);
+    const out = buildTier0ExtractiveAnswer(index, groundedQuestion, citations);
     return {
       ...out,
       usedEngineLabel: 'Tier-0 Offline Engine (0ms)',
@@ -1437,7 +1444,7 @@ export async function runGroundedRagAnswer(params: {
   }
 
   const maskPii = mode === 'byok-cloud';
-  const promptPack = buildGroundedSystemAndUserPrompt(question, citations);
+  const promptPack = buildGroundedSystemAndUserPrompt(groundedQuestion, citations);
   const piiCount = maskPii ? Object.keys(maskPromptWithPiiMap(promptPack.userPrompt).tokenMap).length : 0;
 
   try {
@@ -1462,7 +1469,7 @@ export async function runGroundedRagAnswer(params: {
     // Grounded RAG falls back cleanly to local extractive snippets when no generative engine answers
   }
 
-  const fallback = buildTier0ExtractiveAnswer(index, question, citations);
+  const fallback = buildTier0ExtractiveAnswer(index, groundedQuestion, citations);
   return {
     ...fallback,
     usedEngineLabel: 'Tier-0 Offline Engine',

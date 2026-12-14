@@ -1,4 +1,5 @@
 import AudioModuleRenderer from '@/components/audio/AudioModuleRenderer';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 
 export function generateStaticParams() {
   return [
@@ -15,5 +16,9 @@ export default async function AudioToolSlugPage({
   params: Promise<{ tool: string }>;
 }) {
   const resolved = await params;
-  return <AudioModuleRenderer tool={resolved.tool} />;
+  return (
+    <ClientModuleBoundary moduleName="Audio studio">
+      <AudioModuleRenderer tool={resolved.tool} />
+    </ClientModuleBoundary>
+  );
 }

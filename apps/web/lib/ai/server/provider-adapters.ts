@@ -22,6 +22,8 @@ export const ChatToolCallSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   arguments: z.record(z.string(), z.unknown()),
+  // Gemini 3+ signatures are opaque provider metadata and must be round-tripped unchanged.
+  thoughtSignature: z.string().max(32_000).optional(),
 });
 
 export type ChatToolCall = z.infer<typeof ChatToolCallSchema>;
@@ -75,6 +77,12 @@ export function checkTrialRateLimit(clientKey: string, maxPerHour = 10): {
   resetAfterSec: number;
 } {
   const now = Date.now();
+  if (TRIAL_BUCKET.size > 2000) {
+    for (const [k, v] of TRIAL_BUCKET.entries()) {
+      if (now >= v.resetAt) TRIAL_BUCKET.delete(k);
+    }
+    if (TRIAL_BUCKET.size > 5000) TRIAL_BUCKET.clear();
+  }
   const windowMs = 60 * 60 * 1000;
   const cur = TRIAL_BUCKET.get(clientKey);
   if (!cur || now >= cur.resetAt) {
@@ -111,7 +119,7 @@ export function sanitizeUpstreamError(rawMessage: string, sensitiveKey?: string)
 export function parseOpenAiSseDataLine(jsonLine: string): {
   token?: string;
   reasoning?: string;
-  toolCallDeltas?: Array<{ index: number; id?: string; name?: string; argumentsChunk?: string }>;
+  toolCallDeltas?: Array<{ index: number; id?: string; name?: string; argumentsChunk?: string; thoughtSignature?: string }>;
   finishReason?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
 } {
@@ -126,7 +134,7 @@ export function parseOpenAiSseDataLine(jsonLine: string): {
         ? delta.reasoning
         : undefined;
 
-  const toolCallDeltas: Array<{ index: number; id?: string; name?: string; argumentsChunk?: string }> = [];
+  const toolCallDeltas: Array<{ index: number; id?: string; name?: string; argumentsChunk?: string; thoughtSignature?: string }> = [];
   if (Array.isArray(delta.tool_calls)) {
     for (const tc of delta.tool_calls) {
       toolCallDeltas.push({
@@ -134,6 +142,10 @@ export function parseOpenAiSseDataLine(jsonLine: string): {
         id: typeof tc.id === 'string' ? tc.id : undefined,
         name: typeof tc.function?.name === 'string' ? tc.function.name : undefined,
         argumentsChunk: typeof tc.function?.arguments === 'string' ? tc.function.arguments : undefined,
+        thoughtSignature:
+          typeof tc.extra_content?.google?.thought_signature === 'string'
+            ? tc.extra_content.google.thought_signature
+            : undefined,
       });
     }
   }
@@ -173,6 +185,7 @@ export function parseGeminiSseDataLine(jsonLine: string): {
           part.functionCall.args && typeof part.functionCall.args === 'object'
             ? (part.functionCall.args as Record<string, unknown>)
             : {},
+        ...(typeof part.thoughtSignature === 'string' ? { thoughtSignature: part.thoughtSignature } : {}),
       });
     }
   }
@@ -192,7 +205,7 @@ export function parseGeminiSseDataLine(jsonLine: string): {
   };
 }
 
-function buildOpenAiPayload(req: ChatCompletionRequest, model: string, stream = true) {
+function buildOpenAiPayload(req: ChatCompletionRequest, model: string, stream = true, provider?: AiProviderId) {
   const msgs: Array<Record<string, unknown>> = [];
   if (req.systemPrompt?.trim()) {
     msgs.push({ role: 'system', content: req.systemPrompt.trim() });
@@ -215,6 +228,9 @@ function buildOpenAiPayload(req: ChatCompletionRequest, model: string, stream = 
             name: tc.name,
             arguments: JSON.stringify(tc.arguments || {}),
           },
+          ...(provider === 'openrouter' && model.toLowerCase().startsWith('google/') && tc.thoughtSignature
+            ? { extra_content: { google: { thought_signature: tc.thoughtSignature } } }
+            : {}),
         })),
       });
     } else {
@@ -265,7 +281,10 @@ function buildGeminiPayload(req: ChatCompletionRequest) {
       const parts: Array<Record<string, unknown>> = [];
       if (m.content) parts.push({ text: m.content });
       for (const tc of m.toolCalls) {
-        parts.push({ functionCall: { name: tc.name, args: tc.arguments || {} } });
+        parts.push({
+          functionCall: { name: tc.name, args: tc.arguments || {} },
+          ...(tc.thoughtSignature ? { thoughtSignature: tc.thoughtSignature } : {}),
+        });
       }
       contents.push({ role: 'model', parts });
     } else {
@@ -515,7 +534,7 @@ export async function streamProviderChat(params: {
   const resp = await fetch(endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify(buildOpenAiPayload(req, model, true)),
+    body: JSON.stringify(buildOpenAiPayload(req, model, true, provider)),
     signal,
   });
   if (!resp.ok || !resp.body) {
@@ -526,7 +545,7 @@ export async function streamProviderChat(params: {
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
-  const pendingTools = new Map<number, { id: string; name: string; rawArgs: string }>();
+  const pendingTools = new Map<number, { id: string; name: string; rawArgs: string; thoughtSignature?: string }>();
   let usage: NormalizedSseChunk['usage'];
 
   while (true) {
@@ -554,6 +573,7 @@ export async function streamProviderChat(params: {
             if (d.id) cur.id = d.id;
             if (d.name) cur.name += d.name;
             if (d.argumentsChunk) cur.rawArgs += d.argumentsChunk;
+            if (d.thoughtSignature) cur.thoughtSignature = d.thoughtSignature;
             pendingTools.set(d.index, cur);
           }
         }
@@ -567,7 +587,7 @@ export async function streamProviderChat(params: {
     try {
       args = tc.rawArgs ? (JSON.parse(tc.rawArgs) as Record<string, unknown>) : {};
     } catch {}
-    if (tc.name) toolCalls.push({ id: tc.id, name: tc.name, arguments: args });
+    if (tc.name) toolCalls.push({ id: tc.id, name: tc.name, arguments: args, ...(tc.thoughtSignature ? { thoughtSignature: tc.thoughtSignature } : {}) });
   }
   onChunk({
     done: true,

@@ -520,7 +520,15 @@ export class StreamMuxerEngine implements StreamPipelineController {
               targetContainer: muxContainer,
               streamCopy: !needsTranscode,
               signal: this.abortController.signal,
-              onProgress: () => this.notifyProgress(),
+              onProgress: (p) => {
+                if (this.totalExpectedBytes > 0 && p?.percent > 0) {
+                  this.downloadedBytes = Math.max(
+                    this.downloadedBytes,
+                    Math.round((p.percent / 100) * this.totalExpectedBytes)
+                  );
+                }
+                this.notifyProgress();
+              },
             });
           } else if (targetFormat === 'mp3') {
             workerResult = await ffmpegClient.extractAudio({
@@ -529,7 +537,15 @@ export class StreamMuxerEngine implements StreamPipelineController {
               targetFormat: 'mp3',
               streamCopy: false,
               signal: this.abortController.signal,
-              onProgress: () => this.notifyProgress(),
+              onProgress: (p) => {
+                if (this.totalExpectedBytes > 0 && p?.percent > 0) {
+                  this.downloadedBytes = Math.max(
+                    this.downloadedBytes,
+                    Math.round((p.percent / 100) * this.totalExpectedBytes)
+                  );
+                }
+                this.notifyProgress();
+              },
             });
           } else {
             workerResult = await ffmpegClient.convert({
@@ -540,7 +556,15 @@ export class StreamMuxerEngine implements StreamPipelineController {
               videoCodec: this.options.videoCodec,
               audioCodec: this.options.audioCodec,
               signal: this.abortController.signal,
-              onProgress: () => this.notifyProgress(),
+              onProgress: (p) => {
+                if (this.totalExpectedBytes > 0 && p?.percent > 0) {
+                  this.downloadedBytes = Math.max(
+                    this.downloadedBytes,
+                    Math.round((p.percent / 100) * this.totalExpectedBytes)
+                  );
+                }
+                this.notifyProgress();
+              },
             });
           }
 

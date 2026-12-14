@@ -21,8 +21,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url, { status: 301 });
   }
 
-  // 2. Trailing Slash Normalization (strip trailing slashes except for root '/')
-  if (url.pathname !== '/' && url.pathname.endsWith('/')) {
+  // 2. Trailing Slash Normalization (strip trailing slashes except for root '/' and '/api/' POST routes)
+  if (url.pathname !== '/' && !url.pathname.startsWith('/api/') && url.pathname.endsWith('/')) {
     url.pathname = url.pathname.slice(0, -1);
     return NextResponse.redirect(url, { status: 301 });
   }
@@ -46,6 +46,8 @@ export function middleware(request: NextRequest) {
   ];
 
   const hasPrivatePrefix = privatePrefixes.some((prefix) => url.pathname.startsWith(prefix));
+  const isCacheablePublicApi =
+    url.pathname === '/api/v1/openapi' || url.pathname === '/api/v1/tools';
   const hasTrapParams =
     url.searchParams.has('url') ||
     url.searchParams.has('v') ||
@@ -55,7 +57,9 @@ export function middleware(request: NextRequest) {
 
   if (hasPrivatePrefix || hasTrapParams) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
-    response.headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+    if (!isCacheablePublicApi) {
+      response.headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+    }
   }
 
   return response;

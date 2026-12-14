@@ -97,7 +97,7 @@ export class InstagramAdapter implements SourceAdapter {
    * Inspect and resolve an Instagram media URL
    */
   public async inspect(url: string, options?: InspectOptions): Promise<MediaManifest> {
-    assertSsrfSafe(url);
+    await assertSsrfSafe(url, { resolveDns: typeof this.fetchImpl === 'function' && this.fetchImpl === fetch });
     AbuseDetector.assertSafe(url);
 
     const shortcode = this.extractShortcode(url);

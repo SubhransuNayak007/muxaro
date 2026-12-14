@@ -14,7 +14,7 @@ function escapeHtmlAttr(s: string): string {
 
 export function SocialExtStickerOgPanel({ spec }: { spec: SocialToolSpec }) {
   const [stickerText, setStickerText] = useState('MUXARO');
-  const [stickerEmoji, setStickerEmoji] = useState('⚡');
+  const [stickerEmoji, setStickerEmoji] = useState('PRO');
   const [stickerBg, setStickerBg] = useState('#1d4ed8');
   const [borderPx, setBorderPx] = useState(14);
   const [shape, setShape] = useState<'pill' | 'circle' | 'hex'>('pill');
@@ -213,7 +213,7 @@ export function SocialExtStickerOgPanel({ spec }: { spec: SocialToolSpec }) {
             width={512}
             height={512}
             aria-label="512 by 512 transparent sticker canvas"
-            className="w-64 h-64 rounded-xl border border-line bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px]"
+            className="w-64 h-64 rounded-xl border border-line ios-canvas-grid"
           />
         </div>
       </div>
@@ -267,7 +267,7 @@ export function SocialExtStickerOgPanel({ spec }: { spec: SocialToolSpec }) {
       <div className="space-y-4">
         <div className="rounded-2xl border border-line bg-surface p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-content-tertiary">
+            <span className="text-[11px] font-semibold text-content-tertiary">
               Social Link Card Preview (Click any field to edit)
             </span>
             <button

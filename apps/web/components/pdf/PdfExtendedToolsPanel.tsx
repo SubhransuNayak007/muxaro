@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Maximize2, Upload } from 'lucide-react';
 import StudioToolFrame from '@/components/shared/StudioToolFrame';
+import PdfDarkModeStudio from '@/components/pdf/PdfDarkModeStudio';
 import { loadPdfJsDocument } from '@/lib/pdf/pdf-browser';
 import { protectPdfWithQpdf, unlockPdfWithQpdf } from '@/lib/pdf/qpdf-browser';
 import {
@@ -44,8 +45,10 @@ function downloadPdf(bytes: Uint8Array, filename: string) {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
@@ -103,18 +106,26 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
     let cancelled = false;
     (async () => {
       const pdfDoc = await loadPdfJsDocument(loadedPdfBytes);
-      if (cancelled) return;
-      setPageCount(pdfDoc.numPages);
-      const targetPage = Math.max(1, Math.min(pdfDoc.numPages, currentPage));
-      const page = await pdfDoc.getPage(targetPage);
-      const viewport = page.getViewport({ scale: renderScale });
-      const canvas = canvasRef.current;
-      if (!canvas || cancelled) return;
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      try {
+        if (cancelled) return;
+        setPageCount(pdfDoc.numPages);
+        const targetPage = Math.max(1, Math.min(pdfDoc.numPages, currentPage));
+        const page = await pdfDoc.getPage(targetPage);
+        try {
+          const viewport = page.getViewport({ scale: renderScale });
+          const canvas = canvasRef.current;
+          if (!canvas || cancelled) return;
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          await page.render({ canvasContext: ctx, viewport }).promise;
+        } finally {
+          page.cleanup();
+        }
+      } finally {
+        await pdfDoc.destroy().catch(() => {});
+      }
     })().catch(() => {
       if (!cancelled) setStatus('Failed to render PDF page.');
     });
@@ -159,6 +170,10 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
     [spec.slug]
   );
 
+  if (spec.mode === 'pdf-dark-mode') {
+    return <PdfDarkModeStudio spec={spec} siblings={siblings} />;
+  }
+
   const handleFiles = async (files: File[]) => {
     if (files.length === 0) return;
     const primary = new Uint8Array(await files[0].arrayBuffer());
@@ -195,11 +210,21 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
 
     if (spec.mode === 'pdf-to-epub') {
       const pdfDoc = await loadPdfJsDocument(primary);
+      let numPages = 0;
       const pagesText: string[] = [];
-      for (let p = 1; p <= pdfDoc.numPages; p += 1) {
-        const page = await pdfDoc.getPage(p);
-        const content = await page.getTextContent();
-        pagesText.push(content.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+      try {
+        numPages = pdfDoc.numPages;
+        for (let p = 1; p <= pdfDoc.numPages; p += 1) {
+          const page = await pdfDoc.getPage(p);
+          try {
+            const content = await page.getTextContent();
+            pagesText.push(content.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+          } finally {
+            page.cleanup();
+          }
+        }
+      } finally {
+        await pdfDoc.destroy().catch(() => {});
       }
       const epubBytes = await buildEpub3FromPages(pagesText, files[0].name);
       const copy = new Uint8Array(epubBytes.byteLength);
@@ -209,9 +234,11 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
       const a = document.createElement('a');
       a.href = url;
       a.download = `${files[0].name.replace(/\.pdf$/i, '')}.epub`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
-      setStatus(`Exported ${pdfDoc.numPages}-page EPUB 3 ebook (${(blob.size / 1024).toFixed(1)} KB).`);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus(`Exported ${numPages}-page EPUB 3 ebook (${(blob.size / 1024).toFixed(1)} KB).`);
       return;
     }
 
@@ -226,7 +253,10 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
       const a = document.createElement('a');
       a.href = res.url;
       a.download = res.fileName;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(res.url), 1000);
       setStatus(`${res.summary} (${(res.sizeBytes / 1024).toFixed(1)} KB).`);
       return;
     }
@@ -235,27 +265,39 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
       const modeKind = spec.mode === 'pdf-dark-mode' ? 'dark-mode' : spec.mode === 'pdf-grayscale' ? 'grayscale' : 'scan-enhance';
       const pdfJs = await loadPdfJsDocument(primary);
       const outPdf = await PDFDocument.create();
-      for (let p = 1; p <= pdfJs.numPages; p += 1) {
-        const page = await pdfJs.getPage(p);
-        const vp = page.getViewport({ scale: 1.5 });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(vp.width));
-        canvas.height = Math.max(1, Math.round(vp.height));
-        const ctx = canvas.getContext('2d')!;
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        transformPdfPixelMode(imgData.data, modeKind);
-        ctx.putImageData(imgData, 0, 0);
-        const jpgBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
-        if (!jpgBlob) continue;
-        const emb = await outPdf.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
-        const origVp = page.getViewport({ scale: 1 });
-        const pdfPage = outPdf.addPage([origVp.width, origVp.height]);
-        pdfPage.drawImage(emb, { x: 0, y: 0, width: origVp.width, height: origVp.height });
+      const canvas = document.createElement('canvas');
+      let numPages = 0;
+      try {
+        numPages = pdfJs.numPages;
+        for (let p = 1; p <= pdfJs.numPages; p += 1) {
+          const page = await pdfJs.getPage(p);
+          try {
+            const vp = page.getViewport({ scale: 1.5 });
+            canvas.width = Math.max(1, Math.round(vp.width));
+            canvas.height = Math.max(1, Math.round(vp.height));
+            const ctx = canvas.getContext('2d')!;
+            await page.render({ canvasContext: ctx, viewport: vp }).promise;
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            transformPdfPixelMode(imgData.data, modeKind);
+            ctx.putImageData(imgData, 0, 0);
+            const jpgBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
+            if (!jpgBlob) continue;
+            const emb = await outPdf.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
+            const origVp = page.getViewport({ scale: 1 });
+            const pdfPage = outPdf.addPage([origVp.width, origVp.height]);
+            pdfPage.drawImage(emb, { x: 0, y: 0, width: origVp.width, height: origVp.height });
+          } finally {
+            page.cleanup();
+          }
+        }
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        await pdfJs.destroy().catch(() => {});
       }
       const saved = await outPdf.save({ useObjectStreams: true });
       downloadPdf(saved, `${files[0].name.replace(/\.pdf$/i, '')}-${modeKind}.pdf`);
-      setStatus(`Processed ${pdfJs.numPages} page(s) with ${modeKind} filter locally.`);
+      setStatus(`Processed ${numPages} page(s) with ${modeKind} filter locally.`);
       return;
     }
 
@@ -269,34 +311,44 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
     if (spec.mode === 'compress-kb') {
       const maxBytes = Math.max(20, targetPdfKb) * 1024;
       const pdfJs = await loadPdfJsDocument(primary);
+      const canvas = document.createElement('canvas');
       let bestBytes: Uint8Array | null = null;
-      const attempts = [
-        { scale: 1.25, quality: 0.72 },
-        { scale: 1.0, quality: 0.56 },
-        { scale: 0.85, quality: 0.42 },
-        { scale: 0.7, quality: 0.28 },
-        { scale: 0.55, quality: 0.18 },
-      ];
-      for (const att of attempts) {
-        const outPdf = await PDFDocument.create();
-        for (let p = 1; p <= pdfJs.numPages; p += 1) {
-          const page = await pdfJs.getPage(p);
-          const vp = page.getViewport({ scale: att.scale });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(vp.width));
-          canvas.height = Math.max(1, Math.round(vp.height));
-          await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
-          const jpgBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', att.quality));
-          if (!jpgBlob) continue;
-          const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-          const img = await outPdf.embedJpg(jpgBytes);
-          const origVp = page.getViewport({ scale: 1 });
-          const pdfPage = outPdf.addPage([origVp.width, origVp.height]);
-          pdfPage.drawImage(img, { x: 0, y: 0, width: origVp.width, height: origVp.height });
+      try {
+        const attempts = [
+          { scale: 1.25, quality: 0.72 },
+          { scale: 1.0, quality: 0.56 },
+          { scale: 0.85, quality: 0.42 },
+          { scale: 0.7, quality: 0.28 },
+          { scale: 0.55, quality: 0.18 },
+        ];
+        for (const att of attempts) {
+          const outPdf = await PDFDocument.create();
+          for (let p = 1; p <= pdfJs.numPages; p += 1) {
+            const page = await pdfJs.getPage(p);
+            try {
+              const vp = page.getViewport({ scale: att.scale });
+              canvas.width = Math.max(1, Math.round(vp.width));
+              canvas.height = Math.max(1, Math.round(vp.height));
+              await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
+              const jpgBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', att.quality));
+              if (!jpgBlob) continue;
+              const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+              const img = await outPdf.embedJpg(jpgBytes);
+              const origVp = page.getViewport({ scale: 1 });
+              const pdfPage = outPdf.addPage([origVp.width, origVp.height]);
+              pdfPage.drawImage(img, { x: 0, y: 0, width: origVp.width, height: origVp.height });
+            } finally {
+              page.cleanup();
+            }
+          }
+          const saved = await outPdf.save({ useObjectStreams: true });
+          bestBytes = saved;
+          if (saved.byteLength <= maxBytes) break;
         }
-        const saved = await outPdf.save({ useObjectStreams: true });
-        bestBytes = saved;
-        if (saved.byteLength <= maxBytes) break;
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        await pdfJs.destroy().catch(() => {});
       }
       if (bestBytes) {
         downloadPdf(bestBytes, `${files[0].name.replace(/\.pdf$/i, '')}-${targetPdfKb}kb.pdf`);
@@ -307,19 +359,29 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
 
     if (spec.mode === 'pdf-to-html' || spec.mode === 'word-counter') {
       const pdfDoc = await loadPdfJsDocument(primary);
+      let numPages = 0;
       const pagesText: string[] = [];
-      for (let p = 1; p <= pdfDoc.numPages; p += 1) {
-        const page = await pdfDoc.getPage(p);
-        const content = await page.getTextContent();
-        pagesText.push(content.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+      try {
+        numPages = pdfDoc.numPages;
+        for (let p = 1; p <= pdfDoc.numPages; p += 1) {
+          const page = await pdfDoc.getPage(p);
+          try {
+            const content = await page.getTextContent();
+            pagesText.push(content.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+          } finally {
+            page.cleanup();
+          }
+        }
+      } finally {
+        await pdfDoc.destroy().catch(() => {});
       }
       if (spec.mode === 'word-counter') {
         const stats = countPdfWordsPerPage(pagesText);
         setWordStats(stats);
-        setStatus(`Counted ${stats.totalWords.toLocaleString()} words across ${pdfDoc.numPages} page(s).`);
+        setStatus(`Counted ${stats.totalWords.toLocaleString()} words across ${numPages} page(s).`);
       } else {
         setHtmlText(convertPdfTextToSemanticHtml(pagesText, files[0].name));
-        setStatus(`Extracted ${pdfDoc.numPages} page(s) to HTML.`);
+        setStatus(`Extracted ${numPages} page(s) to HTML.`);
       }
       return;
     }
@@ -624,8 +686,12 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
                           const a = document.createElement('a');
                           a.href = url;
                           a.download = `pdf-page-${currentPage}-capture.png`;
+                          document.body.appendChild(a);
                           a.click();
-                          URL.revokeObjectURL(url);
+                          a.remove();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          outCanvas.width = 0;
+                          outCanvas.height = 0;
                           setStatus(`Captured ${outCanvas.width}×${outCanvas.height} PNG from page ${currentPage}.`);
                         }, 'image/png');
                       }}
@@ -718,8 +784,10 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
                     const a = document.createElement('a');
                     a.href = url;
                     a.download = 'pdf-attachments.zip';
+                    document.body.appendChild(a);
                     a.click();
-                    URL.revokeObjectURL(url);
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
                   }}
                   className="px-3 py-1.5 rounded-lg bg-brand text-white font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
@@ -740,8 +808,10 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
                         const a = document.createElement('a');
                         a.href = url;
                         a.download = att.name;
+                        document.body.appendChild(a);
                         a.click();
-                        URL.revokeObjectURL(url);
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
                       }}
                       className="px-2.5 py-1 rounded-lg border border-line bg-base text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >

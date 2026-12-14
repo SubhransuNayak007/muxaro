@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 
 const VideoStudioShell = dynamic(
   () => import('@/components/video-v2/VideoStudioShell'),
@@ -15,5 +16,9 @@ const VideoStudioShell = dynamic(
 );
 
 export default function VideoEditorPage() {
-  return <VideoStudioShell />;
+  return (
+    <ClientModuleBoundary moduleName="Video Studio">
+      <VideoStudioShell />
+    </ClientModuleBoundary>
+  );
 }

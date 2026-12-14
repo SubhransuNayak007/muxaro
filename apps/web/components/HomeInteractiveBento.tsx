@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   ArrowUpRight,
+  CheckCircle2,
   Cpu,
   FileSpreadsheet,
   FileText,
@@ -17,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AdaptiveRangeSlider } from '@/components/glass/AdaptiveGlass';
+import SpecularCard from '@/components/motion/SpecularCard';
 import { formatBytes } from '@/lib/formatters';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
@@ -68,24 +70,28 @@ const COPILOT_RECIPES = [
     label: 'PDF → Excel',
     meta: 'Local table extraction',
     prompt: 'Extract all tables to an Excel workbook',
+    steps: ['Parse PDF tables in WASM', 'Clean numeric columns', 'Export .xlsx workbook'],
   },
   {
     id: 'python',
     label: 'Python Analytics',
     meta: 'WASM numpy & charts',
     prompt: 'Analyze the attached CSV and plot monthly growth',
+    steps: ['Boot Pyodide runtime', 'Compute trends in NumPy', 'Render inline chart PNG'],
   },
   {
     id: 'secrets',
     label: 'Audit Secrets',
     meta: 'API & JWT leak scan',
     prompt: '/secrets',
+    steps: ['Scan pasted env or repo', 'Match token signatures', 'Report redactions locally'],
   },
   {
     id: 'zod',
     label: 'JSON → Zod Schema',
     meta: 'Typed schema generator',
     prompt: '/zod',
+    steps: ['Infer strict field types', 'Handle optional nullables', 'Emit copy-ready TypeScript'],
   },
 ] as const;
 
@@ -94,12 +100,13 @@ export default function HomeInteractiveBento() {
   const { setArtifactFromFile } = useOpenedArtifact();
 
   // Hardware capabilities live telemetry
-  const [hwInfo, setHwInfo] = useState({ webgpu: false, sab: false });
+  const [hwInfo, setHwInfo] = useState({ webgpu: false, sab: false, opfs: false });
   useEffect(() => {
     const nav = navigator as any;
     const sab = typeof SharedArrayBuffer !== 'undefined';
     const webgpu = Boolean(nav?.gpu);
-    setHwInfo({ webgpu, sab });
+    const opfs = typeof navigator.storage?.getDirectory === 'function';
+    setHwInfo({ webgpu, sab, opfs });
     if (nav?.gpu?.requestAdapter) {
       nav.gpu.requestAdapter().then((a: unknown) => {
         setHwInfo((prev) => ({ ...prev, webgpu: Boolean(a) }));
@@ -198,9 +205,9 @@ export default function HomeInteractiveBento() {
   const [dstFmt, setDstFmt] = useState<'MP4' | 'MP3' | 'FLAC' | 'GIF'>('MP4');
   const remuxNote =
     (srcFmt === 'MKV' || srcFmt === 'MOV') && dstFmt === 'MP4'
-      ? 'Stream copy (-c copy) · ~2s'
+      ? 'Stream copy (-c copy) — ~2s'
       : dstFmt === 'MP3' || dstFmt === 'FLAC'
-        ? 'Audio extract (-vn) · Fast'
+        ? 'Audio extract (-vn) — Fast'
         : 'Client FFmpeg WASM encode';
 
   // Card 6: Image Quality & WebP/AVIF Savings Preview
@@ -212,8 +219,32 @@ export default function HomeInteractiveBento() {
     return Math.min(84, Math.max(25, Math.round(base + (90 - imgQuality) * 0.45)));
   }, [imgFmt, imgQuality]);
 
-  // Tabbed Studio Matrix
+  // Tabbed Studio Matrix with sliding indicator
   const [matrixTab, setMatrixTab] = useState<ShowcaseCategory>('popular');
+  const matrixTabListRef = useRef<HTMLDivElement>(null);
+  const matrixTabRefs = useRef<Map<ShowcaseCategory, HTMLButtonElement>>(new Map());
+  const [matrixIndicator, setMatrixIndicator] = useState<{ x: number; w: number; ready: boolean }>({
+    x: 0,
+    w: 0,
+    ready: false,
+  });
+
+  useEffect(() => {
+    const measure = () => {
+      const btn = matrixTabRefs.current.get(matrixTab);
+      if (!btn) return;
+      if (btn.offsetWidth > 0) {
+        setMatrixIndicator({ x: btn.offsetLeft, w: btn.offsetWidth, ready: true });
+      }
+    };
+    measure();
+    const el = matrixTabListRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [matrixTab]);
+
   const matrixTools = useMemo(() => {
     if (matrixTab === 'popular') {
       const map = new Map(ALL_STUDIO_TOOLS.map((t) => [t.href, t]));
@@ -233,9 +264,9 @@ export default function HomeInteractiveBento() {
       {/* 1. Streamlined Local Hardware & Capabilities Bar */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="ios-glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 font-semibold text-content">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
+              <Cpu className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <span>On-Device Engine</span>
             </span>
             <span className="px-2.5 py-0.5 rounded-full border border-line bg-surface-elevated font-mono text-[11px] text-content-secondary">
@@ -243,6 +274,9 @@ export default function HomeInteractiveBento() {
             </span>
             <span className="px-2.5 py-0.5 rounded-full border border-line bg-surface-elevated font-mono text-[11px] text-content-secondary">
               Threads: {hwInfo.sab ? 'Multi-core' : 'Standard'}
+            </span>
+            <span className="hidden sm:inline-block px-2.5 py-0.5 rounded-full border border-line bg-surface-elevated font-mono text-[11px] text-content-secondary">
+              {hwInfo.opfs ? 'OPFS Sandbox' : 'Tab Memory'}
             </span>
             <span className="px-2.5 py-0.5 rounded-full border border-line bg-surface-elevated font-mono text-[11px] text-content-secondary tabular-nums">
               {ALL_STUDIO_TOOLS.length} Local Tools
@@ -254,6 +288,9 @@ export default function HomeInteractiveBento() {
               <span>Open Copilot</span>
               <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
+            <Link href="/docs/security" className="ios-glass-pill px-3 py-1 rounded-full font-medium text-content-secondary hover:text-content">
+              Security
+            </Link>
             <Link href="/tools" className="ios-glass-pill px-3 py-1 rounded-full font-semibold text-content">
               All Studios
             </Link>
@@ -261,7 +298,7 @@ export default function HomeInteractiveBento() {
         </div>
       </section>
 
-      {/* 2. Streamlined Interactive Studio Cards (Zero Random Toys, Zero Fluff) */}
+      {/* 2. Streamlined Interactive Studio Cards */}
       <section
         aria-label="Interactive Studio Workflows"
         className="muxaro-cv-section max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 space-y-4"
@@ -281,7 +318,7 @@ export default function HomeInteractiveBento() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Card 1: Real Target-Size Media Bitrate Bench -> hands off directly to /tools/video-compressor */}
-          <div className="md:col-span-2 ios-glass-card rounded-[24px] p-5 flex flex-col justify-between gap-4">
+          <SpecularCard className="md:col-span-2 ios-glass-card rounded-[24px] p-5 flex flex-col justify-between gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <span className="w-8 h-8 rounded-xl border border-line bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-brand">
@@ -321,6 +358,25 @@ export default function HomeInteractiveBento() {
               })}
             </div>
 
+            {/* Live Bitrate Stream Split Visualizer (GPU scaleX only) */}
+            <div className="rounded-xl border border-line/80 bg-white/60 dark:bg-white/[0.04] px-3.5 py-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-content-secondary">
+                <span>Video {bitrateBudget.videoKbps} kbps</span>
+                <span>Audio {bitrateBudget.audioKbps} kbps</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-black/[0.08] dark:bg-white/[0.12] overflow-hidden">
+                <div
+                  className="h-full w-full rounded-full bg-brand origin-left transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{
+                    transform: `scaleX(${Math.max(
+                      0.55,
+                      Math.min(0.95, bitrateBudget.videoKbps / (bitrateBudget.videoKbps + bitrateBudget.audioKbps))
+                    )})`,
+                  }}
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center pt-1">
               <div className="sm:col-span-7 space-y-1">
                 <div className="flex justify-between text-xs">
@@ -339,15 +395,15 @@ export default function HomeInteractiveBento() {
 
               <div className="sm:col-span-5 flex items-center justify-end">
                 <Link
-                  href={`/tools/video-compressor?mb=${targetMb}`}
-                  className="w-full sm:w-auto h-9 px-4 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                  href={`/tools/video-compressor?mb=${targetMb}&sec=${clipSec}`}
+                  className="w-full sm:w-auto h-9 px-4 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-[background-color,transform] duration-150"
                 >
                   <span>Compress to {targetMb} MB</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Link>
               </div>
             </div>
-          </div>
+          </SpecularCard>
 
           {/* Card 2: Streamlined PDF Workflow Pipeline */}
           <div className="ios-glass-card rounded-[24px] p-5 flex flex-col justify-between gap-4">
@@ -441,14 +497,25 @@ export default function HomeInteractiveBento() {
               })}
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-[11px] text-content-secondary px-1">
-              <span>{activeRecipe.meta}</span>
-              <FileSpreadsheet className="w-3.5 h-3.5 text-content-tertiary shrink-0" aria-hidden="true" />
+            <div className="rounded-xl border border-line/80 bg-white/60 dark:bg-white/[0.04] px-3 py-2 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-content-secondary">
+                <span>{activeRecipe.meta}</span>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+              </div>
+              <ol className="space-y-1 pt-0.5">
+                {activeRecipe.steps.map((step, i) => (
+                  <li key={step} className="flex items-center gap-1.5 text-[11px] text-content">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                    <span className="font-mono text-[10px] text-content-tertiary">{i + 1}.</span>
+                    <span className="truncate">{step}</span>
+                  </li>
+                ))}
+              </ol>
             </div>
 
             <Link
               href={`/ai?prompt=${encodeURIComponent(activeRecipe.prompt)}`}
-              className="h-9 px-3.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="h-9 px-3.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[background-color,transform] duration-150"
             >
               <span>Launch in Copilot</span>
               <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -637,8 +704,8 @@ export default function HomeInteractiveBento() {
               </div>
               <div className="h-2 w-full rounded-full bg-black/[0.07] dark:bg-white/[0.10] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-[width] duration-200"
-                  style={{ width: `${Math.max(14, 100 - estSavingsPct)}%` }}
+                  className="h-full w-full rounded-full bg-emerald-500 origin-left transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{ transform: `scaleX(${Math.max(0.14, (100 - estSavingsPct) / 100)})` }}
                 />
               </div>
             </div>
@@ -700,17 +767,42 @@ export default function HomeInteractiveBento() {
         className="muxaro-cv-section max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 border-t border-line space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
+          <div
+            ref={matrixTabListRef}
+            role="tablist"
+            aria-label="Studio category tabs"
+            className="relative flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5"
+          >
+            {matrixIndicator.ready && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0.5 bottom-0.5 left-0 rounded-full bg-zinc-950 dark:bg-white shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                style={{
+                  width: `${matrixIndicator.w}px`,
+                  transform: `translate3d(${matrixIndicator.x}px, 0, 0)`,
+                }}
+              />
+            )}
             {STUDIO_MATRIX_TABS.map((tab) => {
               const active = matrixTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  ref={(node) => {
+                    if (node) matrixTabRefs.current.set(tab.id, node);
+                    else matrixTabRefs.current.delete(tab.id);
+                  }}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setMatrixTab(tab.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap tabular-nums border transition-colors ${
+                  className={`relative z-[1] px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap tabular-nums border transition-colors ${
                     active
-                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white shadow-sm'
+                      ? `border-transparent ${
+                          matrixIndicator.ready
+                            ? 'text-white dark:text-zinc-950'
+                            : 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white shadow-sm'
+                        }`
                       : 'ios-glass-pill text-content-secondary hover:text-content'
                   }`}
                 >
@@ -750,7 +842,7 @@ export default function HomeInteractiveBento() {
                     </div>
                   </div>
                 </div>
-                <ArrowUpRight className="w-4 h-4 text-content-tertiary group-hover:text-brand shrink-0 transition-colors" aria-hidden="true" />
+                <ArrowUpRight className="w-4 h-4 text-content-tertiary group-hover:text-brand group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0 transition-[color,transform] duration-150" aria-hidden="true" />
               </Link>
             );
           })}

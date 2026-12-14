@@ -129,7 +129,7 @@ export default function JsonVisualGraph({ data }: { data: unknown }) {
       </div>
 
       <div
-        className="h-[460px] rounded-xl border border-line bg-[#0b0e14] overflow-hidden cursor-grab active:cursor-grabbing select-none"
+        className="h-[460px] rounded-xl border border-line bg-cinema overflow-hidden cursor-grab active:cursor-grabbing select-none"
         onPointerDown={(e) => { dragRef.current = { x: e.clientX, y: e.clientY }; }}
         onPointerMove={(e) => {
           if (!dragRef.current) return;
@@ -144,6 +144,7 @@ export default function JsonVisualGraph({ data }: { data: unknown }) {
         <svg
           width="100%"
           height="100%"
+          aria-label="JSON visual dependency graph"
           viewBox={`0 0 ${graph.totalW} ${graph.totalH}`}
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'top left' }}
         >

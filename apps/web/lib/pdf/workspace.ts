@@ -17,6 +17,7 @@ const DB_NAME = 'muxaro-local-workspace';
 const DB_VERSION = 1;
 const STORE_NAME = 'outputs';
 const MAX_ITEMS = 50;
+const MAX_TOTAL_BYTES = 180 * 1024 * 1024;
 export const WORKSPACE_UPDATED_EVENT = 'muxaro-workspace-updated';
 
 function dispatchWorkspaceUpdated(): void {
@@ -140,8 +141,16 @@ export async function saveWorkspaceOutput(
     });
 
     const combined = [record, ...all];
-    if (combined.length > MAX_ITEMS) {
-      const toDelete = combined.slice(MAX_ITEMS);
+    let totalBytes = 0;
+    const toDelete: LocalWorkspaceOutputItem[] = [];
+    for (let i = 0; i < combined.length; i += 1) {
+      const item = combined[i];
+      totalBytes += Math.max(0, item.sizeBytes || 0);
+      if (i >= MAX_ITEMS || (i > 0 && totalBytes > MAX_TOTAL_BYTES)) {
+        toDelete.push(item);
+      }
+    }
+    if (toDelete.length > 0) {
       await new Promise<void>((resolve) => {
         const tx = db!.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);

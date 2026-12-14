@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1120" fill="none">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1920" y2="1120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F4F1E8"/>
+      <stop offset="0.55" stop-color="#F7F4ED"/>
+      <stop offset="1" stop-color="#EEEAE2"/>
+    </linearGradient>
+    <filter id="wash" x="-20%" y="-25%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.009 0.016" numOctaves="2" seed="18" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale="42" xChannelSelector="R" yChannelSelector="G" result="edge"/>
+      <feGaussianBlur in="edge" stdDeviation="22"/>
+    </filter>
+    <filter id="paperTexture" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.68" numOctaves="3" seed="7" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer>
+        <feFuncA type="table" tableValues="0 0.13"/>
+      </feComponentTransfer>
+    </filter>
+  </defs>
+
+  <rect width="1920" height="1120" fill="url(#paper)"/>
+  <g filter="url(#wash)">
+    <path d="M-100 90C140 20 280 120 430 210c170 103 322 80 427 27 128-65 209-214 378-195 169 18 250 172 379 223 114 45 239 7 406-82v385c-186 73-352 88-523 30-148-51-251-158-406-157-154 1-251 134-402 173-196 50-380-21-584-153C-8 369-83 371-100 382V90Z" fill="#9FC8D6" fill-opacity=".34"/>
+    <path d="M-60 690c181-106 323-132 486-75 142 49 239 166 390 168 151 2 257-112 393-164 194-73 403-50 771 117v376H-60V690Z" fill="#D8BDAA" fill-opacity=".28"/>
+    <path d="M915-120c148 87 192 213 169 334-20 105-102 204-68 313 34 109 168 163 208 268 31 82 11 181-91 325H773c119-155 167-266 133-374-31-97-133-166-142-273-11-136 102-250 100-593h51Z" fill="#C9C1D6" fill-opacity=".19"/>
+    <ellipse cx="1660" cy="300" rx="390" ry="240" fill="#D9D9BE" fill-opacity=".19"/>
+  </g>
+  <rect width="1920" height="1120" filter="url(#paperTexture)" opacity=".24"/>
+</svg>

@@ -17,7 +17,7 @@ MUXARO prioritizes fast initial paint on low-end mobile devices and constrained 
 
 ### Measured Next.js 14.2.24 Production Build Footprint
 
-From local verification (`docs/account-platform/FINAL_QA_REPORT.md` and `docs/performance/LOW_END_DEVICE_REPORT.md`):
+From local verification (`docs/account-platform/FINAL_QA_REPORT.md` and the [WebAssembly + Android performance report](../performance/2026-12-12-webassembly-android-performance-report.md)):
 
 | Route | Route JS (Gzipped) | First Load JS (Gzipped) | Notes |
 | :--- | ---: | ---: | :--- |

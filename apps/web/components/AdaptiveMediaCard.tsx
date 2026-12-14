@@ -867,7 +867,30 @@ export default function AdaptiveMediaCard({
       return;
     }
 
-    // Submit real tracked job -> HomePage opens JobProgress with live percentage & ETA
+    const isDirectMediaStreamUrl = (u?: string | null): u is string => {
+      if (!u || !/^https?:\/\//i.test(u)) return false;
+      try {
+        const parsed = new URL(u);
+        const path = parsed.pathname.toLowerCase();
+        // Reject raw HTML watch pages (e.g. youtube.com/watch) masquerading as stream URLs
+        if ((parsed.hostname.includes('youtube.com') || parsed.hostname.includes('youtu.be')) && !parsed.hostname.includes('googlevideo.com')) {
+          return false;
+        }
+        if (path === '/watch' || path === '/' || path.endsWith('.html')) return false;
+      } catch {
+        return false;
+      }
+      return true;
+    };
+
+    const hasDirectPlayableStreams =
+      Boolean(manifest.audioStreams?.some((a) => isDirectMediaStreamUrl(a.url))) ||
+      Boolean(manifest.videoStreams?.some((v) => isDirectMediaStreamUrl(v.url))) ||
+      isDirectMediaStreamUrl(manifest.directStreamUrl);
+
+    const hasConfiguredRemoteWorker = getApiBaseUrl() !== '/api/v1';
+
+    // Submit real tracked job when a native worker is available; otherwise go directly to free browser/proxy stream & WASM mux
     try {
       const shouldMute = !isAudioOnly && muteVideo;
       const jobSnap = activeJobSnapshotRef.current || buildChoiceSnapshot();
@@ -889,6 +912,7 @@ export default function AdaptiveMediaCard({
           ? { muteVideo: true, noAudio: true }
           : { audioFormatId: manifest.audioStreams?.[0]?.formatId || 'ba/b' }),
         captchaToken: activeCaptchaToken || undefined,
+        executionMode: hasConfiguredRemoteWorker ? 'cloud' : 'auto',
         title: manifest.title,
         fileSizeBytes: isAudioOnly
           ? jobSnap.estimatedSizeBytes
@@ -902,32 +926,17 @@ export default function AdaptiveMediaCard({
         throw new Error('Could not create download job.');
       }
     } catch (err: unknown) {
-      // Fallback: if no dedicated /api/v1/jobs backend worker is running, resolve the exact selected resolution stream
-      // and remux adaptive DASH video + audio in-browser with FFmpeg WASM instead of silently downgrading to 360p.
+      // Fallback: if no healthy /api/v1/jobs backend worker is running, resolve the exact selected resolution stream
+      // and remux adaptive DASH video + audio in-browser with FFmpeg WASM instead of failing on a degraded upstream.
       const errStatus = (err as { status?: number } | null)?.status;
       const errCode = String((err as { code?: string } | null)?.code || '');
       const backendMissing =
         errStatus === 404 ||
         errStatus === 405 ||
         errStatus === 503 ||
+        (hasDirectPlayableStreams && (typeof errStatus === 'number' && errStatus >= 500)) ||
         errCode === 'ERR_BACKEND_NOT_CONFIGURED' ||
-        /not found|backend worker/i.test(err instanceof Error ? err.message : '');
-
-      const isDirectMediaStreamUrl = (u?: string | null): u is string => {
-        if (!u || !/^https?:\/\//i.test(u)) return false;
-        try {
-          const parsed = new URL(u);
-          const path = parsed.pathname.toLowerCase();
-          // Reject raw HTML watch pages (e.g. youtube.com/watch) masquerading as stream URLs
-          if ((parsed.hostname.includes('youtube.com') || parsed.hostname.includes('youtu.be')) && !parsed.hostname.includes('googlevideo.com')) {
-            return false;
-          }
-          if (path === '/watch' || path === '/' || path.endsWith('.html')) return false;
-        } catch {
-          return false;
-        }
-        return true;
-      };
+        /not found|backend worker|degraded|unavailable/i.test(err instanceof Error ? err.message : '');
 
       const cleanTitle =
         (manifest.title || 'muxaro_media')
@@ -962,10 +971,12 @@ export default function AdaptiveMediaCard({
             return;
           }
         } else {
+          const isAdaptiveStream = (s?: { notes?: string; requiresMux?: boolean } | null) =>
+            Boolean(s && (s.notes === 'adaptive' || /adaptive|remux/i.test(String(s.notes || '')) || s.requiresMux));
           const reqHeight = selectedVideoOption?.height || 0;
           const muxedAtHeight = reqHeight
             ? manifest.videoStreams?.find(
-                (s) => s.height === reqHeight && s.notes !== 'adaptive' && isDirectMediaStreamUrl(s.url)
+                (s) => s.height === reqHeight && !isAdaptiveStream(s) && isDirectMediaStreamUrl(s.url)
               )
             : undefined;
           const selectedStreamAtHeight =
@@ -976,10 +987,11 @@ export default function AdaptiveMediaCard({
               ? manifest.videoStreams?.find((s) => s.height === reqHeight && isDirectMediaStreamUrl(s.url))
               : undefined);
 
-          const chosenStream = muxedAtHeight || selectedStreamAtHeight;
+          const bestAvailableDirectVideo = manifest.videoStreams?.find((s) => isDirectMediaStreamUrl(s.url));
+          const chosenStream = muxedAtHeight || selectedStreamAtHeight || bestAvailableDirectVideo;
 
           // If this resolution has a real muxed CDN URL (e.g. X/TikTok/Vimeo or 360p muxed), download directly
-          if (chosenStream && chosenStream.notes !== 'adaptive' && isDirectMediaStreamUrl(chosenStream.url)) {
+          if (chosenStream && !isAdaptiveStream(chosenStream) && isDirectMediaStreamUrl(chosenStream.url)) {
             const inferredExt = /\.webm/i.test(chosenStream.url) ? 'webm' : videoContainer || 'mp4';
             const downloadName = `${cleanTitle}.${inferredExt}`;
             const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(chosenStream.url)}&filename=${encodeURIComponent(downloadName)}`;
@@ -997,24 +1009,65 @@ export default function AdaptiveMediaCard({
             return;
           }
 
-          // Adaptive HD stream (720p/1080p/1440p/4K): fetch video + paired audio and remux losslessly in-browser via FFmpeg WASM
+          // Adaptive HD stream (720p/1080p/1440p/4K/8K):
+          // 1) Prefer Cobalt-style native zero-storage FFmpeg stream muxing (/api/v1/media/mux)
+          // 2) Fall back to 4x parallel Range download + browser FFmpeg WASM stream-copy remuxing
           if (chosenStream && isDirectMediaStreamUrl(chosenStream.url)) {
             const isWebmVideo =
               /vp9|vp09|vp8/i.test(String(chosenStream.codec || '')) ||
               /mime=video(?:%2F|\/)webm/i.test(chosenStream.url);
+            const targetExt = videoContainer === 'webm' || (isWebmVideo && videoContainer !== 'mp4') ? 'webm' : 'mp4';
             const m4aAudio =
               manifest.audioStreams?.find(
-                (a) => (a.notes === 'm4a' || /aac|m4a/i.test(String(a.codec || ''))) && isDirectMediaStreamUrl(a.url)
+                (a) => (a.notes === 'm4a' || /aac|m4a|mp4a/i.test(String(a.codec || ''))) && isDirectMediaStreamUrl(a.url)
               ) || manifest.audioStreams?.find((a) => isDirectMediaStreamUrl(a.url));
             const opusAudio =
               manifest.audioStreams?.find(
                 (a) => /opus|webm/i.test(`${String(a.codec || '')} ${String(a.notes || '')}`) && isDirectMediaStreamUrl(a.url)
               ) || m4aAudio;
-            const pairedAudio = !muteVideo ? (isWebmVideo ? opusAudio : m4aAudio) : undefined;
+            const pairedAudio = !muteVideo ? (targetExt === 'webm' ? opusAudio : m4aAudio) : undefined;
 
             try {
-              const targetExt = videoContainer === 'webm' || (isWebmVideo && videoContainer !== 'mp4') ? 'webm' : 'mp4';
               const downloadName = `${cleanTitle}_${chosenStream.height || reqHeight}p.${targetExt}`;
+
+              if (manifest.capabilities?.nativeMux) {
+                const muxParams = new URLSearchParams({
+                  v: chosenStream.url,
+                  ext: targetExt,
+                  filename: downloadName,
+                });
+                if (chosenStream.codec) {
+                  muxParams.set('vc', String(chosenStream.codec));
+                }
+                if (pairedAudio?.url && isDirectMediaStreamUrl(pairedAudio.url)) {
+                  muxParams.set('a', pairedAudio.url);
+                  if (pairedAudio.codec) {
+                    muxParams.set('ac', String(pairedAudio.codec));
+                  }
+                }
+                const nativeMuxUrl = `/api/v1/media/mux?${muxParams.toString()}`;
+                try {
+                  const headCheck = await fetch(nativeMuxUrl, { method: 'HEAD' });
+                  if (headCheck.ok) {
+                    setClientStreamProgress(null);
+                    setFallbackDownloadUrl(nativeMuxUrl);
+                    autoTriggeredRef.current = true;
+                    triggerBrowserDownload(nativeMuxUrl, downloadName);
+                    saveToDownloadsHistory(
+                      `mux_stream_${Date.now()}`,
+                      nativeMuxUrl,
+                      manifest.title || downloadName,
+                      targetExt,
+                      selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes || 0
+                    );
+                    setSubmitting(false);
+                    return;
+                  }
+                } catch {
+                  // Fall through cleanly to browser FFmpeg WASM path
+                }
+              }
+
               setClientStreamProgress({
                 stage: 'downloading_video',
                 percent: 8,
@@ -1034,65 +1087,116 @@ export default function AdaptiveMediaCard({
 
                 if (hintedTotal > 450 * 1024 * 1024) {
                   throw new Error(
-                    'This HD stream exceeds 450 MB browser memory limit. Use MUXARO Direct on desktop for lossless 4K/8K muxing.'
+                    'This HD stream exceeds 450 MB browser memory limit. Run with native server FFmpeg for unlimited 4K/8K streaming mux.'
                   );
                 }
 
-                // Fetch in 3.5 MB HTTP Range chunks for googlevideo.com so iOS/Android URLs never 403 or drop mid-stream
+                // Fetch in 4x parallel 3.5 MiB HTTP Range chunks for googlevideo.com so iOS/Android URLs never 403 or stall
                 if (isGoogleVideo) {
-                  const CHUNK_SIZE = 3_670_016; // 3.5 MiB (safely inside Vercel serverless response limits)
-                  const chunkBuffers: ArrayBuffer[] = [];
-                  let totalBytes = hintedTotal;
-                  let offset = 0;
-                  let detectedMime = 'application/octet-stream';
+                  const CHUNK_SIZE = 3_670_016; // 3.5 MiB (safely inside serverless response limits)
+                  const CONCURRENCY = 4;
 
-                  while (true) {
-                    const end =
-                      totalBytes > 0
-                        ? Math.min(offset + CHUNK_SIZE - 1, totalBytes - 1)
-                        : offset + CHUNK_SIZE - 1;
-                    const res = await fetch(baseProxy, {
-                      headers: { Range: `bytes=${offset}-${end}` },
-                    });
-                    if (!res.ok) {
-                      throw new Error(`Stream fetch failed (${res.status})`);
-                    }
-                    if (offset === 0) {
-                      detectedMime = res.headers.get('content-type') || detectedMime;
-                    }
-                    const cr = res.headers.get('content-range');
-                    if (cr) {
-                      const totalMatch = cr.match(/\/(\d+)$/);
-                      if (totalMatch) {
-                        totalBytes = Number(totalMatch[1]);
-                        if (totalBytes > 450 * 1024 * 1024) {
-                          throw new Error(
-                            'This HD stream exceeds 450 MB browser memory limit. Use MUXARO Direct on desktop for lossless 4K/8K muxing.'
-                          );
-                        }
+                  const firstEnd =
+                    hintedTotal > 0 ? Math.min(CHUNK_SIZE - 1, hintedTotal - 1) : CHUNK_SIZE - 1;
+                  const firstRes = await fetch(baseProxy, {
+                    headers: { Range: `bytes=0-${firstEnd}` },
+                  });
+                  if (!firstRes.ok) {
+                    throw new Error(`Stream fetch failed (${firstRes.status})`);
+                  }
+                  const detectedMime = firstRes.headers.get('content-type') || 'application/octet-stream';
+                  let totalBytes = hintedTotal;
+                  const crFirst = firstRes.headers.get('content-range');
+                  if (crFirst) {
+                    const totalMatch = crFirst.match(/\/(\d+)$/);
+                    if (totalMatch) {
+                      totalBytes = Number(totalMatch[1]);
+                      if (totalBytes > 450 * 1024 * 1024) {
+                        throw new Error(
+                          'This HD stream exceeds 450 MB browser memory limit. Run with native server FFmpeg for unlimited 4K/8K streaming mux.'
+                        );
                       }
                     }
-                    const buf = await res.arrayBuffer();
-                    if (buf.byteLength === 0) break;
-                    chunkBuffers.push(buf);
-                    offset += buf.byteLength;
+                  }
 
-                    if (totalBytes > 0) {
+                  const firstBuf = await firstRes.arrayBuffer();
+                  if (
+                    firstBuf.byteLength === 0 ||
+                    firstRes.status === 200 ||
+                    (totalBytes > 0 && firstBuf.byteLength >= totalBytes) ||
+                    firstBuf.byteLength < CHUNK_SIZE
+                  ) {
+                    return new Blob([firstBuf], { type: detectedMime });
+                  }
+
+                  if (totalBytes > CHUNK_SIZE) {
+                    const ranges: Array<{ index: number; start: number; end: number }> = [];
+                    let chunkIdx = 1;
+                    for (let off = firstBuf.byteLength; off < totalBytes; off += CHUNK_SIZE) {
+                      ranges.push({
+                        index: chunkIdx++,
+                        start: off,
+                        end: Math.min(off + CHUNK_SIZE - 1, totalBytes - 1),
+                      });
+                    }
+
+                    const chunkBuffers = new Array<ArrayBuffer>(ranges.length + 1);
+                    chunkBuffers[0] = firstBuf;
+                    let downloadedBytes = firstBuf.byteLength;
+                    let cursor = 0;
+
+                    const reportProgress = () => {
                       const pct = Math.min(
-                        startPct + Math.round((offset / totalBytes) * spanPct),
+                        startPct + Math.round((downloadedBytes / totalBytes) * spanPct),
                         startPct + spanPct
                       );
                       setClientStreamProgress({
                         stage: 'downloading_video',
                         percent: pct,
-                        message: `Downloading ${chosenStream.height || reqHeight}p (${Math.round((offset / (1024 * 1024)) * 10) / 10} / ${Math.round((totalBytes / (1024 * 1024)) * 10) / 10} MB)…`,
+                        message: `Downloading ${chosenStream.height || reqHeight}p (${Math.round((downloadedBytes / (1024 * 1024)) * 10) / 10} / ${Math.round((totalBytes / (1024 * 1024)) * 10) / 10} MB)…`,
                       });
-                    }
-                    if (res.status === 200 || (totalBytes > 0 && offset >= totalBytes) || buf.byteLength < CHUNK_SIZE) {
-                      break;
-                    }
+                    };
+                    reportProgress();
+
+                    const worker = async () => {
+                      while (cursor < ranges.length) {
+                        const job = ranges[cursor++];
+                        const r = await fetch(baseProxy, {
+                          headers: { Range: `bytes=${job.start}-${job.end}` },
+                        });
+                        if (!r.ok) {
+                          throw new Error(`Stream fetch failed (${r.status})`);
+                        }
+                        const ab = await r.arrayBuffer();
+                        chunkBuffers[job.index] = ab;
+                        downloadedBytes += ab.byteLength;
+                        reportProgress();
+                      }
+                    };
+
+                    await Promise.all(
+                      Array.from({ length: Math.min(CONCURRENCY, ranges.length) }, () => worker())
+                    );
+                    return new Blob(chunkBuffers, { type: detectedMime });
                   }
-                  return new Blob(chunkBuffers, { type: detectedMime });
+
+                  // Unknown total length: sequential fallback after chunk 0
+                  const seqBuffers: ArrayBuffer[] = [firstBuf];
+                  let offset = firstBuf.byteLength;
+                  while (true) {
+                    const res = await fetch(baseProxy, {
+                      headers: { Range: `bytes=${offset}-${offset + CHUNK_SIZE - 1}` },
+                    });
+                    if (!res.ok) {
+                      throw new Error(`Stream fetch failed (${res.status})`);
+                    }
+                    const buf = await res.arrayBuffer();
+                    if (buf.byteLength === 0) break;
+                    seqBuffers.push(buf);
+                    offset += buf.byteLength;
+                    if (res.status === 200 || buf.byteLength < CHUNK_SIZE) break;
+                  }
+                  return new Blob(seqBuffers, { type: detectedMime });
                 }
 
                 const res = await fetch(baseProxy);
@@ -1102,7 +1206,7 @@ export default function AdaptiveMediaCard({
                 const totalHeader = Number(res.headers.get('content-length') || 0);
                 if (totalHeader > 450 * 1024 * 1024) {
                   throw new Error(
-                    'This HD stream exceeds 450 MB browser memory limit. Use MUXARO Direct on desktop for lossless 4K/8K muxing.'
+                    'This HD stream exceeds 450 MB browser memory limit. Run with native server FFmpeg for unlimited 4K/8K streaming mux.'
                   );
                 }
                 if (!res.body) {
@@ -1155,7 +1259,7 @@ export default function AdaptiveMediaCard({
                   videoFileName: `video.${isWebmVideo ? 'webm' : 'mp4'}`,
                   audioFileName: `audio.${/opus|webm/i.test(String(pairedAudio.codec || '')) ? 'webm' : 'm4a'}`,
                   targetContainer: targetExt as any,
-                  streamCopy: !(isWebmVideo && targetExt === 'mp4'),
+                  streamCopy: true,
                   onProgress: (p) => {
                     const mPct = Math.min(98, 80 + Math.round((p.percent || 0) * 0.18));
                     setClientStreamProgress({
@@ -2100,7 +2204,7 @@ export default function AdaptiveMediaCard({
                 <>
                   <Link
                     href="/settings?tab=instances"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-violet text-white text-xs font-medium shadow-xs hover:bg-brand-violet-hover transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand text-brand-fg text-xs font-medium shadow-xs hover:bg-brand-hover transition-colors"
                   >
                     <span>Connect Custom Worker</span>
                   </Link>

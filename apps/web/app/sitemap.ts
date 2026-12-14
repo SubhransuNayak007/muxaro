@@ -17,6 +17,7 @@ const STATIC_CORE_PATHS: Array<{
   { path: '/tools', changeFrequency: 'weekly', priority: 0.95 },
   { path: '/alternatives', changeFrequency: 'weekly', priority: 0.9 },
   { path: '/ai', changeFrequency: 'weekly', priority: 0.9 },
+  { path: '/agents', changeFrequency: 'monthly', priority: 0.7 },
   { path: '/downloads', changeFrequency: 'weekly', priority: 0.85 },
   { path: '/tools/pdf', changeFrequency: 'weekly', priority: 0.95 },
   { path: '/tools/image', changeFrequency: 'weekly', priority: 0.95 },

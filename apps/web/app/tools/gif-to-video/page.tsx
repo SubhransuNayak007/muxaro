@@ -9,9 +9,9 @@ export default function GifToVideoPage() {
 
   return (
     <StudioToolShell
-      title="GIF / Animated Image to Video"
-      description="Convert bloated .gif or animated .webp files into crisp H.264 MP4 or WebM video for social uploads and smaller file sizes."
-      badgeText="FFmpeg Local + Cloud"
+      title="GIF to Video"
+      description="Convert animated GIF or WebP files to MP4 or WebM."
+      badgeText="MP4 / WebM"
       executionMode="hybrid"
       accept="image/gif,.gif,image/webp,.webp"
       submitLabel={`Convert to ${format.toUpperCase()}`}

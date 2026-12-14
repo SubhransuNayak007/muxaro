@@ -13,8 +13,8 @@ export default function VideoSpeedReversePage() {
   return (
     <StudioToolShell
       title="Video Speed & Reverse"
-      description="Create crisp timelapses (up to 4x), smooth slow-motion (0.25x), or reverse playback with tempo-matched audio."
-      badgeText="FFmpeg Local + Cloud"
+      description="Change playback speed or reverse video with audio."
+      badgeText="Speed"
       executionMode="hybrid"
       accept="video/*"
       submitLabel="Render Speed / Reverse"

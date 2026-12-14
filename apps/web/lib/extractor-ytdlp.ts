@@ -105,17 +105,21 @@ interface CachedManifest {
 const MANIFEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const manifestCache = new Map<string, CachedManifest>();
 
+let cachedJsRuntimeArgs: string[] | undefined;
+
 function getJsRuntimeArgs(): string[] {
+  if (cachedJsRuntimeArgs !== undefined) {
+    return cachedJsRuntimeArgs;
+  }
   try {
-    const { execSync } = require('node:child_process');
-    execSync('deno --version', { stdio: 'ignore' });
-    return ['--js-runtimes', 'deno'];
+    const { execFileSync } = require('node:child_process');
+    execFileSync('deno', ['--version'], { stdio: 'ignore', timeout: 1500, windowsHide: true });
+    cachedJsRuntimeArgs = ['--js-runtimes', 'deno'];
+    return cachedJsRuntimeArgs;
   } catch {}
 
-  if (process.execPath) {
-    return ['--js-runtimes', 'node'];
-  }
-  return [];
+  cachedJsRuntimeArgs = process.execPath ? ['--js-runtimes', 'node'] : [];
+  return cachedJsRuntimeArgs;
 }
 
 export function isBotBlockMessage(msg: string): boolean {
@@ -142,7 +146,7 @@ export function isBotBlockMessage(msg: string): boolean {
  */
 async function runYtDlpDump(targetUrl: string): Promise<any> {
   return new Promise((resolve, reject) => {
-    const playerClients = (process.env.YTDLP_PLAYER_CLIENTS || 'ios,android,tv,mweb,web').trim();
+    const explicitPlayerClients = process.env.YTDLP_PLAYER_CLIENTS?.trim();
     const poToken = process.env.YTDLP_PO_TOKEN?.trim();
     const visitorData = process.env.YTDLP_VISITOR_DATA?.trim();
     const bgutilUrl = (
@@ -158,10 +162,13 @@ async function runYtDlpDump(targetUrl: string): Promise<any> {
       ''
     ).trim();
 
-    let ytArg = `youtube:player_client=${playerClients}`;
+    const ytArgsParts: string[] = [];
+    if (explicitPlayerClients) {
+      ytArgsParts.push(`player_client=${explicitPlayerClients}`);
+    }
     if (poToken) {
       const formattedPo = /^[a-zA-Z0-9_]+[+]/.test(poToken) ? poToken : `web+${poToken}`;
-      ytArg += `;po_token=${formattedPo}${visitorData ? `+${visitorData}` : ''}`;
+      ytArgsParts.push(`po_token=${formattedPo}${visitorData ? `+${visitorData}` : ''}`);
     }
 
     const args = [
@@ -171,9 +178,9 @@ async function runYtDlpDump(targetUrl: string): Promise<any> {
       '--skip-download',
       '--retries', '0',
       '--fragment-retries', '0',
-      '--socket-timeout', '5',
+      '--socket-timeout', '8',
       '--extractor-retries', '1',
-      '--extractor-args', ytArg,
+      ...(ytArgsParts.length > 0 ? ['--extractor-args', `youtube:${ytArgsParts.join(';')}`] : []),
       ...(bgutilUrl ? ['--extractor-args', `youtubepot-bgutilhttp:base_url=${bgutilUrl}`] : []),
       ...(proxyUrl ? ['--proxy', proxyUrl] : []),
       ...getJsRuntimeArgs(),
@@ -212,7 +219,7 @@ async function runYtDlpDump(targetUrl: string): Promise<any> {
       (timeoutErr as any).code = 'TIMEOUT';
       (timeoutErr as any).status = 504;
       reject(timeoutErr);
-    }, 5800);
+    }, 14000);
 
     let stdoutData = '';
     let stderrData = '';
@@ -289,20 +296,33 @@ async function runFFprobeDump(targetUrl: string): Promise<any> {
 
     let stdoutData = '';
     let stderrData = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill('SIGKILL'); } catch {}
+      reject(new Error('ffprobe timed out after 15s'));
+    }, 15_000);
 
     child.stdout.on('data', (chunk) => {
-      stdoutData += chunk.toString('utf8');
+      if (stdoutData.length < 2_000_000) stdoutData += chunk.toString('utf8');
     });
 
     child.stderr.on('data', (chunk) => {
-      stderrData += chunk.toString('utf8');
+      if (stderrData.length < 16_000) stderrData += chunk.toString('utf8');
     });
 
     child.on('error', (err) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       reject(err);
     });
 
     child.on('close', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       if (code === 0 && stdoutData.trim()) {
         try {
           const parsed = JSON.parse(stdoutData.trim());
@@ -471,7 +491,9 @@ function transformYtDlpOutput(
 
   const rawAudioList: AudioCand[] = [];
   for (const f of rawFormats) {
-    if (f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none')) {
+    if (f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none') && f.url) {
+      const isHls = /m3u8/i.test(String(f.protocol || '')) || /\.m3u8/i.test(String(f.url || ''));
+      if (isHls) continue;
       const abr = Number(f.abr || f.tbr || 128);
       const acodec = String(f.acodec).toLowerCase();
       rawAudioList.push({
@@ -485,8 +507,13 @@ function transformYtDlpOutput(
     }
   }
 
-  // Sort descending by bitrate
-  rawAudioList.sort((a, b) => b.abr - a.abr);
+  // Sort descending by bitrate, preferring non-DRC clean audio streams first
+  rawAudioList.sort((a, b) => {
+    const aDrc = a.format_id.includes('-drc') ? 1 : 0;
+    const bDrc = b.format_id.includes('-drc') ? 1 : 0;
+    if (aDrc !== bDrc) return aDrc - bDrc;
+    return b.abr - a.abr;
+  });
 
   const bestAac = rawAudioList.find(
     (a) => a.acodec.includes('mp4a') || a.acodec.includes('aac') || a.ext === 'm4a'
@@ -508,10 +535,21 @@ function transformYtDlpOutput(
   // 2. Parse and deduplicate adaptive DASH video streams up to 8K
   const videoFormatMap = new Map<string, VideoFormatOption>();
   const videoStreamMap = new Map<string, MediaStream>();
+  const hasDirectHttpVideo = rawFormats.some(
+    (f: any) =>
+      f.vcodec &&
+      f.vcodec !== 'none' &&
+      f.height > 0 &&
+      f.url &&
+      !/m3u8/i.test(String(f.protocol || '')) &&
+      !/\.m3u8/i.test(String(f.url || ''))
+  );
 
   for (const f of rawFormats) {
     const hasVideo = Boolean(f.vcodec && f.vcodec !== 'none' && f.height && f.height > 0);
-    if (!hasVideo) continue;
+    if (!hasVideo || !f.url) continue;
+    const isHls = /m3u8/i.test(String(f.protocol || '')) || /\.m3u8/i.test(String(f.url || ''));
+    if (isHls && hasDirectHttpVideo) continue;
 
     const height = Number(f.height);
     const width = Number(f.width || Math.round((height * 16) / 9));
@@ -589,7 +627,7 @@ function transformYtDlpOutput(
       isNativeLossless: true,
       isStreamCopyCandidate: true,
       transcodeRequired: false,
-      notes: isVideoOnly ? 'Adaptive DASH stream (remuxed with high-bitrate audio)' : 'Progressive stream',
+      notes: isVideoOnly ? 'adaptive' : 'progressive',
       url: f.url,
     };
 
@@ -672,7 +710,17 @@ function transformYtDlpOutput(
     },
   ];
 
-  const audioStreams: MediaStream[] = rawAudioList.slice(0, 4).map((af, idx) => ({
+  const curatedAudio: AudioCand[] = [];
+  if (bestAac) curatedAudio.push(bestAac);
+  if (bestOpus && bestOpus.format_id !== bestAac?.format_id) curatedAudio.push(bestOpus);
+  for (const cand of rawAudioList) {
+    if (curatedAudio.length >= 4) break;
+    if (!curatedAudio.some((c) => c.format_id === cand.format_id)) {
+      curatedAudio.push(cand);
+    }
+  }
+
+  const audioStreams: MediaStream[] = curatedAudio.map((af, idx) => ({
     streamIndex: sortedVideoStreams.length + idx,
     streamType: 'audio',
     codec: af.acodec || 'aac',
@@ -687,7 +735,7 @@ function transformYtDlpOutput(
     isNativeLossless: true,
     isStreamCopyCandidate: true,
     transcodeRequired: false,
-    notes: 'Direct audio stream',
+    notes: af.ext === 'm4a' || af.acodec.includes('mp4a') || af.acodec.includes('aac') ? 'm4a' : 'opus',
     url: af.url,
   }));
 
@@ -1135,7 +1183,7 @@ async function createYouTubeFallback(sourceUrl: string): Promise<ExtractorResult
     });
     const info = await Promise.race<any>([
       ytdl.getInfo(sourceUrl),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('ytdl fallback timeout')), 3200)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('ytdl fallback timeout')), 4500)),
     ]);
     if (info.videoDetails) {
       if (info.videoDetails.title) title = info.videoDetails.title;

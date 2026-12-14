@@ -8,7 +8,7 @@ import {
   loadChatSessions,
   upsertChatSession,
 } from '../chat-history.ts';
-import { buildRagSpaceIndex, queryRagSpace, buildTier0ExtractiveAnswer } from '../local-rag.ts';
+import { buildRagSpaceIndex, queryRagSpace, buildTier0ExtractiveAnswer, isBroadDocumentRequest } from '../local-rag.ts';
 import { planRecipeFromPrompt } from '../recipe-planner.ts';
 
 function createMemoryStorage() {
@@ -66,7 +66,7 @@ test('chat-history persists rich metadata cleanly and merges without losing newe
   assert.equal(updated[0].updatedAt, 3000);
 });
 
-test('local-rag strips chunk prefixes and matches broad overview queries with STOP_WORDS', () => {
+test('local-rag strips chunk prefixes and grounds broad PDF analysis in representative pages', async () => {
   const ir = {
     docId: 'doc-1',
     fileName: 'Contract.pdf',
@@ -110,6 +110,18 @@ test('local-rag strips chunk prefixes and matches broad overview queries with ST
   const ans = buildTier0ExtractiveAnswer(index, 'net 30 settlement', paymentCits);
   assert.match(ans.answer, /Payment Terms/);
   assert.equal(ans.answer.includes('[Doc:'), false);
+
+  assert.equal(isBroadDocumentRequest('Analyze this PDF'), true);
+  assert.equal(isBroadDocumentRequest('Which page describes net 30 settlement?'), false);
+  const overviewCitations = queryRagSpace(index, '', 8);
+  assert.ok(overviewCitations.length > 0);
+  const broadAnalysis = buildTier0ExtractiveAnswer(
+    index,
+    'Analyze the attached document and summarize its purpose and key points.',
+    overviewCitations
+  );
+  assert.match(broadAnalysis.answer, /Payment Terms|Renewal/);
+  assert.equal(broadAnalysis.answer.includes('I could not find direct matching evidence'), false);
 });
 
 test('recipe-planner avoids false-positive triggers on normal Q&A while planning real commands', () => {

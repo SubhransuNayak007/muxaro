@@ -171,7 +171,11 @@ export function verifyTotpCode(
 }
 
 function getMfaEncryptionKey(): Buffer {
-  const keyMaterial = process.env.MFA_ENCRYPTION_KEY || config.sessionSecret;
+  const dedicated = process.env.MFA_ENCRYPTION_KEY?.trim();
+  if (!dedicated && process.env.NODE_ENV === 'production') {
+    throw new Error('[FATAL] MFA_ENCRYPTION_KEY must be set in NODE_ENV=production.');
+  }
+  const keyMaterial = dedicated || config.sessionSecret;
   return crypto.createHash('sha256').update(`muxaro:mfa:v1:${keyMaterial}`).digest();
 }
 
@@ -195,7 +199,9 @@ export function decryptMfaSecret(stored: string): string {
     throw new Error('Missing MFA secret');
   }
   if (!stored.startsWith('v1:')) {
-    // Allow reading legacy plain base32 if ever seeded directly
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Legacy unencrypted MFA secret rejected in production');
+    }
     return stored;
   }
   const parts = stored.split(':');

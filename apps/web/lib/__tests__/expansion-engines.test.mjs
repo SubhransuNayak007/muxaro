@@ -159,7 +159,7 @@ test('tools-catalog: all 5 suites have unique hrefs, rich metadata, and zero roa
   assert.equal(AUDIO_TOOLS_CATALOG.length, 6);
   assert.equal(PDF_TOOLS_CATALOG.length, 48);
   assert.equal(IMAGE_TOOLS_CATALOG.length, 15);
-  assert.equal(UTILITIES_TOOLS_CATALOG.length, 7);
+  assert.equal(UTILITIES_TOOLS_CATALOG.length, 8);
   assert.ok(ALL_STUDIO_TOOLS.length >= 430);
 
   const hrefs = new Set();

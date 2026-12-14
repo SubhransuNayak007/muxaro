@@ -109,12 +109,27 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
   const [micLevel, setMicLevel] = useState(0);
   const [micActive, setMicActive] = useState(false);
   const micStreamRef = useRef<MediaStream | null>(null);
+  const micAudioCtxRef = useRef<AudioContext | null>(null);
+  const speakerAudioCtxRef = useRef<AudioContext | null>(null);
+  const micRafRef = useRef<number | null>(null);
   const webcamRef = useRef<HTMLVideoElement | null>(null);
   const [camMeta, setCamMeta] = useState('');
 
   useEffect(() => {
     return () => {
+      if (micRafRef.current) {
+        cancelAnimationFrame(micRafRef.current);
+        micRafRef.current = null;
+      }
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      if (micAudioCtxRef.current && micAudioCtxRef.current.state !== 'closed') {
+        void micAudioCtxRef.current.close().catch(() => {});
+        micAudioCtxRef.current = null;
+      }
+      if (speakerAudioCtxRef.current && speakerAudioCtxRef.current.state !== 'closed') {
+        void speakerAudioCtxRef.current.close().catch(() => {});
+        speakerAudioCtxRef.current = null;
+      }
       sortCancelRef.current = true;
     };
   }, []);
@@ -478,7 +493,7 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
     return (
       <div className="rounded-2xl border border-line bg-surface p-5 space-y-4 text-xs">
         <div className="p-3 rounded-xl border border-warning/30 bg-warning-bg text-warning">
-          For QA / software testing only — generates mathematically valid ISO 13616 MOD-97 test IBANs, not real bank accounts.
+          For QA / software testing only: generates mathematically valid ISO 13616 MOD-97 test IBANs, not real bank accounts.
         </div>
         <div className="flex flex-wrap gap-2 items-center">
           <select value={ibanCountry} onChange={(e) => setIbanCountry(e.target.value as any)} className="px-3 py-2 rounded-xl border border-line bg-surface-elevated">
@@ -568,14 +583,27 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
   if (mode === 'mic') {
     const toggleMic = async () => {
       if (micActive) {
+        if (micRafRef.current) {
+          cancelAnimationFrame(micRafRef.current);
+          micRafRef.current = null;
+        }
         micStreamRef.current?.getTracks().forEach((t) => t.stop());
+        micStreamRef.current = null;
+        if (micAudioCtxRef.current && micAudioCtxRef.current.state !== 'closed') {
+          await micAudioCtxRef.current.close().catch(() => {});
+          micAudioCtxRef.current = null;
+        }
         setMicActive(false);
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
       setMicActive(true);
-      const ctx = new AudioContext();
+      const ctx = micAudioCtxRef.current && micAudioCtxRef.current.state !== 'closed'
+        ? micAudioCtxRef.current
+        : new AudioContext();
+      micAudioCtxRef.current = ctx;
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       src.connect(analyser);
@@ -586,7 +614,7 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
         let peak = 0;
         for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
         setMicLevel(Math.round(peak * 100));
-        requestAnimationFrame(loop);
+        micRafRef.current = requestAnimationFrame(loop);
       };
       loop();
     };
@@ -600,7 +628,7 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
         <div className="space-y-1">
           <div className="flex justify-between font-mono"><span>Input Signal Level</span><span>{micLevel}%</span></div>
           <div className="h-4 rounded-full bg-surface-elevated border border-line overflow-hidden">
-            <div className="h-full bg-emerald-500 transition-all" style={{ width: `${micLevel}%` }} />
+            <div className="h-full w-full bg-success origin-left transition-transform duration-150 motion-reduce:transition-none" style={{ transform: `scaleX(${Math.max(0, Math.min(1, micLevel / 100))})` }} />
           </div>
         </div>
       </div>
@@ -624,7 +652,7 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
           </button>
           {camMeta && <span className="font-mono text-content-secondary">Resolution: {camMeta}</span>}
         </div>
-        <video ref={webcamRef} muted playsInline className="w-full max-w-lg rounded-xl border border-line bg-black" />
+        <video ref={webcamRef} muted playsInline poster="/visuals/showcase-video-frame.webp" className="w-full max-w-lg rounded-xl border border-line bg-cinema" />
       </div>
     );
   }
@@ -764,7 +792,11 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
 
   // speaker-sound-test
   const playChannel = (pan: number, freq: number) => {
-    const ctx = new AudioContext();
+    const ctx = speakerAudioCtxRef.current && speakerAudioCtxRef.current.state !== 'closed'
+      ? speakerAudioCtxRef.current
+      : new AudioContext();
+    speakerAudioCtxRef.current = ctx;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const panner = ctx.createStereoPanner();
@@ -773,6 +805,11 @@ export function HardwareAndDevExtPanel({ mode }: { mode: string }) {
     gain.gain.setValueAtTime(0.25, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.9);
     osc.connect(panner).connect(gain).connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      panner.disconnect();
+      gain.disconnect();
+    };
     osc.start();
     osc.stop(ctx.currentTime + 0.95);
   };

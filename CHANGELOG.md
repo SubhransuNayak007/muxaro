@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Non-Linear Multi-Track Video Studio (`apps/web/components/video-v2`, `apps/web/lib/video`):**
+  - Premiere Pro 4-quadrant workstation layout on desktop and CapCut-inspired slide-up docked workspace on mobile (`412x915`).
+  - Magnetic timeline engine (`timeline-math.ts`) with snap, drag-move, edge trim, razor split, and ripple gap removal; multi-source FFmpeg filter graph builder (`video-studio-engine.ts`) with chroma key, zoom/pan, `afftdn` noise suppression, 5-band EQ, AI Magic Cut silence removal, viral highlight scoring, text-based transcript editing, teleprompter &amp; Speaker Coach (`speaker-coach.ts`), SRT/VTT/TXT subtitle export, and procedural audio synthesis.
+- **Neural + Smart-Matte Background Remover (`apps/web/lib/image/image-worker-ops.ts`, `ImageStudioWorkspace.tsx`):**
+  - Upgraded to `briaai/RMBG-1.4` (`wasm`, `q8`) with `Xenova/modnet` fallback inside Web Workers, direct `RawImage` pixel pass, bilinear matte upsampling, soft S-curve edge refinement, local fringe decontamination, Sobel-barrier smart-matte fallback, transparent checkerboard preview, and PNG/WebP output selector.
+- **Browser Worker RPC &amp; Honest Feedback Pipeline (`apps/web/lib/processing`, `HonestProgressCard.tsx`):**
+  - Offloaded PDF (`pdf-worker-ops.ts`) and Image (`image-worker-ops.ts`) workloads to dedicated Web Workers with monotonic progress, real ETA tracking, and zero-copy ISOBMFF `moov` box metadata scrubbing (`isom-scrub.ts`).
+
+### Changed &amp; Fixed
+- **Home Workbench &amp; Studio Preview (`HeroOmnibox.tsx`, `HeroInteractiveStage.tsx`, `app/page.tsx`, `globals.css`):**
+  - Replaced fullscreen drag overlay on `/` with a focused pill-only highlight inside the Omnibox with zero text overlap.
+  - Upgraded Studio Preview to 6 interactive tabs (`Video Studio`, `Remove Background`, `Compress PDF`, `Compress Video`, `Audio &amp; Whisper`, `PDF to Excel`) with deterministic `[data-studio-appearance]` tokens so both Light and Dark views render with high contrast independent of host theme.
+  - Removed redundant bottom padding above `<Footer>` on `/` to eliminate the white horizontal gap in mobile dark mode.
+- **Cross-Origin Isolation &amp; Security Hardening:**
+  - Switched `Cross-Origin-Embedder-Policy` to `credentialless` (`next.config.mjs`, `public/_headers`) so `SharedArrayBuffer` remains active alongside HuggingFace/jsDelivr WASM model fetches.
+  - Hardened `apps/api/src/routes/tunnel.ts` (`ssrfSafeFetch` options), `apps/api/src/routes/uploads.ts` (`validateSafePath`, `MAX_MULTIPART_PARTS = 10_000`), and Next.js `/api/v1/*` rate-limit headers (`resetAfterSec`).
+
+---
+
 ## [3.0.0] - 2026-12-06
 
 ### Added

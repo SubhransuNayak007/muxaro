@@ -26,15 +26,18 @@ export class FFprobeRunner {
   /**
    * Executes ffprobe against a media file or URL and produces parsed, strongly typed metadata.
    */
-  public async probe(inputPath: string, timeoutMs = 30000): Promise<MediaMetadata> {
-    const validatedPath = ProcessSanitizer.validatePath(inputPath);
+  public async probe(inputPath: string, timeoutMs = 30000, allowedRoot?: string): Promise<MediaMetadata> {
+    const effectiveRoot = allowedRoot || process.env.WORKER_WORKSPACE_ROOT?.trim() || undefined;
+    const validatedPath = ProcessSanitizer.validatePath(inputPath, effectiveRoot);
 
     const args = [
       '-v', 'error',
+      '-protocol_whitelist', 'file,crypto,data',
       '-show_format',
       '-show_streams',
       '-show_error',
       '-print_format', 'json',
+      '--',
       validatedPath
     ];
 

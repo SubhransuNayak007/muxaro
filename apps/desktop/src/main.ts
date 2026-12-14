@@ -301,6 +301,121 @@ function sanitizeFileName(name: string): string {
   return path.basename(name || 'media.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
+function timingSafePinEqual(supplied: string, expected: string): boolean {
+  if (!supplied || !expected) return false;
+  const a = Buffer.from(supplied, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function isForbiddenDesktopIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase();
+  if (ip.startsWith('::ffff:')) {
+    return isForbiddenDesktopIp(ip.slice(7));
+  }
+  const v4 = net.isIPv4(ip);
+  if (v4) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const bare = ip.split('%')[0];
+    if (bare === '::' || bare === '::1') return true;
+    if (bare.startsWith('fc') || bare.startsWith('fd') || bare.startsWith('fe8') || bare.startsWith('fe9') || bare.startsWith('fea') || bare.startsWith('feb') || bare.startsWith('ff')) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+async function assertDesktopUrlSafe(rawUrl: string): Promise<URL> {
+  const parsed = validateHttpUrl(rawUrl);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.internal')
+  ) {
+    throw new Error('Blocked private or internal host.');
+  }
+  if (net.isIP(host)) {
+    if (isForbiddenDesktopIp(host)) throw new Error('Blocked private or loopback IP.');
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (!records || records.length === 0) {
+    throw new Error('Unable to resolve remote host.');
+  }
+  for (const r of records) {
+    if (isForbiddenDesktopIp(r.address)) {
+      throw new Error('Remote host resolved to a forbidden private IP.');
+    }
+  }
+  return parsed;
+}
+
+async function desktopSsrfSafeFetch(
+  rawUrl: string,
+  opts: { headers?: Record<string, string>; initialOrigin?: string; timeoutMs?: number; maxRedirects?: number } = {}
+): Promise<Response> {
+  const maxRedirects = opts.maxRedirects ?? 5;
+  let current = await assertDesktopUrlSafe(rawUrl);
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const reqHeaders = { ...(opts.headers || {}) };
+    if (opts.initialOrigin && current.origin !== opts.initialOrigin) {
+      delete reqHeaders['Authorization'];
+      delete reqHeaders['authorization'];
+    }
+    const resp = await fetch(current.toString(), {
+      headers: reqHeaders,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 20000),
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers.get('location');
+      await resp.body?.cancel().catch(() => {});
+      if (!loc) throw new Error('Upstream redirect missing Location header.');
+      current = await assertDesktopUrlSafe(new URL(loc, current).toString());
+      continue;
+    }
+    return resp;
+  }
+  throw new Error('Too many upstream redirects.');
+}
+
+function validateDesktopMediaFilePath(rawPath: string): string | null {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes('\0')) return null;
+  try {
+    const resolved = path.resolve(trimmed);
+    if (
+      /[\\/]\.(ssh|gnupg|aws|kube|git|docker|npm|config)[\\/]/i.test(resolved) ||
+      /\.(env|pem|key|p12|pfx|kdbx|sqlite|db|credentials|netrc|npmrc|exe|msi|bat|cmd|ps1|vbs|scr|com)$/i.test(
+        path.basename(resolved)
+      )
+    ) {
+      return null;
+    }
+    if (!fs.existsSync(resolved)) return null;
+    const st = fs.lstatSync(resolved);
+    if (!st.isFile() || st.isSymbolicLink()) return null;
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
 function validateHttpUrl(raw: string): URL {
   const parsed = new URL(raw.trim());
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -1816,8 +1931,38 @@ function createLocalServer(webDistDir: string): http.Server {
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = decodeURIComponent(reqUrl.pathname);
 
+      const expectedHosts = localPort
+        ? new Set([`127.0.0.1:${localPort}`, `localhost:${localPort}`])
+        : null;
+      const reqHost = String(req.headers.host || '').trim().toLowerCase();
+      if (expectedHosts && reqHost && !expectedHosts.has(reqHost)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden Host');
+        return;
+      }
+
+      const reqOrigin = String(req.headers.origin || '').trim().toLowerCase();
+      if (
+        reqOrigin &&
+        (!localPort ||
+          (reqOrigin !== `http://127.0.0.1:${localPort}` && reqOrigin !== `http://localhost:${localPort}`))
+      ) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden Origin');
+        return;
+      }
+
+      const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+      if (secFetchSite === 'cross-site' && pathname.startsWith('/api/v1/')) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: { code: 'FORBIDDEN_CROSS_SITE', message: 'Cross-site requests to desktop bridge are blocked.' },
+        });
+      }
+
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
       res.setHeader('X-Content-Type-Options', 'nosniff');
 
       if (pathname.startsWith('/api/v1/')) {
@@ -1869,30 +2014,19 @@ function createLocalServer(webDistDir: string): http.Server {
           const body = await readJsonBody(req);
           const rawUrl = String(body?.url || '').trim();
           const parsed = validateHttpUrl(rawUrl);
-          const host = parsed.hostname.toLowerCase();
-          if (
-            host === 'localhost' ||
-            host === '127.0.0.1' ||
-            host === '::1' ||
-            host.startsWith('10.') ||
-            host.startsWith('192.168.') ||
-            host.startsWith('169.254.') ||
-            /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-          ) {
-            return sendJson(res, 403, {
-              ok: false,
-              error: { code: 'SSRF_BLOCKED', message: 'Private or loopback addresses are blocked.' },
-            });
-          }
 
-          const headers: Record<string, string> = {
+          const initialOrigin = parsed.origin;
+          const reqHeaders: Record<string, string> = {
             'User-Agent': 'MUXARO-Desktop/1.0',
           };
           if (body?.authorization && typeof body.authorization === 'string') {
-            headers['Authorization'] = body.authorization;
+            reqHeaders['Authorization'] = body.authorization;
           }
 
-          let upstream = await fetch(parsed.toString(), { headers, redirect: 'follow' });
+          let upstream = await desktopSsrfSafeFetch(parsed.toString(), {
+            headers: reqHeaders,
+            initialOrigin,
+          });
           let ct = upstream.headers.get('content-type') || 'application/octet-stream';
 
           // Handle Google Drive virus-scan confirmation page for larger files
@@ -1909,7 +2043,9 @@ function createLocalServer(webDistDir: string): http.Server {
             const idMatch = parsed.searchParams.get('id') || '';
             if (confirmMatch && idMatch) {
               const confirmUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(idMatch)}&export=download&confirm=${encodeURIComponent(confirmMatch[1])}${uuidMatch ? `&uuid=${encodeURIComponent(uuidMatch[1])}` : ''}`;
-              upstream = await fetch(confirmUrl, { headers, redirect: 'follow' });
+              upstream = await desktopSsrfSafeFetch(confirmUrl, {
+                headers: { 'User-Agent': 'MUXARO-Desktop/1.0' },
+              });
               ct = upstream.headers.get('content-type') || 'application/octet-stream';
             } else {
               throw new Error('Google Drive link is not public or requires sign-in.');
@@ -2105,11 +2241,10 @@ function createLocalServer(webDistDir: string): http.Server {
           const dlName = sanitizeFileName(reqUrl.searchParams.get('filename') || 'thumbnail.jpg');
           try {
             const parsedThumb = validateHttpUrl(rawThumb);
-            const h = parsedThumb.hostname.toLowerCase();
-            if (h === 'localhost' || h === '127.0.0.1' || h.startsWith('10.') || h.startsWith('192.168.') || h.startsWith('169.254.')) {
-              return sendJson(res, 403, { ok: false, error: { message: 'Blocked address' } });
-            }
-            const up = await fetch(parsedThumb.toString(), { signal: AbortSignal.timeout(12000) });
+            const up = await desktopSsrfSafeFetch(parsedThumb.toString(), {
+              headers: { 'User-Agent': 'MUXARO-Desktop/1.0' },
+              timeoutMs: 12000,
+            });
             if (!up.ok) return sendJson(res, up.status, { ok: false, error: { message: 'Upstream image unavailable' } });
             const ct = up.headers.get('content-type') || 'image/jpeg';
             const buf = Buffer.from(await up.arrayBuffer());
@@ -3582,15 +3717,15 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath === '/api/v1/ai/runtime') {
       const providedPin = String(req.headers['x-muxaro-pin'] || '');
-      if (lanMeshPin && providedPin && providedPin !== lanMeshPin) {
-        return sendJson(res, 403, { ok: false, error: 'Invalid pairing PIN' });
+      if (!lanMeshPin || !timingSafePinEqual(providedPin, lanMeshPin)) {
+        return sendJson(res, 403, { ok: false, error: 'Valid 6-digit X-Muxaro-Pin header is required.' });
       }
       const data = await detectDesktopAiRuntime();
       return sendJson(res, 200, { ok: true, data });
     }
     if ((urlPath === '/api/v1/ai/chat' || urlPath === '/api/v1/ai/chat/stream') && req.method === 'POST') {
       const providedPin = String(req.headers['x-muxaro-pin'] || '');
-      if (lanMeshPin && providedPin !== lanMeshPin) {
+      if (!lanMeshPin || !timingSafePinEqual(providedPin, lanMeshPin)) {
         return sendJson(res, 401, { ok: false, error: 'Valid 6-digit X-Muxaro-Pin header is required.' });
       }
       const body = await readJsonBody(req);
@@ -3899,9 +4034,9 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
 
         if (pathname === '/api/v1/native/probe-local' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const filePath = String(body?.localInputPath || '');
-          if (!filePath || !fs.existsSync(filePath)) {
-            return sendJson(res, 404, { ok: false, error: 'Local file not found on disk.' });
+          const filePath = validateDesktopMediaFilePath(String(body?.localInputPath || ''));
+          if (!filePath) {
+            return sendJson(res, 404, { ok: false, error: 'Local media file not found or not permitted.' });
           }
           const data = await probeLocalVideoStream(filePath);
           const needsProxy =
@@ -3910,8 +4045,8 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
         }
 
         if (pathname === '/api/v1/native/media-proxy' && req.method === 'GET') {
-          const filePath = reqUrl.searchParams.get('path') || '';
-          if (!filePath || !fs.existsSync(filePath)) {
+          const filePath = validateDesktopMediaFilePath(reqUrl.searchParams.get('path') || '');
+          if (!filePath) {
             res.writeHead(404);
             res.end('Not found');
             return;
@@ -3920,9 +4055,23 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
           const stat = fs.statSync(proxyPath);
           const range = req.headers.range;
           if (range) {
-            const parts = range.replace(/bytes=/, '').split('-');
-            const start = parseInt(parts[0], 10);
-            const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+            const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+            if (!match) {
+              res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+              res.end();
+              return;
+            }
+            let start = match[1] ? parseInt(match[1], 10) : 0;
+            let end = match[2] ? parseInt(match[2], 10) : stat.size - 1;
+            if (!match[1] && match[2]) {
+              start = Math.max(0, stat.size - end);
+              end = stat.size - 1;
+            }
+            if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || end >= stat.size) {
+              res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+              res.end();
+              return;
+            }
             res.writeHead(206, {
               'Content-Range': `bytes ${start}-${end}/${stat.size}`,
               'Accept-Ranges': 'bytes',
@@ -3976,7 +4125,12 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
           const body = await readJsonBody(req);
           const jobId = String(body?.jobId || '').trim();
           const targetJob = jobId ? jobs.get(jobId) : undefined;
+          const BLOCKED_OPEN_EXTS = new Set(['.exe', '.msi', '.bat', '.cmd', '.ps1', '.vbs', '.js', '.jse', '.scr', '.com', '.wsf']);
           if (targetJob?.outputPath && fs.existsSync(targetJob.outputPath)) {
+            const ext = path.extname(targetJob.outputPath).toLowerCase();
+            if (BLOCKED_OPEN_EXTS.has(ext) || !fs.statSync(targetJob.outputPath).isFile()) {
+              return sendJson(res, 403, { ok: false, error: { message: 'Opening executable or unsafe file types is blocked.' } });
+            }
             await shell.openPath(targetJob.outputPath);
             return sendJson(res, 200, { ok: true });
           }

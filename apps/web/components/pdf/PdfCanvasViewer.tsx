@@ -126,22 +126,25 @@ export default function PdfCanvasViewer() {
     setViewerError(null);
     loadPdfJsDocument(file)
       .then(async (pdf) => {
-        if (cancelled) {
-          await pdf.destroy();
-          return;
+        try {
+          if (cancelled) return;
+          setNumPages(pdf.numPages);
+          const safePage = Math.min(pageNumber, pdf.numPages);
+          const page = await pdf.getPage(safePage);
+          try {
+            const vp1 = page.getViewport({ scale: 1 });
+            if (!cancelled) {
+              setBasePageDims({ w: vp1.width, h: vp1.height });
+            }
+          } finally {
+            page.cleanup();
+          }
+          if (canvasRef.current && !cancelled) {
+            await renderPdfPageToCanvas(pdf, safePage, canvasRef.current, zoom);
+          }
+        } finally {
+          await pdf.destroy().catch(() => {});
         }
-        setNumPages(pdf.numPages);
-        const safePage = Math.min(pageNumber, pdf.numPages);
-        const page = await pdf.getPage(safePage);
-        const vp1 = page.getViewport({ scale: 1 });
-        if (!cancelled) {
-          setBasePageDims({ w: vp1.width, h: vp1.height });
-        }
-        page.cleanup();
-        if (canvasRef.current) {
-          await renderPdfPageToCanvas(pdf, safePage, canvasRef.current, zoom);
-        }
-        await pdf.destroy();
       })
       .catch((err) => {
         if (!cancelled) {

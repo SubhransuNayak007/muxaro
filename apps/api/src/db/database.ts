@@ -416,6 +416,7 @@ CREATE INDEX IF NOT EXISTS idx_analytics_user_created ON analytics_events(user_i
 -- 23. AI Research Jobs (async background Deep Research persistence)
 CREATE TABLE IF NOT EXISTS ai_research_jobs (
   id TEXT PRIMARY KEY,
+  owner_actor_id TEXT,
   query TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'running',
   sources_json TEXT NOT NULL DEFAULT '[]',
@@ -676,6 +677,11 @@ export function getDb(customPath?: string): DatabaseSync {
 
   const db = new DatabaseSync(targetPath);
   db.exec(SCHEMA_SQL);
+  try {
+    db.exec('ALTER TABLE ai_research_jobs ADD COLUMN owner_actor_id TEXT');
+  } catch {
+    // Column already exists on newer schemas
+  }
   seedSystemSettings(db);
 
   if (!customPath) {

@@ -45,12 +45,15 @@ export const SCOPED_PUT_TTL_SECONDS = 30 * 60;
  * Computes a tamper-proof HMAC-SHA256 progress token scoped exclusively to the given jobId.
  */
 export function generateProgressToken(jobId: string, secret?: string): string {
-  const hmacSecret =
+  const configured =
     secret ||
-    process.env.WORKER_HMAC_SECRET ||
-    process.env.PROGRESS_TOKEN_SECRET ||
-    config.signedTokenSecret ||
-    'muxaro-worker-progress-hmac-secret-default-key-32';
+    process.env.WORKER_HMAC_SECRET?.trim() ||
+    process.env.PROGRESS_TOKEN_SECRET?.trim() ||
+    process.env.SIGNED_TOKEN_SECRET?.trim();
+  if (!configured && process.env.NODE_ENV === 'production') {
+    throw new Error('[FATAL] WORKER_HMAC_SECRET or SIGNED_TOKEN_SECRET must be set in NODE_ENV=production.');
+  }
+  const hmacSecret = configured || config.signedTokenSecret || 'muxaro-worker-progress-hmac-secret-default-key-32';
   return crypto.createHmac('sha256', hmacSecret).update(`progress:${jobId}`).digest('hex');
 }
 

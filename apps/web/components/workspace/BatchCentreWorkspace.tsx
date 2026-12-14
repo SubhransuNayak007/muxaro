@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -26,12 +26,36 @@ import { UNIVERSAL_BATCH_PRESETS } from '@/lib/processing/workflow-runner';
 import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 import { registerWorkspaceAsset } from '@/lib/workspace/project-store';
 import { formatBytes } from '@/lib/formatters';
+import HonestProgressCard from '@/components/studio/HonestProgressCard';
 
 export default function BatchCentreWorkspace() {
   const [items, setItems] = useState<BatchJobItem[]>([]);
   const [running, setRunning] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
+  const [batchStartedAtMs, setBatchStartedAtMs] = useState(0);
+  const [batchLastActivityMs, setBatchLastActivityMs] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
+  const outputUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const nextUrls = items.map((it) => it.outputUrl).filter((u): u is string => Boolean(u));
+    for (const prevUrl of outputUrlsRef.current) {
+      if (!nextUrls.includes(prevUrl) && prevUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(prevUrl);
+      }
+    }
+    outputUrlsRef.current = nextUrls;
+  }, [items]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      for (const u of outputUrlsRef.current) {
+        if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+      }
+      outputUrlsRef.current = [];
+    };
+  }, []);
 
   const defaultPresetForFile = (f: File): string => {
     const dom = detectFileDomain(f);
@@ -65,6 +89,9 @@ export default function BatchCentreWorkspace() {
 
   const startBatch = async () => {
     if (running || items.length === 0) return;
+    const now = Date.now();
+    setBatchStartedAtMs(now);
+    setBatchLastActivityMs(now);
     setRunning(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -73,6 +100,7 @@ export default function BatchCentreWorkspace() {
         concurrency: 2,
         signal: ctrl.signal,
         onUpdate: (updated) => {
+          setBatchLastActivityMs(Date.now());
           setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
           if (updated.state === 'completed' && updated.outputFile) {
             void saveWorkspaceOutput({
@@ -115,6 +143,14 @@ export default function BatchCentreWorkspace() {
   };
 
   const completedItems = useMemo(() => items.filter((it) => it.state === 'completed' && it.outputFile), [items]);
+  const overallBatchPct = useMemo(() => {
+    if (!items.length) return 0;
+    const total = items.reduce(
+      (sum, it) => sum + (it.state === 'completed' ? 100 : it.progressPct || 0),
+      0
+    );
+    return Math.round(total / items.length);
+  }, [items]);
   const failedCount = useMemo(() => items.filter((it) => it.state === 'failed').length, [items]);
 
   const handleDownloadAllZip = async () => {
@@ -249,8 +285,8 @@ export default function BatchCentreWorkspace() {
                     {item.state === 'running' && (
                       <div className="w-full max-w-xs h-1.5 rounded-full bg-surface border border-line overflow-hidden">
                         <div
-                          className="h-full bg-brand"
-                          style={{ width: `${item.progressPct}%` }}
+                          className="h-full w-full bg-brand origin-left motion-safe:transition-transform motion-safe:duration-150 motion-reduce:transition-none"
+                          style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, item.progressPct / 100))})` }}
                         />
                       </div>
                     )}
@@ -317,6 +353,17 @@ export default function BatchCentreWorkspace() {
               );
             })}
           </div>
+
+          {running && (
+            <HonestProgressCard
+              percent={overallBatchPct}
+              stageMessage={`Processing batch queue (${completedItems.length}/${items.length} done)…`}
+              startedAtMs={batchStartedAtMs || undefined}
+              lastActivityAtMs={batchLastActivityMs || undefined}
+              onCancel={cancelBatch}
+              ariaLabel="Batch queue progress"
+            />
+          )}
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
             {!running ? (

@@ -15,6 +15,7 @@ import {
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import MobileBottomGlassNav from '@/components/mobile/MobileBottomGlassNav';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   AdaptiveGlassButton,
@@ -57,10 +58,24 @@ function useNativeRuntimeMode() {
   return { pathname, nativeMode };
 }
 
-export function LayoutHeader() {
+export function LayoutHeader({
+  toolCount,
+  categoryCounts,
+}: {
+  toolCount?: number;
+  categoryCounts?: Record<string, number>;
+}) {
   const { pathname, nativeMode } = useNativeRuntimeMode();
 
-  if (pathname?.startsWith('/m') || pathname?.startsWith('/app')) {
+  const isWorkspaceAlias =
+    pathname === '/m' ||
+    pathname?.startsWith('/m/') ||
+    pathname === '/app' ||
+    pathname?.startsWith('/app/');
+
+  // Browser routes keep one shared site navigation. Native app aliases use
+  // their own workspace chrome so the website header never appears twice.
+  if (isWorkspaceAlias && nativeMode) {
     return null;
   }
 
@@ -165,8 +180,14 @@ export function LayoutHeader() {
   }
 
   return (
-    <div className="muxaro-web-only-chrome sticky top-0 z-40">
-      <Navbar />
+    <div
+      className={
+        pathname === '/'
+          ? 'muxaro-web-only-chrome relative z-40'
+          : 'muxaro-web-only-chrome sticky top-0 z-40'
+      }
+    >
+      <Navbar toolCount={toolCount} categoryCounts={categoryCounts} />
     </div>
   );
 }
@@ -175,21 +196,18 @@ export function LayoutFooter({ toolCount }: { toolCount?: number }) {
   const router = useRouter();
   const { pathname, nativeMode } = useNativeRuntimeMode();
 
-  if (
+  const hideMobileDock =
     pathname?.startsWith('/m') ||
     pathname?.startsWith('/app') ||
-    pathname?.startsWith('/ai') ||
     pathname?.startsWith('/tools/video-editor') ||
-    pathname?.startsWith('/tools/pdf/view')
-  ) {
-    return null;
-  }
+    pathname?.startsWith('/tools/pdf/view');
 
   if (nativeMode === 'exe') {
     return null;
   }
 
   if (nativeMode === 'apk') {
+    if (hideMobileDock) return null;
     const activeTab = getActiveTabForPathname(pathname);
     return (
       <FloatingMobileDock
@@ -202,14 +220,27 @@ export function LayoutFooter({ toolCount }: { toolCount?: number }) {
     );
   }
 
+  if (hideMobileDock && !nativeMode) {
+    return null;
+  }
+
   return (
     <div className="muxaro-web-only-chrome">
       <Footer toolCount={toolCount} />
+      {!hideMobileDock && <MobileBottomGlassNav />}
     </div>
   );
 }
 
-export function WebWorkbenchShell({ children, toolCount }: { children: React.ReactNode; toolCount?: number }) {
+export function WebWorkbenchShell({
+  children,
+  toolCount,
+  categoryCounts,
+}: {
+  children: React.ReactNode;
+  toolCount?: number;
+  categoryCounts?: Record<string, number>;
+}) {
   useEffect(() => {
     if (
       typeof document !== 'undefined' &&
@@ -221,10 +252,10 @@ export function WebWorkbenchShell({ children, toolCount }: { children: React.Rea
   }, []);
 
   return (
-    <div className="w-full min-h-[100dvh] flex flex-col justify-between">
-      <div className="w-full">
-        <LayoutHeader />
-        <main id="main-content" className="w-full">
+    <div className="w-full min-w-0 max-w-full min-h-[100dvh] flex flex-col justify-between">
+      <div className="w-full min-w-0 max-w-full">
+        <LayoutHeader toolCount={toolCount} categoryCounts={categoryCounts} />
+        <main id="main-content" className="w-full min-w-0 max-w-full">
           {children}
         </main>
       </div>

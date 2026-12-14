@@ -461,13 +461,13 @@ export default function PdfReaderStage({
         <div className="pointer-events-none absolute bottom-3 left-2 right-2 sm:left-3 sm:right-3 z-30 flex items-center justify-center gap-2">
           <div
             data-testid="pdf-floating-pill"
-            className="pointer-events-auto max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full shadow-[0_14px_34px_-12px_rgba(18,16,12,0.28)]"
+            className="pointer-events-auto max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full shadow-md"
           >
             <AdaptiveGlassButtonGroup
               size="md"
               material="clear"
               aria-label="PDF quick actions"
-              className="bg-white/78 dark:bg-[#131620]/84 border border-black/[0.08] dark:border-white/[0.14]"
+              className="bg-surface/85 border border-line"
             >
               <AdaptiveGlassButtonGroupItem
                 onClick={() => setCopilotOpen((v) => !v)}
@@ -492,7 +492,7 @@ export default function PdfReaderStage({
             </AdaptiveGlassButtonGroup>
           </div>
 
-          <div className="pointer-events-auto shrink-0 shadow-[0_14px_34px_-12px_rgba(18,16,12,0.28)] rounded-full">
+          <div className="pointer-events-auto shrink-0 shadow-md rounded-full">
             <AdaptiveGlassButton
               size="md"
               material="tinted"

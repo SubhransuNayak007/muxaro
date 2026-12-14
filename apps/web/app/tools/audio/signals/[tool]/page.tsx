@@ -7,6 +7,7 @@ import {
   constructMetadata,
 } from '@/lib/seo';
 import SignalSynthWorkspace from '@/components/audio/SignalSynthWorkspace';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 import { SIGNAL_TOOL_SPEC_MAP, SIGNAL_TOOL_SPECS } from '@/lib/audio/signal-synth';
 
 export function generateStaticParams() {
@@ -61,7 +62,9 @@ export default async function SignalSynthPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareJsonLd) }}
       />
-      <SignalSynthWorkspace slug={spec.slug} />
+      <ClientModuleBoundary moduleName={spec.title}>
+        <SignalSynthWorkspace slug={spec.slug} />
+      </ClientModuleBoundary>
     </>
   );
 }

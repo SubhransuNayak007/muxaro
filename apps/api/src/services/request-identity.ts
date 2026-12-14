@@ -182,7 +182,11 @@ export async function resolveCallerIdentity(request: FastifyRequest): Promise<Re
   );
 
   // Determine whether this is a legacy test bearer (`session_*`/`usr_*`) vs anonymous guest
-  const isLegacyBearer = Boolean(bearerToken && (bearerToken.startsWith('session_') || bearerToken.startsWith('usr_')));
+  const isLegacyBearer = Boolean(
+    process.env.NODE_ENV !== 'production' &&
+      bearerToken &&
+      (bearerToken.startsWith('session_') || bearerToken.startsWith('usr_'))
+  );
   const rawRole = String(session.role || 'guest').toUpperCase();
   const rawTier = String(session.tier || 'guest').toUpperCase();
   const priorityTier = normalizePriorityTier(

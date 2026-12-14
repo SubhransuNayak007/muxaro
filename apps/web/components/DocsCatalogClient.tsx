@@ -86,7 +86,7 @@ export default function DocsCatalogClient({ docs }: { docs: DocItem[] }) {
                 onClick={() => setCategory(cat)}
                 className={`px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-brand text-white border-brand font-semibold'
+                    ? 'bg-brand text-brand-fg border-brand font-semibold'
                     : 'bg-surface border-line text-content-secondary hover:text-content'
                 }`}
               >
@@ -159,7 +159,7 @@ export default function DocsCatalogClient({ docs }: { docs: DocItem[] }) {
 
                 <div className="mt-6 pt-4 border-t border-line-subtle flex items-center justify-between text-sm font-medium text-content group-hover:text-brand transition-colors">
                   <span>Read guide</span>
-                  <ChevronRight className="w-4 h-4 text-content-muted group-hover:text-brand transition-colors" aria-hidden="true" />
+                  <ChevronRight className="w-4 h-4 text-content-tertiary group-hover:text-brand transition-colors" aria-hidden="true" />
                 </div>
               </Link>
             );

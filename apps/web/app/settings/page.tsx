@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Sun,
+  Moon,
   Download,
   Server,
   Check,
@@ -21,6 +22,8 @@ import {
 } from 'lucide-react';
 import {
   useMuxaroSettings,
+  LIGHT_BG_PRESETS,
+  DARK_BG_PRESETS,
   MuxaroTheme,
   VideoQuality,
   ContainerFormat,
@@ -105,7 +108,7 @@ import { applyThemeWithSweep } from '@/lib/theme-sweep';
 type SettingsTab = 'appearance' | 'downloads' | 'ai' | 'worker';
 
 export default function SettingsPage() {
-  const { settings, mounted, updateSettings, resetSettings } = useMuxaroSettings();
+  const { settings, mounted, updateSettings, updateManySettings, resetSettings } = useMuxaroSettings();
   const {
     mode: glassMode,
     frostIntensity,
@@ -303,11 +306,11 @@ export default function SettingsPage() {
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl sm:text-3xl font-extrabold text-content tracking-[-0.02em]">
+              <h1 className="text-2xl font-semibold leading-tight tracking-[-0.03em] text-content sm:text-3xl">
                 Settings
               </h1>
               <p className="text-xs sm:text-sm text-content-secondary mt-1">
-                Preferences &amp; encrypted keys are stored locally on your device.
+                Preferences &amp; saved details stay privately on this device.
               </p>
             </div>
             <button
@@ -386,12 +389,173 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            {/* 8 Light ("White") Canvas Themes */}
+            <div className="pt-5 border-t border-line space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-content inline-flex items-center gap-1.5">
+                    <Sun className="w-4 h-4 text-brand" aria-hidden="true" />
+                    <span>Light mode canvases (8 themes)</span>
+                  </h2>
+                  <p className="text-xs text-content-secondary mt-0.5">
+                    Choose any daylight color theme, such as Botanical Sage, Warm Terracotta, or Nordic Sky, to restyle the workspace.
+                  </p>
+                </div>
+                <span className="font-mono text-[11px] text-content-tertiary">
+                  Active: {LIGHT_BG_PRESETS.find((p) => p.id === settings.lightBackground)?.name || 'Cotton Atelier'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {LIGHT_BG_PRESETS.map((preset) => {
+                  const selected = settings.lightBackground === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={(e) => {
+                        applyThemeWithSweep(false, e.currentTarget, () => {
+                          updateManySettings({ lightBackground: preset.id, theme: 'light' });
+                        });
+                      }}
+                      className={`group text-left rounded-2xl border p-2.5 transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                        selected
+                          ? 'border-brand ring-1 ring-brand/40 shadow-sm bg-surface-elevated/60'
+                          : 'border-line bg-surface-elevated/30 hover:border-line-hover'
+                      }`}
+                    >
+                      {/* Miniature live swatch preview */}
+                      <div
+                        className="h-14 w-full rounded-xl border border-black/10 p-2 flex flex-col justify-between"
+                        style={{ backgroundColor: preset.baseHex }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className="h-2.5 w-8 rounded-full"
+                            style={{ backgroundColor: preset.inkHex, opacity: 0.85 }}
+                          />
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: preset.accentHex }}
+                          />
+                        </div>
+                        <div
+                          className="h-5 w-full rounded-md border border-black/8 px-1.5 flex items-center justify-between"
+                          style={{ backgroundColor: preset.surfaceHex }}
+                        >
+                          <span
+                            className="h-1.5 w-10 rounded-full"
+                            style={{ backgroundColor: preset.inkHex, opacity: 0.45 }}
+                          />
+                          <span
+                            className="h-2 w-4 rounded-full"
+                            style={{ backgroundColor: preset.accentHex }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-2 flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-content truncate">
+                          {preset.name}
+                        </span>
+                        {selected && (
+                          <Check className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-content-secondary leading-snug mt-0.5">
+                        {preset.subtitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 6 Dark Mode Canvas Themes */}
+            <div className="pt-5 border-t border-line space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-content inline-flex items-center gap-1.5">
+                    <Moon className="w-4 h-4 text-brand" aria-hidden="true" />
+                    <span>Dark mode canvases (6 themes)</span>
+                  </h2>
+                  <p className="text-xs text-content-secondary mt-0.5">
+                    Low-glare dark finishes—including Matte Charcoal, Abyssal Green, Espresso Dark, and Midnight Cobalt.
+                  </p>
+                </div>
+                <span className="font-mono text-[11px] text-content-tertiary">
+                  Active: {DARK_BG_PRESETS.find((p) => p.id === settings.darkBackground)?.name || 'Obsidian OLED'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {DARK_BG_PRESETS.map((preset) => {
+                  const selected = settings.darkBackground === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={(e) => {
+                        applyThemeWithSweep(true, e.currentTarget, () => {
+                          updateManySettings({ darkBackground: preset.id, theme: 'dark' });
+                        });
+                      }}
+                      className={`group text-left rounded-2xl border p-3 transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                        selected
+                          ? 'border-brand ring-1 ring-brand/40 shadow-sm bg-surface-elevated/60'
+                          : 'border-line bg-surface-elevated/30 hover:border-line-hover'
+                      }`}
+                    >
+                      <div
+                        className="h-16 w-full rounded-xl border border-white/10 p-2.5 flex flex-col justify-between"
+                        style={{ backgroundColor: preset.baseHex }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className="h-2.5 w-10 rounded-full"
+                            style={{ backgroundColor: preset.inkHex, opacity: 0.9 }}
+                          />
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: preset.accentHex }}
+                          />
+                        </div>
+                        <div
+                          className="h-6 w-full rounded-md border border-white/10 px-2 flex items-center justify-between"
+                          style={{ backgroundColor: preset.surfaceHex }}
+                        >
+                          <span
+                            className="h-1.5 w-12 rounded-full"
+                            style={{ backgroundColor: preset.inkHex, opacity: 0.5 }}
+                          />
+                          <span
+                            className="h-2.5 w-5 rounded-full"
+                            style={{ backgroundColor: preset.accentHex }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-content">{preset.name}</span>
+                        {selected && (
+                          <Check className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-content-secondary leading-snug mt-0.5">
+                        {preset.subtitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="pt-5 border-t border-line space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-content">Website glass &amp; render surface</h2>
+                  <h2 className="text-sm font-bold text-content">Window &amp; surface style</h2>
                   <p className="text-xs text-content-secondary mt-0.5">
-                    Choose between zero-blur solid speed, crisp CSS Frost, or full WebGL2 Liquid Glass across the website.
+                    Choose between clean solid cards, soft frosted glass, or rich depth across the app.
                   </p>
                 </div>
                 <button
@@ -412,18 +576,18 @@ export default function SettingsPage() {
                   [
                     {
                       id: 'off' as GlassMode,
-                      title: 'Off (Fastest)',
-                      desc: 'Opaque surfaces · zero blur or WebGL · longest battery.',
+                      title: 'Solid (Fastest)',
+                      desc: 'Clean solid backgrounds · zero blur · best battery life.',
                     },
                     {
                       id: 'frost' as GlassMode,
-                      title: 'Frost (Balanced)',
-                      desc: 'Hardware CSS frost · smooth scrolling, zero WebGL.',
+                      title: 'Soft Frost (Balanced)',
+                      desc: 'Light frosted glass · smooth scrolling on all devices.',
                     },
                     {
                       id: 'liquid' as GlassMode,
-                      title: 'Liquid Glass',
-                      desc: 'Live WebGL2 refraction shaders · highest GPU load.',
+                      title: 'Depth Glass',
+                      desc: 'Dynamic lens refraction effect · uses extra graphics power.',
                     },
                   ] as const
                 ).map((option) => {
@@ -464,7 +628,7 @@ export default function SettingsPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-content">Frost intensity</span>
+                    <span className="font-semibold text-content">Frost amount</span>
                     <span className="font-mono font-semibold text-content tabular-nums">
                       {glassMounted ? frostIntensity : DEFAULT_FROST_INTENSITY}%
                     </span>
@@ -485,7 +649,7 @@ export default function SettingsPage() {
                     endIcon="none"
                   />
                   <p className="text-[11px] text-content-secondary">
-                    Adjusts CSS frost blur depth, saturation, and card translucency.
+                    Adjusts background blur depth and panel transparency.
                   </p>
                 </div>
 
@@ -497,7 +661,7 @@ export default function SettingsPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-content">Liquid Glass intensity</span>
+                    <span className="font-semibold text-content">Depth glass amount</span>
                     <span className="font-mono font-semibold text-content tabular-nums">
                       {glassMounted ? liquidIntensity : DEFAULT_LIQUID_INTENSITY}%
                     </span>
@@ -518,7 +682,7 @@ export default function SettingsPage() {
                     endIcon="none"
                   />
                   <p className="text-[11px] text-content-secondary">
-                    Controls WebGL2 lens glow, bezel tint, and refraction depth when active.
+                    Controls lens glow and refraction depth when enabled.
                   </p>
                 </div>
               </div>
@@ -637,10 +801,10 @@ export default function SettingsPage() {
                 <div>
                   <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <KeyRound className="w-4 h-4 text-brand" aria-hidden="true" />
-                    <span>Inference Engine &amp; API Key (BYOK)</span>
+                    <span>AI Assistant &amp; Connected Keys</span>
                   </h2>
                   <p className="text-xs text-content-secondary mt-1">
-                    Choose free local Browser WebGPU, Desktop Ollama, or your own API key streamed over SSE. Keys are never logged on our servers.
+                    Use free built-in on-device AI, a local desktop app, or connect your own API key. Keys stay on your device.
                   </p>
                 </div>
                 {hasStoredKey && (
@@ -670,9 +834,9 @@ export default function SettingsPage() {
                     <option value="auto">Auto Smart Routing</option>
                     <option value="desktop-ollama">Desktop Ollama / LM Studio</option>
                     <option value="lan-mesh">PC Wi-Fi AI Mesh (Phone -&gt; PC)</option>
-                    <option value="webgpu-local">WebGPU Local (Free On-Device)</option>
-                    <option value="byok-cloud">Cloud BYOK (Frontier Models)</option>
-                    <option value="tier0-offline">Deterministic Tier-0 Only</option>
+                    <option value="webgpu-local">On-Device Browser AI (Free)</option>
+                    <option value="byok-cloud">Connected API Key</option>
+                    <option value="tier0-offline">Offline File Tasks Only</option>
                   </select>
                 </div>
 
@@ -913,12 +1077,12 @@ export default function SettingsPage() {
                 <div>
                   <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <Cpu className="w-4 h-4 text-brand" aria-hidden="true" />
-                    <span>Browser WebGPU Local Models</span>
+                    <span>On-Device AI Models</span>
                   </h2>
                   <p className="text-xs text-content-secondary mt-1">
                     {webgpuInfo?.supported
-                      ? `WebGPU ready (${webgpuInfo.adapterDescription || 'GPU Adapter'}). Runs private quantized models inside your browser.`
-                      : webgpuInfo?.reason || 'Checking browser WebGPU support…'}
+                      ? 'Your browser supports private on-device AI acceleration.'
+                      : webgpuInfo?.reason || 'Checking browser support for on-device AI…'}
                   </p>
                 </div>
                 {webgpuInfo && webgpuInfo.cachedModels.length > 0 && (
@@ -970,22 +1134,22 @@ export default function SettingsPage() {
                   disabled={!webgpuInfo?.supported || webgpuBusy}
                   onClick={async () => {
                     setWebgpuBusy(true);
-                    setWebgpuLoadStatus('Checking WebGPU adapter & starting download…');
+                    setWebgpuLoadStatus('Checking device compatibility & starting download…');
                     try {
                       await ensureWebGpuEngine(aiSettings.webgpuModelId, (p) =>
                         setWebgpuLoadStatus(`${p.progressPct}% — ${p.text}`)
                       );
-                      setWebgpuLoadStatus('WebGPU model loaded and cached locally on this device.');
+                      setWebgpuLoadStatus('AI model downloaded and saved on this device.');
                       reloadAiPanels();
                     } catch (err) {
-                      setWebgpuLoadStatus(err instanceof Error ? err.message : 'WebGPU load failed.');
+                      setWebgpuLoadStatus(err instanceof Error ? err.message : 'On-device AI setup failed.');
                     } finally {
                       setWebgpuBusy(false);
                     }
                   }}
                   className="px-4 py-2 rounded-xl bg-content text-base text-xs font-semibold disabled:opacity-45"
                 >
-                  {webgpuBusy ? 'Downloading Weights…' : 'Download & Warm Selected Model'}
+                  {webgpuBusy ? 'Downloading Model…' : 'Download & Ready Model'}
                 </button>
                 <button
                   type="button"
@@ -994,38 +1158,38 @@ export default function SettingsPage() {
                     const next = { ...aiSettings, runtimePreference: 'webgpu-local' as AiRuntimePreference };
                     setAiSettings(next);
                     saveAiV3Settings(next);
-                    setWebgpuLoadStatus('Active chat runtime set to WebGPU Local.');
+                    setWebgpuLoadStatus('Active chat engine set to On-Device AI.');
                   }}
                   className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-xs font-medium text-content hover:border-brand disabled:opacity-45"
                 >
-                  Use WebGPU Local Default
+                  Use On-Device Default
                 </button>
                 <button
                   type="button"
                   disabled={webgpuBusy}
                   onClick={async () => {
                     await purgeWebGpuCache();
-                    setWebgpuLoadStatus('Cleared WebGPU model cache from browser storage.');
+                    setWebgpuLoadStatus('Cleared saved AI model cache from this browser.');
                     reloadAiPanels();
                   }}
                   className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content disabled:opacity-45"
                 >
-                  Purge WebGPU Cache
+                  Clear Saved Model
                 </button>
                 {webgpuLoadStatus && <span className="text-xs text-content-secondary">{webgpuLoadStatus}</span>}
               </div>
             </div>
 
-            {/* Desktop Local Ollama & Offline Voice Packs */}
+            {/* Offline Voice & Local Engine Packs */}
             <div className="muxaro-card p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <Download className="w-4 h-4 text-brand" aria-hidden="true" />
-                    <span>Offline Voice &amp; Local Engine Packs</span>
+                    <span>Offline Voice &amp; Search Packs</span>
                   </h2>
                   <p className="text-xs text-content-secondary mt-1">
-                    Install compact offline voice recognition, embeddings, and local Ollama models so chat and mic work without cloud keys.
+                    Download compact voice dictation and document search packs so chat and mic work without internet or API keys.
                   </p>
                 </div>
                 <button
@@ -1033,25 +1197,25 @@ export default function SettingsPage() {
                   disabled={offlineBrowserBusy}
                   onClick={async () => {
                     setOfflineBrowserBusy(true);
-                    setLocalModelNote({ ok: true, text: 'Downloading browser embeddings + Whisper Tiny (~55 MB)…' });
+                    setLocalModelNote({ ok: true, text: 'Downloading offline search & voice dictation pack (~55 MB)…' });
                     try {
                       const [emb, whisp] = await Promise.all([
                         getOfflineEmbeddingFn(true),
                         getBrowserOfflineWhisper(),
                       ]);
                       if (emb && whisp) {
-                        setLocalModelNote({ ok: true, text: 'Browser offline embeddings and Whisper voice are ready.' });
+                        setLocalModelNote({ ok: true, text: 'Offline document search and voice dictation are ready.' });
                       } else {
                         const errText =
                           (!emb ? getLastSemanticEncoderError() : '') ||
                           (!whisp ? getLastBrowserWhisperError() : '') ||
-                          'Could not download offline browser models.';
+                          'Could not download offline packs.';
                         setLocalModelNote({ ok: false, text: errText });
                       }
                     } catch (err) {
                       setLocalModelNote({
                         ok: false,
-                        text: err instanceof Error ? err.message : 'Offline browser model download failed.',
+                        text: err instanceof Error ? err.message : 'Offline pack download failed.',
                       });
                     } finally {
                       setOfflineBrowserBusy(false);
@@ -1059,7 +1223,7 @@ export default function SettingsPage() {
                   }}
                   className="px-3.5 py-2 rounded-xl border border-line bg-surface-elevated hover:border-brand text-xs font-semibold text-content disabled:opacity-45"
                 >
-                  {offlineBrowserBusy ? 'Downloading (~55 MB)…' : 'Install Browser Offline Voice & Embeddings'}
+                  {offlineBrowserBusy ? 'Downloading (~55 MB)…' : 'Install Offline Voice & Search'}
                 </button>
               </div>
 
@@ -1274,10 +1438,10 @@ export default function SettingsPage() {
                 <div>
                   <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                     <Brain className="w-4 h-4 text-brand" aria-hidden="true" />
-                    <span>Learned Skills &amp; Dreaming Memory</span>
+                    <span>Saved AI Preferences &amp; Workflows</span>
                   </h2>
                   <p className="text-xs text-content-secondary mt-1">
-                    Verified reusable workflows and preferences stored privately on this device. Inspect or delete anything anytime.
+                    Saved assistant preferences stored privately on this device. Review or delete anything anytime.
                   </p>
                 </div>
                   <div className="flex items-center gap-3">
@@ -1490,10 +1654,10 @@ export default function SettingsPage() {
               <div>
                 <h2 className="text-[1rem] leading-6 font-bold text-content flex items-center gap-2">
                   <Plug className="w-4 h-4 text-brand" aria-hidden="true" />
-                  <span>External MCP Servers (Schema-Pinned)</span>
+                  <span>External App Connections (Optional)</span>
                 </h2>
                 <p className="text-xs text-content-secondary mt-1">
-                  Connect Streamable HTTP MCP endpoints via SSRF-guarded relay with SHA-256 rug-pull detection.
+                  Connect compatible external MCP tool servers safely with automatic permission checks.
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -1580,9 +1744,9 @@ export default function SettingsPage() {
         {activeTab === 'worker' && (
           <div className="muxaro-card p-6 space-y-6">
             <div className="space-y-3">
-              <h2 className="text-[1rem] leading-6 font-bold text-content">Custom media worker URL</h2>
+              <h2 className="text-[1rem] leading-6 font-bold text-content">Custom processing server (Advanced)</h2>
               <p className="text-xs text-content-secondary">
-                Optional: point the web workspace to your own self-hosted MUXARO backend endpoint. Leave blank to use the default connected server.
+                Optional: connect the app to your own self-hosted MUXARO server. Leave blank to use the default service.
               </p>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input

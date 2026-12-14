@@ -153,19 +153,19 @@ export default function CustomWorkerModal({ isOpen, onClose }: CustomWorkerModal
       role="dialog"
       aria-modal="true"
       aria-labelledby="custom-worker-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         ref={modalRef}
-        className="w-full max-w-lg rounded-2xl bg-surface border border-line shadow-2xl p-6 sm:p-7 space-y-5 animate-in zoom-in-95 duration-150"
+        className="muxaro-popover-surface muxaro-apple-popup w-full max-w-lg rounded-[26px] p-6 sm:p-7 space-y-5"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-surface-elevated border border-line flex items-center justify-center text-brand-violet shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-surface-elevated border border-line flex items-center justify-center text-brand shrink-0">
               <Server className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
@@ -215,7 +215,7 @@ export default function CustomWorkerModal({ isOpen, onClose }: CustomWorkerModal
             value={workerUrl}
             onChange={(e) => setWorkerUrl(e.target.value)}
             placeholder="http://localhost:5001 or https://worker.yourdomain.com"
-            className="w-full px-4 py-2.5 rounded-xl border border-line bg-surface-elevated text-zinc-900 dark:text-zinc-100 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet"
+            className="w-full px-4 py-2.5 rounded-xl border border-line bg-surface-elevated text-zinc-900 dark:text-zinc-100 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           />
 
           {/* Quick Presets */}

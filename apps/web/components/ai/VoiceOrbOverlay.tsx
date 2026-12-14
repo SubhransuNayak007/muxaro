@@ -107,7 +107,7 @@ export default function VoiceOrbOverlay({
       aria-label="Voice Command Console"
       className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[3px] flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#DDD5C7] dark:border-white/[0.12] bg-white dark:bg-[#11131B] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-lg rounded-2xl border border-line bg-surface shadow-lg overflow-hidden">
         {/* Top Console Header */}
         <div className="px-4 py-3 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
@@ -170,7 +170,7 @@ export default function VoiceOrbOverlay({
 
           <div
             aria-hidden="true"
-            className="h-20 rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#FAF7F0] dark:bg-[#0B0D14] px-4 flex items-center justify-center gap-1.5"
+            className="h-20 rounded-xl border border-line bg-main px-4 flex items-center justify-center gap-1.5"
           >
             {STUDIO_BARS.map((mult, idx) => {
               const activeLevel = listening
@@ -185,7 +185,7 @@ export default function VoiceOrbOverlay({
                   key={idx}
                   className={`w-1.5 rounded-full transition-[transform,background-color] duration-75 motion-reduce:transition-none ${
                     listening && voiceLevel > 0.12
-                      ? 'bg-[#1A1612] dark:bg-white'
+                      ? 'bg-content'
                       : voiceStage === 'transcribing'
                         ? 'bg-amber-500'
                         : speaking
@@ -256,7 +256,7 @@ export default function VoiceOrbOverlay({
             onClick={speaking ? onInterruptAndSpeak : onToggleListening}
             className={`h-9 px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-[background-color,transform] active:translate-y-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
               listening
-                ? 'bg-[#1A1612] text-[#FCF9F2] dark:bg-[#F5F2EB] dark:text-[#11131B]'
+                ? 'bg-content text-base'
                 : 'border border-line bg-surface hover:border-brand text-content'
             }`}
           >

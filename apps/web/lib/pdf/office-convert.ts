@@ -32,6 +32,36 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+async function loadOfficeZipArchive(
+  file: File,
+  allowedExtensions: readonly string[],
+  expectedLabel: string
+): Promise<JSZip> {
+  const lower = file.name.toLowerCase();
+  if (!allowedExtensions.some((ext) => lower.endsWith(ext))) {
+    throw new PdfToolError(
+      `"${file.name}" is not a ${expectedLabel} file. Please choose a ${allowedExtensions.join(' or ')} file.`,
+      'validation'
+    );
+  }
+  const bytes = await file.arrayBuffer();
+  const header = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
+  if (header.length < 4 || header[0] !== 0x50 || header[1] !== 0x4b || header[2] !== 0x03 || header[3] !== 0x04) {
+    throw new PdfToolError(
+      `"${file.name}" does not appear to be a valid ${expectedLabel} archive (missing ZIP/Office header).`,
+      'validation'
+    );
+  }
+  try {
+    return await JSZip.loadAsync(bytes);
+  } catch {
+    throw new PdfToolError(
+      `Could not open "${file.name}". The archive may be corrupted or encrypted.`,
+      'validation'
+    );
+  }
+}
+
 export async function pdfToImagesZip(
   file: File,
   options: {
@@ -539,7 +569,7 @@ export async function docxToPdfRich(
   if (file.size > 64 * 1024 * 1024) {
     throw new PdfToolError('Word document exceeds 64 MB browser limit.', 'validation');
   }
-  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const zip = await loadOfficeZipArchive(file, ['.docx'], 'Word (.docx)');
   const docEntry = zip.file('word/document.xml');
   if (!docEntry) {
     throw new PdfToolError('Invalid .docx archive (missing word/document.xml).', 'validation');
@@ -891,7 +921,7 @@ export async function pptxToPdf(
 
   const isOdp = file.name.toLowerCase().endsWith('.odp');
   if (isOdp) {
-    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const zip = await loadOfficeZipArchive(file, ['.odp'], 'OpenDocument Presentation (.odp)');
     const contentXml = await zip.file('content.xml')?.async('text');
     if (!contentXml) {
       throw new PdfToolError('Invalid OpenDocument Presentation (.odp) — missing content.xml.', 'validation');
@@ -953,7 +983,7 @@ export async function pptxToPdf(
       import('jspdf'),
     ]);
 
-  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const zip = await loadOfficeZipArchive(file, ['.pptx'], 'PowerPoint (.pptx)');
   // Strip external relationships for SSRF / tracking safety (both self-closing & paired tags)
   for (const path of Object.keys(zip.files)) {
     if (path.endsWith('.rels')) {

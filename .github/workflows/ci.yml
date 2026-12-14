@@ -50,16 +50,20 @@ jobs:
         working-directory: apps/web
         run: npm run lint
 
-      - name: Run Offline AI, Eval & Intent Engine Tests
+      - name: Run Offline AI, Web Unit, Eval & Intent Engine Tests
         working-directory: apps/web
-        run: npm run test:ai && npm run test:ai-evals
+        run: |
+          npm run test:ai
+          npm run test:ai-evals
+          node --test lib/__tests__/*.mjs lib/ai/__tests__/*.mjs
 
       - name: TypeCheck Desktop (apps/desktop)
         working-directory: apps/desktop
         run: npm run build:ts
 
-      - name: TypeCheck & Test API & Media Worker
+      - name: TypeCheck & Test Shared, API & Media Worker
         run: |
+          npm --prefix packages/shared test
           pnpm --dir apps/api run typecheck
           pnpm --dir apps/api test
           npm --prefix apps/media-worker run build

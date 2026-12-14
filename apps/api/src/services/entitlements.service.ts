@@ -342,14 +342,17 @@ export class EntitlementsService {
       }
     }
 
-    // 2. Existing @vyro/entitlements token / legacy `usr_` or `session_` bearer support
+    // 2. Signed @vyro/entitlements tokens. Legacy test identities are never valid in production.
     if (tokenHeader) {
       const cleanToken = tokenHeader.replace(/^Bearer\s+/i, '').trim();
       try {
         const session = await this.engine.authenticateToken(cleanToken);
         return { session };
       } catch {
-        if (cleanToken.startsWith('session_') || cleanToken.startsWith('usr_')) {
+        if (
+          process.env.NODE_ENV !== 'production' &&
+          (cleanToken.startsWith('session_') || cleanToken.startsWith('usr_'))
+        ) {
           const userId = cleanToken;
           return {
             session: {

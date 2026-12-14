@@ -44,13 +44,13 @@ function classifyByExtensionOrContent(
       browseHref: '/tools/pdf',
       browseLabel: `Browse all ${PDF_TOOLS_CATALOG.length} PDF tools`,
       routes: [
-        { href: '/tools/pdf/view?handoff=1', label: 'Read & Annotate', note: 'Open in adaptive PDF Reader' },
-        { href: '/tools/pdf/compress?handoff=1', label: 'Compress PDF', note: 'Lossless QPDF or balanced shrink' },
-        { href: '/tools/pdf/edit?handoff=1', label: 'Edit PDF', note: 'Text, highlights, and whiteouts' },
-        { href: '/tools/pdf/sign?handoff=1', label: 'Sign PDF', note: 'Draw, type, or stamp signature' },
-        { href: '/tools/pdf/redact?handoff=1', label: 'Smart Redact PII', note: 'Irreversible pixel + text purge' },
-        { href: '/tools/pdf/ocr?handoff=1', label: 'Extract Text / OCR', note: 'Make scanned pages searchable' },
-        { href: '/tools/ats-checker', label: 'ATS Resume Audit', note: 'Check ATS parseability & job match' },
+        { href: '/tools/pdf/compress?handoff=1', label: 'Compress PDF', note: 'Make the file smaller while keeping text sharp' },
+        { href: '/tools/pdf/view?handoff=1', label: 'Read & Annotate', note: 'View pages, highlight, and add notes' },
+        { href: '/tools/pdf/edit?handoff=1', label: 'Edit PDF', note: 'Edit text, cover lines, and adjust pages' },
+        { href: '/tools/pdf/sign?handoff=1', label: 'Sign PDF', note: 'Draw, type, or place your signature' },
+        { href: '/tools/pdf/redact?handoff=1', label: 'Hide Private Info', note: 'Permanently black out sensitive text' },
+        { href: '/tools/pdf/ocr?handoff=1', label: 'Make Text Searchable', note: 'Extract or search text from scanned pages' },
+        { href: '/tools/ats-checker', label: 'Resume Check', note: 'Check how cleanly your resume reads' },
       ],
     };
   }
@@ -121,12 +121,12 @@ function classifyByExtensionOrContent(
       browseHref: '/tools/image',
       browseLabel: 'Open Image Studio',
       routes: [
-        { href: '/tools/image/compress?handoff=1', label: 'Compress Image', note: 'Quality slider for WebP, JPEG, and AVIF' },
-        { href: '/tools/image/background-remove?handoff=1', label: 'Remove Background', note: 'Export clean transparent PNG cutout' },
-        { href: '/tools/image/resize?handoff=1', label: 'Resize & Crop', note: 'Exact dimensions & social ratios' },
-        { href: '/tools/image/exif?handoff=1', label: 'Strip EXIF / Inspect', note: 'Clear GPS and camera telemetry' },
-        { href: '/tools/pdf/image-to-pdf?handoff=1', label: 'Image to PDF', note: 'Create A4 or Letter PDF' },
-        { href: '/tools/utilities/productivity-suite?handoff=1', label: 'Scan QR Code', note: 'Decode QR inside image locally' },
+        { href: '/tools/image/background-remove?handoff=1', label: 'Remove Background', note: 'Cut out your subject onto a clean or transparent backdrop' },
+        { href: '/tools/image/compress?handoff=1', label: 'Compress Image', note: 'Make the image smaller for web or email' },
+        { href: '/tools/image/resize?handoff=1', label: 'Resize & Crop', note: 'Set exact dimensions or social sizes' },
+        { href: '/tools/image/exif?handoff=1', label: 'Remove Location & Camera Info', note: 'Clean private photo details before sharing' },
+        { href: '/tools/pdf/image-to-pdf?handoff=1', label: 'Image to PDF', note: 'Save image as an A4 or Letter PDF' },
+        { href: '/tools/utilities/productivity-suite?handoff=1', label: 'Scan QR Code', note: 'Read a QR code inside the image' },
       ],
     };
   }
@@ -143,12 +143,12 @@ function classifyByExtensionOrContent(
       browseHref: '/tools?section=audio',
       browseLabel: 'Open Audio Studio',
       routes: [
-        { href: '/tools/audio-editor?handoff=1', label: 'Waveform DAW & EQ', note: 'Trim, 10-band EQ, and normalize' },
-        { href: '/tools/speech-studio?handoff=1', label: 'Whisper Transcribe', note: 'Generate SRT/VTT captions offline' },
-        { href: '/tools/audio/stem-splitter?handoff=1', label: 'Stem Splitter', note: 'Isolate vocals, bass, and backing' },
-        { href: '/tools/audio/voice-denoise?handoff=1', label: 'Voice De-Noise', note: 'Remove hum and room rumble' },
-        { href: '/tools/audio/podcast-master?handoff=1', label: 'Podcast Master', note: 'Normalize -1 dB & ID3 tags' },
-        { href: '/tools/media-converter?handoff=1', label: 'Convert Audio', note: 'MP3, FLAC, WAV, AAC, or Opus' },
+        { href: '/tools/audio/voice-denoise?handoff=1', label: 'Clean Voice Audio', note: 'Remove background hum and room noise' },
+        { href: '/tools/audio-editor?handoff=1', label: 'Audio Editor', note: 'Trim, adjust sound, and export clean audio' },
+        { href: '/tools/speech-studio?handoff=1', label: 'Audio to Text', note: 'Turn speech into transcripts and subtitles' },
+        { href: '/tools/audio/stem-splitter?handoff=1', label: 'Separate Vocals & Music', note: 'Split voice from background instruments' },
+        { href: '/tools/audio/podcast-master?handoff=1', label: 'Podcast Cleanup', note: 'Balance volume and add episode details' },
+        { href: '/tools/media-converter?handoff=1', label: 'Convert Audio', note: 'Save as MP3, WAV, FLAC, or AAC' },
       ],
     };
   }
@@ -166,12 +166,12 @@ function classifyByExtensionOrContent(
       browseHref: '/tools?section=video',
       browseLabel: 'Browse Video Studio',
       routes: [
-        { href: '/tools/video-editor?handoff=1', label: 'Video Timeline Editor', note: 'Split clips, overlay titles, & script cuts' },
-        { href: '/tools/video-silence-remover?handoff=1', label: 'Remove Silent Gaps', note: 'Automatic jump-cut export' },
-        { href: '/tools/video-compressor?handoff=1', label: 'Compress (10 / 16 MB)', note: 'Discord and WhatsApp target size' },
-        { href: '/tools/video-trimmer?handoff=1', label: 'Lossless Trim / 60s Split', note: 'Instant browser stream-copy cut' },
-        { href: '/tools/video-crop-resize?handoff=1', label: 'Crop, Rotate & Resize', note: '90/180 rotation, mirror, and 1080p' },
-        { href: '/tools/audio-extractor?handoff=1', label: 'Extract Audio', note: 'Save FLAC, WAV, or 320 kbps MP3' },
+        { href: '/tools/video-compressor?handoff=1', label: 'Shrink Video (10 / 16 MB)', note: 'Fit Discord, WhatsApp, or email limits' },
+        { href: '/tools/video-trimmer?handoff=1', label: 'Trim or Split Video', note: 'Cut out the part you want or split into short clips' },
+        { href: '/tools/video-editor?handoff=1', label: 'Video Editor', note: 'Combine clips and add titles' },
+        { href: '/tools/video-silence-remover?handoff=1', label: 'Remove Silent Pauses', note: 'Automatically cut quiet gaps' },
+        { href: '/tools/video-crop-resize?handoff=1', label: 'Crop, Rotate & Resize', note: 'Rotate or resize to 1080p' },
+        { href: '/tools/audio-extractor?handoff=1', label: 'Save Audio from Video', note: 'Extract MP3 or WAV sound' },
       ],
     };
   }

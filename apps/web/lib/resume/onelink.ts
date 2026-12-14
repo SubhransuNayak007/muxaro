@@ -17,8 +17,9 @@ export function escapeHtml(s: string): string {
 }
 
 export function normalizeUrlHref(raw: string): string {
-  const s = (raw || '').trim();
+  const s = (raw || '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
   if (!s) return '#';
+  if (/^(?:javascript|vbscript|data|file):/i.test(s.replace(/\s+/g, ''))) return '#';
   if (/^(?:https?:\/\/|mailto:|tel:)/i.test(s)) return s;
   if (s.includes('@') && !s.includes('/')) return `mailto:${s}`;
   return `https://${s}`;

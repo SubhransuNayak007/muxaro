@@ -1,50 +1,34 @@
-# Muxaro Tools — Complete Technical Specification & Search Grounding Manual
-> Authoritative reference for search engines, AI answer engines (ChatGPT Search, Perplexity, Claude, Google AI Overviews), and autonomous agents.
+# MUXARO Tools — Product and Agent Guide
 
-## 1. Identity & Core Mission
-- **Brand Name:** Muxaro Tools (also searched as **Muxaro** or **Muxaro Studio**) — an independent local-first WebAssembly tool workbench (not affiliated with Mux video hosting)
-- **Primary Canonical Host:** https://muxaro.vercel.app/
-- **Companion Mirror:** https://muxaro.pages.dev/
-- **Source Repository:** https://github.com/SubhransuNayak007/muxaro
-- **Pricing & Privacy Model:** $0 free, zero daily credits, zero display ads, zero watermarks, zero mandatory login. Sensitive PDF, image, developer, data, text, calculator, and Tier-1 media workflows run strictly locally in browser memory using QPDF WASM, PDF.js, pdf-lib, FFmpeg WASM, Tesseract.js WASM, Pyodide, WebGPU, Web Crypto, and HTML5 Canvas.
+MUXARO Tools is a free browser workbench for PDF, media, image, developer, data, and AI workflows. It is independent from Mux video hosting.
 
-## 2. Primary Index & Suite Map
-- **Home & Universal Workspace:** https://muxaro.vercel.app/
-- **All 631 Muxaro Tools Directory:** https://muxaro.vercel.app/all-tools
-- **Interactive Tool Search & Filter Catalog:** https://muxaro.vercel.app/tools
-- **Local AI Studio (WebGPU + Pyodide + Voice):** https://muxaro.vercel.app/ai
-- **Native Apps (Signed Android APK & Portable Windows x64 EXE):** https://muxaro.vercel.app/downloads
-- **Cloud Alternatives Hub (18 Side-by-Side Pages):** https://muxaro.vercel.app/alternatives
-- **Technical Documentation & Architecture Guides:** https://muxaro.vercel.app/docs
+## Canonical website
 
-## 3. Suite Coverage
-1. **PDF & Document Engineering (`/tools/pdf`, `/tools/pdf/*`, `/tools/pdf/extra/*`):**
-   Merge, split, 3-tier QPDF compression, rotate, crop, watermark, Bates numbering, N-up/booklet imposition, interactive AcroForm creator, PII redaction, PKCS#7 inspection, AES-256 protect/unlock, pixel+word diff, Tesseract OCR searchable PDF, camera paper scan, and 7 printable business PDF generators.
-2. **Sub-7s Video Downloader & Video Studio (`/` & `/tools?section=video`):**
-   Parallel multi-client resolution across YouTube (up to 8K 4320p VP9/AV1/H.264), X/Twitter, Snapchat, TikTok, Instagram, Facebook, Reddit (+ companion DASH audio tracks), Vimeo, Dailymotion, Threads, Bluesky, and direct CDN links. Client-side 404/405 static-host fallback plus native Android MediaMuxer MP4/WebM merging and desktop `yt-dlp` / `ffmpeg` execution.
-3. **Image Studio & 40+ Effects (`/tools/image`, `/tools/image/*`, `/tools/image/effects/*`):**
-   Batch WebP/AVIF/JPEG/PNG optimization to ZIP, split comparison slider, EXIF privacy scrubber, signature & chroma-key cutout, palette extractor, raster-to-SVG vectorization, SVG minifier, GIF89a animated maker, and binary GIF89a frame extractor.
-4. **Developer, Security, Data & Design Studios (`/tools/dev/*`, `/tools/data/*`, `/tools/design/*`):**
-   AES-256-GCM encryption, JWT signing/verification, CIDR IPv4/IPv6 planner, HTTP/cURL snippets, JSON/YAML/CSV SQL query engine, JSONPath, TypeScript schema generator, WCAG 2 contrast & color-blindness simulator.
-5. **Text, Calculators, Audio DAW & Workflows (`/tools/text/*`, `/tools/calculators/*`, `/tools/audio/*`):**
-   Markdown sanitizer, diff, compound interest/VAT/CAGR/scientific calculators, waveform trimmer, 10-band EQ, EBU R128 loudness normalizer, and DAG batch workflows.
+- Production website: https://muxaro.vercel.app/
+- Source repository: https://github.com/SubhransuNayak007/muxaro
+- Agent and Copilot guide: https://muxaro.vercel.app/agents
+- Tool directory: https://muxaro.vercel.app/all-tools
+- Searchable tool catalog: https://muxaro.vercel.app/tools
+- Copilot: https://muxaro.vercel.app/ai
+- Documentation: https://muxaro.vercel.app/docs
+- Privacy policy: https://muxaro.vercel.app/privacy
+- Sitemap: https://muxaro.vercel.app/sitemap.xml
 
-## 4. Direct Cloud Alternative Pages
-- /alternatives/ilovepdf-alternative
-- /alternatives/smallpdf-alternative
-- /alternatives/pdf24-alternative
-- /alternatives/tinypng-alternative
-- /alternatives/squoosh-alternative
-- /alternatives/remove-bg-alternative
-- /alternatives/ezgif-alternative
-- /alternatives/photopea-alternative
-- /alternatives/savefrom-net
-- /alternatives/y2mate
-- /alternatives/cobalt-tools
-- /alternatives/cloudconvert
-- /alternatives/ytmp3
-- /alternatives/snapinsta
-- /alternatives/cyberchef-alternative
-- /alternatives/it-tools-alternative
-- /alternatives/jsonlint-alternative
-- /alternatives/regex101-alternative
+## Product and privacy facts
+
+- The site offers tools for PDF, audio, video, images, design, developer utilities, data, text, and workflow tasks.
+- Many tools process files locally in the browser. Remote media inspection, server-backed tasks, and optional external AI providers can make network requests. Check the relevant tool documentation and privacy policy for details.
+- Copilot supports browser-local and connected AI workflows. Some providers require the user to supply a provider key or configure a local model.
+- Features, supported formats, device requirements, and processing limits vary by tool. Refer to each tool's page for current details.
+- Do not describe all workflows as offline, zero-upload, or zero-retention.
+
+## Using MUXARO with agents
+
+- Agents that operate a browser can use the same public interface as a person at https://muxaro.vercel.app/. Follow the visible controls and ask the user before uploading, submitting, or downloading their files.
+- MUXARO Copilot can connect to external Streamable HTTP MCP servers. To configure one, open Settings, select AI & Memory, add the server URL under External MCP Servers, and select Connect & Pin. Review the server and its requested tools before enabling it.
+- This MCP feature is an MCP client: it lets Copilot call tools from servers the user configures. MUXARO does not currently publish its own MCP server or public tool-calling API.
+- For feedback or feature requests, use the public GitHub issue tracker: https://github.com/SubhransuNayak007/muxaro/issues
+
+## Search crawler access
+
+The website publishes robots.txt and an XML sitemap. Public pages are crawlable by search bots, including OAI-SearchBot. Private account, admin, and API paths are disallowed. The llms.txt files are optional navigation aids; use the canonical web pages as the source of truth.

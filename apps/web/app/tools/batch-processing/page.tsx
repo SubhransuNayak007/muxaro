@@ -400,7 +400,7 @@ export default function BatchProcessingPage() {
           </div>
 
           <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated border border-brand-violet/30 text-xs font-semibold text-brand-violet mb-4 shadow-xs">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated border border-brand/30 text-xs font-semibold text-brand mb-4 shadow-xs">
               <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Batch processing</span>
             </div>
@@ -408,7 +408,7 @@ export default function BatchProcessingPage() {
               Process multiple files in one go
             </h1>
             <p className="text-[1rem] leading-6 text-content-secondary mt-3 leading-relaxed">
-              Queue multiple media links into parallel execution workers with individual progress tracking.
+              Queue multiple media links together and track every file in one list.
             </p>
           </div>
         </div>
@@ -449,11 +449,11 @@ export default function BatchProcessingPage() {
                     if (errorMsg) setErrorMsg(null);
                   }}
                   placeholder="Paste video, audio, or direct media link…"
-                  className="flex-1 min-w-0 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-surface border border-line text-content placeholder:text-content-muted placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                  className="flex-1 min-w-0 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-surface border border-line text-content placeholder:text-content-tertiary placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-surface-elevated border border-brand-violet/40 text-brand-violet text-sm font-semibold hover:bg-brand-violet hover:text-white transition-colors active:scale-[0.98] shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-surface-elevated border border-brand/40 text-brand text-sm font-semibold hover:bg-brand hover:text-brand-fg transition-colors active:scale-[0.98] shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Add to queue</span>
@@ -485,7 +485,7 @@ export default function BatchProcessingPage() {
                         e.target.value as 'extract_audio' | 'transcode_video'
                       )
                     }
-                    className="w-full px-3 py-2 rounded-xl bg-surface border border-line text-content text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                    className="w-full px-3 py-2 rounded-xl bg-surface border border-line text-content text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                   >
                     <option value="transcode_video">Convert video</option>
                     <option value="extract_audio">Extract audio</option>
@@ -503,14 +503,14 @@ export default function BatchProcessingPage() {
                     id="batch-default-format"
                     value={defaultFormat}
                     onChange={(e) => setDefaultFormat(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-surface border border-line text-content text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                    className="w-full px-3 py-2 rounded-xl bg-surface border border-line text-content text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                   >
                     {(defaultOperation === 'extract_audio'
                       ? AUDIO_FORMATS
                       : VIDEO_FORMATS
                     ).map((fmt) => (
                       <option key={fmt} value={fmt}>
-                        {fmt === 'native' ? 'Native stream copy' : fmt.toUpperCase()}
+                        {fmt === 'native' ? 'Original format (no re-encode)' : fmt.toUpperCase()}
                       </option>
                     ))}
                   </select>
@@ -532,7 +532,7 @@ export default function BatchProcessingPage() {
                     }
                     disabled={defaultOperation === 'extract_audio'}
                     onChange={(e) => setDefaultResolution(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-surface border border-line text-content text-xs sm:text-sm disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                    className="w-full px-3 py-2 rounded-xl bg-surface border border-line text-content text-xs sm:text-sm disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                   >
                     {defaultOperation === 'extract_audio' ? (
                       <option value="audio_only">Audio only</option>
@@ -577,7 +577,7 @@ export default function BatchProcessingPage() {
                       className="p-3 rounded-xl bg-surface border border-line flex flex-wrap items-center justify-between gap-3 shadow-xs"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <span className="w-6 h-6 rounded-full bg-surface-elevated text-brand-violet text-xs font-semibold flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-surface-elevated text-brand text-xs font-semibold flex items-center justify-center shrink-0">
                           {idx + 1}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -643,7 +643,7 @@ export default function BatchProcessingPage() {
                   type="button"
                   onClick={handleRunBatch}
                   disabled={isQueueing || items.length === 0}
-                  className="px-6 py-3 rounded-full bg-brand-violet text-white text-sm font-semibold hover:bg-brand-violet/90 active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet focus-visible:ring-offset-2"
+                  className="px-6 py-3 rounded-full bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
                 >
                   {isQueueing ? 'Queueing jobs…' : `Start batch of ${items.length} ${items.length === 1 ? 'job' : 'jobs'}`}
                 </button>
@@ -670,13 +670,13 @@ export default function BatchProcessingPage() {
                       <a
                         href={batchZipHref}
                         download
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-brand-violet text-white text-xs sm:text-sm font-semibold hover:bg-brand-violet/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-brand text-brand-fg text-xs sm:text-sm font-semibold hover:bg-brand-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <Download className="w-4 h-4" aria-hidden="true" />
                         <span>Download batch ZIP archive</span>
                       </a>
                     ) : !TERMINAL_BATCH_STATUSES.has(batchSession.status) ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-violet">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                         <span>Processing {batchSession.progress}%</span>
                       </span>
@@ -684,7 +684,7 @@ export default function BatchProcessingPage() {
                   </div>
                   <div className="w-full h-2 rounded-full bg-surface-elevated overflow-hidden">
                     <div
-                      className="w-full h-full bg-brand-violet origin-left transition-transform duration-300"
+                      className="w-full h-full bg-brand origin-left transition-transform duration-300"
                       style={{
                         transform: `scaleX(${Math.min(1, Math.max(0, batchSession.progress / 100))})`,
                       }}

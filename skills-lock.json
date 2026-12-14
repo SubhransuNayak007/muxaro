@@ -1,10 +1,40 @@
 {
   "skills": {
+    "antislop-web": {
+      "skillPath": "skills/antislop-web/SKILL.md",
+      "source": "jhuse25/anti-slop-design-skills",
+      "sourceType": "github"
+    },
+    "audit-ai-design-slop": {
+      "skillPath": "agent-skills/ui/audit-ai-design-slop/SKILL.md",
+      "source": "mengto/skills",
+      "sourceType": "github"
+    },
+    "curated-design-resources": {
+      "skillPath": ".agents/skills/curated-design-resources/SKILL.md",
+      "source": "local",
+      "sourceType": "local"
+    },
+    "design-first-ui-prompting": {
+      "skillPath": "agent-skills/ui/design-first-ui-prompting/SKILL.md",
+      "source": "mengto/skills",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
     "liquid-glass": {
       "commit": "a8f7f3608a6c4983092f3701b661b8524d1cb525",
       "computedHash": "22e13861e9023bc2d71a93618f0abeccd0631dd707786f4b3916f61dd6e4f0f5",
       "skillPath": "skills/liquid-glass/SKILL.md",
       "source": "bilalgursen/liquid-glass",
+      "sourceType": "github"
+    },
+    "no-ai-design-slop": {
+      "skillPath": "agent-skills/ui/no-ai-design-slop/SKILL.md",
+      "source": "mengto/skills",
       "sourceType": "github"
     }
   },

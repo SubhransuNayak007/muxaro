@@ -105,14 +105,14 @@ export async function inspectHttpMediaHeaders(
 
       // If HEAD returns 405 Method Not Allowed or 501, fall back to Range: bytes=0-0 GET
       if (response.status === 405 || response.status === 501) {
-        return await executeRangeFallback(currentUrl, headers, timeoutMs);
+        return await executeRangeFallback(currentUrl, headers, timeoutMs, maxRedirects, options);
       }
 
       // If response status is not 2xx, check if Range GET works
       if (response.status < 200 || response.status >= 300) {
         // Attempt Range GET fallback before giving up
         try {
-          return await executeRangeFallback(currentUrl, headers, timeoutMs);
+          return await executeRangeFallback(currentUrl, headers, timeoutMs, maxRedirects, options);
         } catch {
           throw new InvalidMediaError(`Target server returned HTTP ${response.status} for HEAD request`, {
             url: currentUrl,
@@ -142,55 +142,81 @@ export async function inspectHttpMediaHeaders(
 async function executeRangeFallback(
   url: string,
   baseHeaders: Record<string, string>,
-  timeoutMs: number
+  timeoutMs: number,
+  maxRedirects = 3,
+  options?: HttpInspectionOptions
 ): Promise<HttpInspectionResult> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const rangeHeaders = {
-      ...baseHeaders,
-      Range: 'bytes=0-0',
-    };
-
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: rangeHeaders,
-      signal: controller.signal,
-      redirect: 'follow', // standard follow for final fallback
+  let currentUrl = url;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    await assertSsrfSafe(currentUrl, {
+      resolveDns: options?.resolveDns ?? true,
+      customValidator: options?.customSsrfValidator,
     });
 
-    if (response.status !== 200 && response.status !== 206) {
-      throw new InvalidMediaError(`Range fallback returned HTTP ${response.status}`, {
-        url,
-        status: response.status,
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const rangeHeaders = {
+        ...baseHeaders,
+        Range: 'bytes=0-0',
+      };
+
+      const response = await fetch(currentUrl, {
+        method: 'GET',
+        headers: rangeHeaders,
+        signal: controller.signal,
+        redirect: 'manual',
       });
-    }
 
-    // Immediately cancel the response body stream to avoid downloading data
-    if (response.body) {
-      try {
-        await response.body.cancel();
-      } catch {
-        // Ignore stream cancel error
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        if (response.body) await response.body.cancel().catch(() => {});
+        const location = response.headers.get('location');
+        if (!location) {
+          throw new InvalidMediaError(`Range redirect HTTP ${response.status} missing Location`, { url: currentUrl });
+        }
+        if (hop >= maxRedirects) {
+          throw new InvalidMediaError(`Maximum redirect limit (${maxRedirects}) exceeded in Range fallback`, { url });
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
       }
-    }
 
-    const result = parseResponseHeaders(response, url);
-
-    // If Content-Range header is present, parse total length: "bytes 0-0/12345678"
-    const contentRange = response.headers.get('content-range');
-    if (contentRange) {
-      const match = contentRange.match(/\/(\d+|\*)$/);
-      if (match && match[1] !== '*') {
-        result.contentLengthBytes = Number.parseInt(match[1], 10);
+      if (response.status !== 200 && response.status !== 206) {
+        if (response.body) await response.body.cancel().catch(() => {});
+        throw new InvalidMediaError(`Range fallback returned HTTP ${response.status}`, {
+          url: currentUrl,
+          status: response.status,
+        });
       }
-    }
 
-    return result;
-  } finally {
-    clearTimeout(timeoutId);
+      // Immediately cancel the response body stream to avoid downloading data
+      if (response.body) {
+        try {
+          await response.body.cancel();
+        } catch {
+          // Ignore stream cancel error
+        }
+      }
+
+      const result = parseResponseHeaders(response, currentUrl);
+
+      // If Content-Range header is present, parse total length: "bytes 0-0/12345678"
+      const contentRange = response.headers.get('content-range');
+      if (contentRange) {
+        const match = contentRange.match(/\/(\d+|\*)$/);
+        if (match && match[1] !== '*') {
+          result.contentLengthBytes = Number.parseInt(match[1], 10);
+        }
+      }
+
+      return result;
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
+
+  throw new InvalidMediaError(`Maximum redirect limit (${maxRedirects}) exceeded in Range fallback`, { url });
 }
 
 /**

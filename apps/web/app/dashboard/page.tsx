@@ -1420,11 +1420,11 @@ export default function DashboardPage() {
         <header className="flex flex-wrap items-start justify-between gap-4 mb-8">
           <div className="min-w-0 max-w-2xl">
             <h1
-              className="text-2xl sm:text-3xl font-bold"
+              className="text-2xl font-semibold sm:text-3xl"
               style={{
                 color: 'var(--muxaro-text-primary)',
-                letterSpacing: '-0.02em',
-                lineHeight: '1.2',
+                letterSpacing: '-0.035em',
+                lineHeight: '1.08',
               }}
             >
               My Downloads

@@ -25,9 +25,9 @@ export default function VideoToGifPage() {
 
   return (
     <StudioToolShell
-      title="Video to GIF & Animated WebP"
-      description="Create crisp, band-free GIFs using per-frame palettegen color optimization or ultra-light Animated WebP loops with custom FPS and sizing."
-      badgeText="PaletteGen Studio"
+      title="Video to GIF"
+      description="Turn video clips into GIF or animated WebP loops."
+      badgeText="GIF / WebP"
       executionMode="hybrid"
       submitLabel={`Create Animated ${targetFormat.toUpperCase()}`}
       previewCommand={previewCommand}

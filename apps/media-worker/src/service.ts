@@ -92,31 +92,31 @@ export class MediaWorkerService {
   // --- Probing ---
 
   public async probe(inputPath: string, timeoutMs = 30000): Promise<MediaMetadata> {
-    return this.prober.probe(inputPath, timeoutMs);
+    return this.prober.probe(inputPath, timeoutMs, this.diskManager.getBaseDirectory());
   }
 
   // --- Video Processing ---
 
   public async processVideo(options: VideoProcessingOptions): Promise<ProcessingResult> {
-    return this.videoTranscoder.process(options);
+    return this.videoTranscoder.process(options, this.diskManager.getBaseDirectory());
   }
 
   // --- Audio Extraction ---
 
   public async extractAudio(options: AudioExtractionOptions): Promise<ProcessingResult> {
-    return this.audioExtractor.extract(options);
+    return this.audioExtractor.extract(options, this.diskManager.getBaseDirectory());
   }
 
   // --- Audio/Video Merging ---
 
   public async mergeMedia(options: MergeOptions): Promise<ProcessingResult> {
-    return this.merger.merge(options);
+    return this.merger.merge(options, this.diskManager.getBaseDirectory());
   }
 
   // --- Batch Packaging ---
 
   public async packageBatch(options: BatchPackagingOptions): Promise<ProcessingResult> {
-    return this.packager.packageZip(options);
+    return this.packager.packageZip(options, this.diskManager.getBaseDirectory());
   }
 
   // --- Verification ---
@@ -125,7 +125,7 @@ export class MediaWorkerService {
     filePath: string,
     options?: { expectedDurationSeconds?: number; requireVideo?: boolean; requireAudio?: boolean }
   ): Promise<OutputVerificationResult> {
-    return this.verifier.verify(filePath, options);
+    return this.verifier.verify(filePath, options, this.diskManager.getBaseDirectory());
   }
 
   // --- Health & Observability ---

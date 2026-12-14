@@ -10,6 +10,10 @@
       d.classList.remove('dark');
       d.setAttribute('data-theme', 'light');
     }
+    var lbg = localStorage.getItem('muxaro-light-bg') || 'paper';
+    var dbg = localStorage.getItem('muxaro-dark-bg') || 'obsidian';
+    d.setAttribute('data-light-bg', lbg);
+    d.setAttribute('data-dark-bg', dbg);
     var lw = localStorage.getItem('muxaro-lightweight');
     var usRaw = localStorage.getItem('muxaro_user_settings');
     var rm = false;

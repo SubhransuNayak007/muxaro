@@ -100,6 +100,10 @@ export interface ICopilotPersistenceStore {
 
   // Canonical Messages (Layer A)
   appendMessage(msg: Omit<CanonicalMessage, 'sequenceNumber'> & { sequenceNumber?: number }): Promise<CanonicalMessage>;
+  /** Optional atomic bulk append used for cold-start history hydration. */
+  appendMessagesBatch?(
+    messages: Array<Omit<CanonicalMessage, 'sequenceNumber'> & { sequenceNumber?: number }>
+  ): Promise<CanonicalMessage[]>;
   listMessages(
     userId: string,
     conversationId: string,
@@ -349,6 +353,45 @@ export class SnapshotCopilotStore implements ICopilotPersistenceStore {
     conv.lastSequenceNumber = Math.max(conv.lastSequenceNumber || 0, saved.sequenceNumber);
     conv.updatedAt = Date.now();
     this.state.messages.push(saved);
+    await this.commit();
+    return structuredClone(saved);
+  }
+
+  async appendMessagesBatch(
+    messages: Array<Omit<CanonicalMessage, 'sequenceNumber'> & { sequenceNumber?: number }>
+  ): Promise<CanonicalMessage[]> {
+    if (messages.length === 0) return [];
+    const first = messages[0];
+    const conv = this.assertConversationOwner(first.userId, first.conversationId);
+    const saved: CanonicalMessage[] = [];
+    let nextSeq = conv.lastSequenceNumber || 0;
+
+    for (const msg of messages) {
+      if (msg.userId !== first.userId || msg.conversationId !== first.conversationId) {
+        throw new CopilotAuthorizationError('Bulk message append cannot cross conversation or owner boundaries.');
+      }
+      if (msg.idempotencyKey) {
+        const existing = this.state.messages.find(
+          (m) =>
+            m.conversationId === msg.conversationId &&
+            m.userId === msg.userId &&
+            m.idempotencyKey === msg.idempotencyKey
+        );
+        if (existing) {
+          saved.push(structuredClone(existing));
+          continue;
+        }
+      }
+      nextSeq += 1;
+      saved.push({
+        ...structuredClone(msg),
+        sequenceNumber: msg.sequenceNumber ?? nextSeq,
+      });
+    }
+
+    this.state.messages.push(...saved);
+    conv.lastSequenceNumber = Math.max(conv.lastSequenceNumber || 0, ...saved.map((m) => m.sequenceNumber));
+    conv.updatedAt = Date.now();
     await this.commit();
     return structuredClone(saved);
   }

@@ -118,7 +118,7 @@ export class TwitterAdapter implements SourceAdapter {
    * Inspect and extract video media manifest from Tweet
    */
   public async inspect(url: string, options?: InspectOptions): Promise<MediaManifest> {
-    assertSsrfSafe(url);
+    await assertSsrfSafe(url, { resolveDns: this.fetchImpl === fetch });
     AbuseDetector.assertSafe(url);
 
     const tweetId = this.extractTweetId(url);

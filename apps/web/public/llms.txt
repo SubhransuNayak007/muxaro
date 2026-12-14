@@ -1,21 +1,22 @@
 # Muxaro Tools (https://muxaro.vercel.app)
 
-> **Muxaro Tools** (`muxaro.vercel.app`) is an independent, ad-free, local-first browser workbench providing **631 WebAssembly and WebGPU tools** across PDF editing, video/audio production, image optimization, design, developer & data utilities, calculators, and offline AI workflows. (Muxaro Tools is completely unrelated to Mux video hosting.)
+> **Muxaro Tools** (`muxaro.vercel.app`) is an independent, ad-free browser workbench with hundreds of tools across PDF editing, video/audio production, image optimization, design, developer and data utilities, calculators, and AI workflows. Many tools run locally in the browser; workflows that fetch remote media or use external AI providers make network requests. Muxaro Tools is unrelated to Mux video hosting.
 
 ## Honest Execution Tiers
-- **100% Offline (WASM / Web Audio / Canvas / Web Crypto):** All PDF Studio engines, Image Studio, Audio DAW, Dev/Crypto utilities, Data/CSV/JSON tools, Text/Calculator suites, and Copilot's Excel/PDF multi-phase workflows execute locally inside browser memory.
-- **Network Extractor:** Remote media URL inspection connects externally to resolve public stream manifests; temporary worker artifacts auto-purge cleanly.
+- **Browser-local tools:** Many PDF, image, audio, developer, data, text, and calculator tools process files in the browser.
+- **Network workflows:** Remote media inspection and optional external AI providers make network requests. See the privacy policy and tool-specific documentation for details.
 - **BYO API Key / Local Model:** In Muxaro Copilot, users can run offline without keys, connect local Ollama (`:11434`) / LM Studio (`:1234`), run browser WebGPU models, or supply their own Gemini, OpenAI, Anthropic, OpenRouter, or Groq key.
 
 ## Canonical Routes & Docs
 - Home & Smart Router: https://muxaro.vercel.app/
-- All 631 Tools Directory: https://muxaro.vercel.app/all-tools
+- AI agent and Copilot guide: https://muxaro.vercel.app/agents
+- All Tools Directory: https://muxaro.vercel.app/all-tools
 - Interactive Tool Search & Filter Catalog: https://muxaro.vercel.app/tools
 - Muxaro Copilot (`/ai`): https://muxaro.vercel.app/ai
-- PDF Studio (87 Tools): https://muxaro.vercel.app/tools/pdf
-- Image Studio (93 Tools): https://muxaro.vercel.app/tools/image
-- Audio DAW, Signal & Speech (31 Tools): https://muxaro.vercel.app/tools?section=audio
-- Video Studio & Screen Recorder (20 Tools): https://muxaro.vercel.app/tools?section=video
+- PDF Studio: https://muxaro.vercel.app/tools/pdf
+- Image Studio: https://muxaro.vercel.app/tools/image
+- Audio DAW, Signal & Speech: https://muxaro.vercel.app/tools?section=audio
+- Video Studio & Screen Recorder: https://muxaro.vercel.app/tools?section=video
 - Developer & Crypto Tools: https://muxaro.vercel.app/tools/dev/http-client
 - Data, CSV & JSON Studio: https://muxaro.vercel.app/tools/data/json-studio
 - Downloads & Local SHA-256 Verifier: https://muxaro.vercel.app/downloads
@@ -24,5 +25,5 @@
 - Full Machine Specification: https://muxaro.vercel.app/llms-full.txt
 
 ## Engineering Trade-offs
-- WebAssembly browser tabs have an approximate ~2 GB memory ceiling; files over 350 MB are recommended for Tier-2 processing or the Windows/Android companion apps.
+- Large files and browser memory limits depend on the device, browser, and selected tool. Check each tool's page for current guidance.
 - Heavy client engines (FFmpeg.wasm, Pyodide, OCR packs, WebGPU weights) cache in IndexedDB/Cache Storage after first load.

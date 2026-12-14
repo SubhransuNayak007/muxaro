@@ -154,7 +154,7 @@ export default function OneLinkPublicViewerPage() {
                     href={normalizeUrlHref(s.url)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider hover:opacity-90"
+                    className="px-3 py-1 rounded-full border text-[11px] font-semibold capitalize hover:opacity-90"
                     style={{ backgroundColor: pal.card, borderColor: pal.border, color: pal.muted }}
                   >
                     {s.network}
@@ -226,7 +226,7 @@ export default function OneLinkPublicViewerPage() {
               return (
                 <div
                   key={b.id}
-                  className="sm:col-span-2 pt-2 text-[11px] font-bold uppercase tracking-widest"
+                  className="sm:col-span-2 pt-2 text-[11px] font-semibold"
                   style={{ color: pal.muted }}
                 >
                   {b.title}
@@ -420,7 +420,7 @@ export default function OneLinkPublicViewerPage() {
         {/* Skills & Highlights */}
         {cfg.showTopSkills && cfg.skillsList && cfg.skillsList.length > 0 && (
           <section className={`p-4 border ${radiusClass}`} style={{ backgroundColor: pal.card, borderColor: pal.border }}>
-            <div className="text-[11px] uppercase tracking-wider font-bold mb-2" style={{ color: pal.muted }}>
+            <div className="text-[11px] font-semibold mb-2" style={{ color: pal.muted }}>
               Core Stack
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -439,7 +439,7 @@ export default function OneLinkPublicViewerPage() {
 
         {cfg.showHighlights && cfg.highlightsList && cfg.highlightsList.length > 0 && (
           <section className={`p-4 border ${radiusClass}`} style={{ backgroundColor: pal.card, borderColor: pal.border }}>
-            <div className="text-[11px] uppercase tracking-wider font-bold mb-2" style={{ color: pal.muted }}>
+            <div className="text-[11px] font-semibold mb-2" style={{ color: pal.muted }}>
               Verified Impact Highlights
             </div>
             <ul className="list-disc pl-4 space-y-1 text-xs" style={{ color: pal.muted }}>

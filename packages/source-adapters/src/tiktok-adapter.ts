@@ -117,7 +117,7 @@ export class TikTokAdapter implements SourceAdapter {
    * Inspects and resolves a TikTok URL into a clean MediaManifest
    */
   public async inspect(url: string, options?: InspectOptions): Promise<MediaManifest> {
-    assertSsrfSafe(url);
+    await assertSsrfSafe(url, { resolveDns: this.fetchImpl === fetch });
     AbuseDetector.assertSafe(url);
 
     if (!this.canHandle(url)) {

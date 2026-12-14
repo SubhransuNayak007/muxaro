@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   FolderOpen,
@@ -15,11 +16,13 @@ import { isNativeAppRuntime, saveOrShareArtifact } from '@/lib/native-bridge';
 import GoogleDriveModal from '@/components/native/GoogleDriveModal';
 import {
   type PdfProcessResult,
+  prewarmPdfWorker,
   sanitizeFilenameStem,
   saveWorkspaceOutput,
 } from '@/lib/pdf';
 import UnifiedToolWorkspace from '@/components/studio/UnifiedToolWorkspace';
 import WorkspaceResultCard from '@/components/studio/WorkspaceResultCard';
+import HonestProgressCard from '@/components/studio/HonestProgressCard';
 import { DooFolderIcon } from '@/components/icons/DooIcons';
 
 const PDF_CHAIN_TARGETS = [
@@ -102,6 +105,8 @@ export default function PdfToolShell({
   const [running, setRunning] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressText, setProgressText] = useState('');
+  const [startedAtMs, setStartedAtMs] = useState(0);
+  const [lastActivityAtMs, setLastActivityAtMs] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [internalResult, setInternalResult] = useState<PdfProcessResult | null>(null);
   const [isNativeApp, setIsNativeApp] = useState(false);
@@ -191,6 +196,7 @@ export default function PdfToolShell({
     setInternalResult(null);
     onClearExternalResult?.();
     const arr = Array.from(list);
+    prewarmPdfWorker();
     const first = arr[0];
     if (first) {
       const domain: OpenedArtifact['domain'] = first.type.startsWith('image/') ? 'image' : 'pdf';
@@ -221,14 +227,18 @@ export default function PdfToolShell({
     if (!onRun) return;
     setErrorMsg(null);
     setRunning(true);
-    setProgressPct(4);
-    setProgressText('Initializing local engine…');
+    const now = Date.now();
+    setStartedAtMs(now);
+    setLastActivityAtMs(now);
+    setProgressPct(1);
+    setProgressText('Reading PDF locally…');
     const ctrl = new AbortController();
     abortRef.current = ctrl;
 
     try {
       const res = await onRun((pct, status) => {
-        setProgressPct(Math.max(2, Math.min(100, pct)));
+        setLastActivityAtMs(Date.now());
+        setProgressPct((prev) => Math.max(prev, Math.max(1, Math.min(100, Math.round(pct)))));
         if (status) setProgressText(status);
       }, ctrl.signal);
 
@@ -268,7 +278,7 @@ export default function PdfToolShell({
       const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
       for (let p = 1; p <= 2; p += 1) {
         const page = pdfDoc.addPage([612, 792]);
-        page.drawText(`MUXARO Local Studio — Sample PDF (Page ${p} of 2)`, {
+        page.drawText(`Muxaro Sample PDF (Page ${p} of 2)`, {
           x: 48,
           y: 720,
           size: 16,
@@ -276,7 +286,7 @@ export default function PdfToolShell({
           color: rgb(0.08, 0.1, 0.16),
         });
         page.drawText(
-          'Processed 100% inside your browser tab via WebAssembly. Try compressing, rotating, merging, or redacting.',
+          'Runs privately on your device. Try compressing, rotating, merging, or redacting.',
           { x: 48, y: 684, size: 10.5, font: regular, color: rgb(0.25, 0.3, 0.4) }
         );
       }
@@ -328,7 +338,12 @@ export default function PdfToolShell({
   const handleChainTo = (targetHref: string, requestedName: string) => {
     if (!activeResult) return;
     const finalName = resolveOutputName(requestedName);
-    setArtifactFromBlob(activeResult.blob, finalName, 'pdf', currentHref);
+    const outDomain: OpenedArtifact['domain'] = activeResult.mimeType?.startsWith('image/')
+      ? 'image'
+      : activeResult.mimeType === 'application/pdf' || /\.pdf$/i.test(finalName)
+        ? 'pdf'
+        : 'document';
+    setArtifactFromBlob(activeResult.blob, finalName, outDomain, currentHref);
     router.push(`${targetHref}?handoff=1`);
   };
 
@@ -353,10 +368,10 @@ export default function PdfToolShell({
       title={title}
       description={description}
       backHref="/tools?section=pdf"
-      backLabel="All PDF Tools"
+      backLabel="PDF tools"
       historyHref="/tools/pdf/recent"
-      historyLabel="Local History"
-      statusLabel={isNativeApp ? 'On-Device Local Engine (100% Offline)' : '100% Offline (WASM)'}
+      historyLabel="History"
+      statusLabel="On your device"
       statusTone="local"
       activeLoadedNames={selectedFiles.map((f) => f.name)}
       onSelectSessionArtifact={
@@ -376,10 +391,31 @@ export default function PdfToolShell({
           onFilesSelected(multiple ? [...selectedFiles, file] : [file]);
         }}
       />
-      <form onSubmit={handleExecute} className="space-y-6">
+      <form onSubmit={handleExecute} className="space-y-5 sm:space-y-6">
+        {/* Sibling-tool quick switcher strip (instant SPA transition without re-upload) */}
+        <nav aria-label="PDF tools quick switch" className="flex flex-wrap items-center gap-1.5">
+          {PDF_CHAIN_TARGETS.map((item) => {
+            const isActive = currentHref === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={selectedFiles.length > 0 || artifact ? `${item.href}?handoff=1` : item.href}
+                aria-current={isActive ? 'page' : undefined}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  isActive
+                    ? 'bg-brand text-brand-fg border-brand'
+                    : 'bg-surface border-line text-content-secondary hover:text-content hover:border-line-hover'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
         {/* Quick 1-click Handoff from Previous Tool */}
         {showHandoffBanner && artifact && (
-          <div className="p-3.5 rounded-xl border border-brand/30 bg-brand/5 flex flex-wrap items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl border border-brand/20 bg-brand/5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-2.5 min-w-0">
               <FileText className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
               <div className="text-xs sm:text-sm text-content truncate">
@@ -427,7 +463,7 @@ export default function PdfToolShell({
               setDragActive(false);
               acceptFiles(e.dataTransfer.files);
             }}
-            className={`ios-dropzone rounded-[22px] p-5 sm:p-6 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+            className={`ios-dropzone rounded-[20px] sm:rounded-[24px] p-4 sm:p-6 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus shadow-sm ${
               dragActive ? 'ios-dropzone-active' : ''
             }`}
           >
@@ -445,7 +481,7 @@ export default function PdfToolShell({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="ios-glass-pill w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 text-brand group-hover:scale-105 transition-transform">
+                <div className="ios-glass-pill w-11 h-11 rounded-[14px] border border-brand/15 bg-brand/5 flex items-center justify-center shrink-0 text-brand group-hover:scale-105 transition-transform">
                   <DooFolderIcon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -458,10 +494,8 @@ export default function PdfToolShell({
                   </div>
                   <div className="text-xs text-content-secondary mt-0.5">
                     {selectedFiles.length > 0
-                      ? `${formatBytes(selectedFiles.reduce((s, f) => s + f.size, 0))} · ${isNativeApp ? '100% on-device local' : fileHelperText}`
-                      : isNativeApp
-                      ? 'Processed 100% locally on your device. Zero server uploads.'
-                      : fileHelperText}
+                      ? `${formatBytes(selectedFiles.reduce((s, f) => s + f.size, 0))} - On your device`
+                      : 'Runs on your device'}
                   </div>
                 </div>
               </div>
@@ -471,7 +505,7 @@ export default function PdfToolShell({
                   <button
                     type="button"
                     onClick={(ev) => void handleLoadSamplePdf(ev)}
-                    className="ios-glass-pill px-3.5 py-2 rounded-full text-xs font-semibold text-brand whitespace-nowrap hover:border-brand/40"
+                  className="ios-glass-pill px-3.5 py-2.5 rounded-full text-xs font-semibold text-brand whitespace-nowrap hover:border-brand/40"
                   >
                     Try sample PDF
                   </button>
@@ -483,12 +517,12 @@ export default function PdfToolShell({
                       e.stopPropagation();
                       setDriveOpen(true);
                     }}
-                    className="px-3.5 py-2 rounded-full border border-brand/30 bg-brand/10 text-brand text-xs font-semibold whitespace-nowrap hover:bg-brand/15"
+                  className="px-3.5 py-2.5 rounded-full border border-brand/25 bg-brand/10 text-brand text-xs font-semibold whitespace-nowrap hover:bg-brand/15"
                   >
                     Google Drive
                   </button>
                 )}
-                <span className="ios-glass-pill px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-content whitespace-nowrap">
+                <span className="ios-glass-pill px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-content whitespace-nowrap">
                   {selectedFiles.length > 0 ? (multiple ? '+ Add files' : 'Replace file') : 'Choose file'}
                 </span>
               </div>
@@ -503,7 +537,7 @@ export default function PdfToolShell({
         {errorMsg && (
           <div
             role="alert"
-            className="p-4 rounded-xl border border-error/30 bg-error-bg text-error text-sm flex items-start gap-2.5"
+            className="p-4 rounded-2xl border border-error/30 bg-error-bg text-error text-sm flex items-start gap-2.5"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{errorMsg}</span>
@@ -517,12 +551,12 @@ export default function PdfToolShell({
               <button
                 type="submit"
                 disabled={running || !canSubmit || (requiresFile && selectedFiles.length === 0)}
-                className="px-6 py-2.5 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="min-h-12 px-6 py-3 rounded-2xl bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shadow-brand transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 {running ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    <span>Processing locally…</span>
+                    <span>Working on your file…</span>
                   </>
                 ) : (
                   <span>{submitLabel}</span>
@@ -542,17 +576,15 @@ export default function PdfToolShell({
             </div>
 
             {running && (
-              <div className="flex-1 min-w-[200px] max-w-md space-y-1.5" role="status" aria-live="polite">
-                <div className="flex items-center justify-between text-xs text-content-secondary">
-                  <span>{progressText || 'Working…'}</span>
-                  <span className="font-mono tabular-nums">{progressPct}%</span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-surface-elevated overflow-hidden">
-                  <div
-                    className="h-full bg-brand origin-left transition-transform duration-150"
-                    style={{ transform: `scaleX(${Math.max(0.02, progressPct / 100)})` }}
-                  />
-                </div>
+              <div className="flex-1 min-w-[240px]">
+                <HonestProgressCard
+                  percent={progressPct}
+                  stageMessage={progressText || 'Working on your PDF…'}
+                  startedAtMs={startedAtMs || undefined}
+                  lastActivityAtMs={lastActivityAtMs || undefined}
+                  ariaLabel={progressText || 'PDF processing progress'}
+                  onCancel={() => abortRef.current?.abort()}
+                />
               </div>
             )}
           </div>
@@ -565,7 +597,7 @@ export default function PdfToolShell({
           sizeBytes={activeResult.sizeBytes}
           elapsedMs={activeResult.elapsedMs}
           summary={activeResult.summary}
-          statusLabel={isNativeApp ? 'On-Device Local' : 'Browser Local'}
+          statusLabel={isNativeApp ? 'On-Device' : 'On your device'}
           warnings={activeResult.warnings}
           editableName
           onDownload={handleDownload}
@@ -573,18 +605,17 @@ export default function PdfToolShell({
           onReset={handleResetResult}
           resetLabel="Clear"
           chainHeading="Continue in another PDF tool"
-          chainSublabel="Zero re-upload, stays in browser memory"
+          chainSublabel="Your file stays right here — no need to upload again"
           chainTargets={isPdfResult ? PDF_CHAIN_TARGETS.filter((t) => t.href !== currentHref) : []}
           onChainTo={handleChainTo}
         />
       )}
-      {/* Persistent subtle local execution bar (inspired by jellykit.site) */}
-      <div className="mt-6 pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-[11px] text-content-tertiary">
+      <div className="mt-7 pt-4 border-t border-line flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-content-tertiary">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-          <span>Runs in this browser · 0 server uploads</span>
+          <span>Runs right in your browser · Nothing uploaded</span>
         </span>
-        <span className="font-mono">PDF-Lib · PDF.js · QPDF WASM</span>
+        <span>Works offline</span>
       </div>
     </UnifiedToolWorkspace>
   );

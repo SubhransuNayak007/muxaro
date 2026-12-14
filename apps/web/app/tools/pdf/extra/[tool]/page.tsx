@@ -7,6 +7,7 @@ import {
   constructMetadata,
 } from '@/lib/seo';
 import PdfExtendedToolsPanel from '@/components/pdf/PdfExtendedToolsPanel';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 import {
   PDF_EXTRA_SPEC_MAP,
   PDF_EXTRA_TOOL_SPECS,
@@ -64,7 +65,9 @@ export default async function PdfExtraToolPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareJsonLd) }}
       />
-      <PdfExtendedToolsPanel slug={spec.slug} />
+      <ClientModuleBoundary moduleName={spec.title}>
+        <PdfExtendedToolsPanel slug={spec.slug} />
+      </ClientModuleBoundary>
     </>
   );
 }

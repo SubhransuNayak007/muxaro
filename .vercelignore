@@ -11,3 +11,10 @@ storage/**
 *.part
 *.ytdl
 *.log
+
+# The public product walkthrough is intentionally shipped with the web build.
+# Keep arbitrary user/media artifacts excluded above.
+!apps/web/public/film/muxaro-film-en-web.mp4
+!apps/web/public/film/muxaro-film-web.mp4
+!public/film/muxaro-film-en-web.mp4
+!public/film/muxaro-film-web.mp4

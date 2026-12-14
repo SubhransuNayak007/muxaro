@@ -187,50 +187,50 @@ export default function PdfEditorWorkspace() {
     setRenderError(null);
     loadPdfJsDocument(file)
       .then(async (pdf) => {
-        if (cancelled) {
-          await pdf.destroy();
-          return;
-        }
-        setNumPages(pdf.numPages);
-        const targetPage = Math.min(pageNumber, pdf.numPages);
-        if (canvasRef.current) {
-          const dims = await renderPdfPageToCanvas(pdf, targetPage, canvasRef.current, RENDER_SCALE);
-          if (!cancelled) {
-            setPageHeightPts(Math.max(1, dims.height / RENDER_SCALE));
-            const rect = canvasRef.current.getBoundingClientRect();
-            setCanvasDisplayHeight(rect.height > 0 ? rect.height : dims.height);
-          }
-        }
-
-        const cachedSpans = spansCacheRef.current.get(targetPage);
-        const cachedLinks = linksCacheRef.current.get(targetPage);
-
-        const [spans, links] = await Promise.all([
-          cachedSpans ? Promise.resolve(cachedSpans) : getPageTextSpans(pdf, targetPage),
-          cachedLinks ? Promise.resolve(cachedLinks) : getPageLinkAnnotations(pdf, targetPage),
-        ]);
-
-        if (!cancelled) {
-          spansCacheRef.current.set(targetPage, spans);
-          linksCacheRef.current.set(targetPage, links);
-          setPageSpans(spans);
-          setPageLinks(links);
-
-          // Preload detected modern @fontsource fonts so canvas edits match PDF typography
-          const uniqueFonts = new Map<string, { slug: PdfTextSpan['modernSlug']; weight: 400 | 600 | 700; italic: boolean }>();
-          for (const sp of spans) {
-            if (!sp.modernSlug) continue;
-            const weight = sp.fontWeight || (sp.bold ? 700 : 400);
-            const key = `${sp.modernSlug}-${weight}-${sp.italic ? 'i' : 'n'}`;
-            if (!uniqueFonts.has(key)) {
-              uniqueFonts.set(key, { slug: sp.modernSlug, weight, italic: sp.italic });
+        try {
+          if (cancelled) return;
+          setNumPages(pdf.numPages);
+          const targetPage = Math.min(pageNumber, pdf.numPages);
+          if (canvasRef.current) {
+            const dims = await renderPdfPageToCanvas(pdf, targetPage, canvasRef.current, RENDER_SCALE);
+            if (!cancelled) {
+              setPageHeightPts(Math.max(1, dims.height / RENDER_SCALE));
+              const rect = canvasRef.current.getBoundingClientRect();
+              setCanvasDisplayHeight(rect.height > 0 ? rect.height : dims.height);
             }
           }
-          uniqueFonts.forEach((f) => {
-            void ensurePdfFontLoadedForBrowser(f.slug, f.weight, f.italic);
-          });
+
+          const cachedSpans = spansCacheRef.current.get(targetPage);
+          const cachedLinks = linksCacheRef.current.get(targetPage);
+
+          const [spans, links] = await Promise.all([
+            cachedSpans ? Promise.resolve(cachedSpans) : getPageTextSpans(pdf, targetPage),
+            cachedLinks ? Promise.resolve(cachedLinks) : getPageLinkAnnotations(pdf, targetPage),
+          ]);
+
+          if (!cancelled) {
+            spansCacheRef.current.set(targetPage, spans);
+            linksCacheRef.current.set(targetPage, links);
+            setPageSpans(spans);
+            setPageLinks(links);
+
+            // Preload detected modern @fontsource fonts so canvas edits match PDF typography
+            const uniqueFonts = new Map<string, { slug: PdfTextSpan['modernSlug']; weight: 400 | 600 | 700; italic: boolean }>();
+            for (const sp of spans) {
+              if (!sp.modernSlug) continue;
+              const weight = sp.fontWeight || (sp.bold ? 700 : 400);
+              const key = `${sp.modernSlug}-${weight}-${sp.italic ? 'i' : 'n'}`;
+              if (!uniqueFonts.has(key)) {
+                uniqueFonts.set(key, { slug: sp.modernSlug, weight, italic: sp.italic });
+              }
+            }
+            uniqueFonts.forEach((f) => {
+              void ensurePdfFontLoadedForBrowser(f.slug, f.weight, f.italic);
+            });
+          }
+        } finally {
+          await pdf.destroy().catch(() => {});
         }
-        await pdf.destroy();
       })
       .catch((err) => {
         if (!cancelled) {

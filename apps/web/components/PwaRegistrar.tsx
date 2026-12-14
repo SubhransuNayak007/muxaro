@@ -4,16 +4,21 @@ import { useEffect } from 'react';
 import { isCapacitorApp, isDesktopApp } from '@/lib/native-bridge';
 
 /**
- * Registers the browser offline app-shell Service Worker on production builds.
- * In development mode, unregisters any prior dev SW and clears cached app-shell chunks
- * so HMR and fresh builds are never shadowed by stale `/_next/static/` bundles.
+ * Registers the browser offline app-shell Service Worker on HTTPS production hosts.
+ * On localhost, 127.0.0.1, or development mode, unregisters any prior SW and clears
+ * app-shell caches so local previews and fresh builds never serve stale HTML with missing assets.
  */
 export default function PwaRegistrar() {
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
     if (isCapacitorApp() || isDesktopApp()) return;
 
-    if (process.env.NODE_ENV !== 'production') {
+    const isLocalHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname === '[::1]';
+
+    if (process.env.NODE_ENV !== 'production' || isLocalHost) {
       navigator.serviceWorker
         .getRegistrations()
         .then((regs) => Promise.all(regs.map((r) => r.unregister())))
@@ -31,11 +36,7 @@ export default function PwaRegistrar() {
       return;
     }
 
-    if (
-      window.location.protocol !== 'https:' &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1'
-    ) {
+    if (window.location.protocol !== 'https:') {
       return;
     }
 

@@ -187,6 +187,9 @@ export class MuxaroRedisClient {
     onEvent: (event: JobProgressEvent) => void
   ): Promise<() => Promise<void>> {
     const subscriber = this.client.duplicate();
+    subscriber.on('error', () => {
+      // Prevent unhandled 'error' event crashes on subscriber disconnect/reconnect
+    });
     await subscriber.connect();
 
     const channel = REDIS_KEYS.jobEventsChannel(jobId);
@@ -327,25 +330,34 @@ export class MuxaroRedisClient {
     const key = REDIS_KEYS.rateLimitZset(subjectKey, routeGroup);
     const now = Date.now();
     const clearBefore = now - windowSeconds * 1000;
-    const member = `${now}:${Math.random().toString(36).slice(2, 8)}`;
-
-    const pipeline = this.client.pipeline();
-    pipeline.zremrangebyscore(key, 0, clearBefore);
-    pipeline.zadd(key, now, member);
-    pipeline.zcard(key);
-    pipeline.expire(key, windowSeconds + 10);
-
-    const results = await pipeline.exec();
-    if (!results) {
-      return { allowed: true, remaining: limit, resetMs: now + windowSeconds * 1000, currentCount: 0 };
-    }
-
-    const currentCount = (results[2][1] as number) || 0;
-    const allowed = currentCount <= limit;
-    const remaining = Math.max(0, limit - currentCount);
+    const member = `${now}:${Math.random().toString(36).slice(2, 10)}`;
     const resetMs = now + windowSeconds * 1000;
 
-    return { allowed, remaining, resetMs, currentCount };
+    try {
+      const res = (await this.client.eval(
+        CHECK_RATE_LIMIT_LUA,
+        1,
+        key,
+        clearBefore.toString(),
+        now.toString(),
+        limit.toString(),
+        windowSeconds.toString(),
+        member
+      )) as [number, number];
+
+      const allowed = res[0] === 1;
+      const currentCount = res[1] || 0;
+      const remaining = Math.max(0, limit - currentCount);
+      return { allowed, remaining, resetMs, currentCount };
+    } catch {
+      const failClosed = process.env.NODE_ENV === 'production' && process.env.RATE_LIMIT_FAIL_OPEN !== 'true';
+      return {
+        allowed: !failClosed,
+        remaining: failClosed ? 0 : limit,
+        resetMs,
+        currentCount: failClosed ? limit : 0,
+      };
+    }
   }
 
   // ===========================================================================
@@ -368,8 +380,19 @@ export class MuxaroRedisClient {
     const pattern = workerType
       ? `muxaro:heartbeat:${workerType.toLowerCase()}:*`
       : 'muxaro:heartbeat:*';
-    const keys = await this.client.keys(pattern);
-    if (!keys || keys.length === 0) return [];
+
+    // Non-blocking cursor SCAN avoids stalling single-threaded Redis under load
+    const keys: string[] = [];
+    let cursor = '0';
+    do {
+      const [nextCursor, batch] = await this.client.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
+      cursor = nextCursor;
+      if (Array.isArray(batch) && batch.length > 0) {
+        keys.push(...batch);
+      }
+    } while (cursor !== '0' && keys.length < 500);
+
+    if (keys.length === 0) return [];
 
     const rawValues = await this.client.mget(keys);
     const workers: WorkerTelemetry[] = [];
@@ -421,6 +444,12 @@ export class MuxaroRedisClient {
         code: res[1],
       };
     } catch {
+      if (process.env.NODE_ENV === 'production') {
+        return {
+          success: false,
+          code: 'QUOTA_BACKEND_UNAVAILABLE',
+        };
+      }
       return {
         success: true,
         code: 'OK',
@@ -471,6 +500,26 @@ export class MuxaroRedisClient {
     }
   }
 }
+
+export const CHECK_RATE_LIMIT_LUA = `
+local key = KEYS[1]
+local clear_before = tonumber(ARGV[1])
+local now_ms = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local window_sec = tonumber(ARGV[4])
+local member = ARGV[5]
+
+redis.call('ZREMRANGEBYSCORE', key, 0, clear_before)
+local count = redis.call('ZCARD', key)
+if count >= limit then
+  redis.call('EXPIRE', key, window_sec + 10)
+  return {0, count}
+end
+
+redis.call('ZADD', key, now_ms, member)
+redis.call('EXPIRE', key, window_sec + 10)
+return {1, count + 1}
+`.trim();
 
 export const ACQUIRE_QUOTA_LUA = `
 local active_key = KEYS[1]

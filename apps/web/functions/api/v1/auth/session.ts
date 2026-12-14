@@ -20,7 +20,8 @@ export const onRequestGet: PagesFunction = async (context) => {
 
   const reqId = generateRequestId('edge_sess_');
   const cookies = parseCookies(context.request.headers.get('Cookie'));
-  const csrfToken = cookies['muxaro_csrf'] || crypto.randomUUID().replace(/-/g, '');
+  const rawCsrf = cookies['muxaro_csrf'];
+  const csrfToken = rawCsrf && /^[a-f0-9]{32}$/.test(rawCsrf) ? rawCsrf : crypto.randomUUID().replace(/-/g, '');
   const isHttps = context.request.url.startsWith('https://');
   const secureAttr = isHttps ? '; Secure' : '';
 

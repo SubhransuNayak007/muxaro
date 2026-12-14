@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { formatBytes } from '@/lib/formatters';
 import { BgTouchUpEditor } from '@/components/image/BgTouchUpEditor';
+import HonestProgressCard from '@/components/studio/HonestProgressCard';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 import { downloadUrlAsArtifact, isNativeAppRuntime } from '@/lib/native-bridge';
@@ -37,6 +38,7 @@ import {
   extractImagePalette,
   inspectImageMetadata,
   optimizeSvgText,
+  prewarmImageWorker,
   probeSupportedImageCodecs,
   removeImageBackground,
   resizeAndCropImage,
@@ -132,13 +134,14 @@ export default function ImageStudioWorkspace({
 
   const [bgTolerance, setBgTolerance] = useState<number>(36);
   const [bgFeather, setBgFeather] = useState<number>(14);
-  const [bgEngine, setBgEngine] = useState<'smart-matte' | 'ai-neural'>('smart-matte');
+  const [bgEngine, setBgEngine] = useState<'smart-matte' | 'ai-neural'>('ai-neural');
   const [bgDecontaminate, setBgDecontaminate] = useState<boolean>(true);
   const [bgBackdropMode, setBgBackdropMode] = useState<'transparent' | 'solid' | 'gradient' | 'blur'>('transparent');
   const [bgBackdropColor, setBgBackdropColor] = useState<string>('#ffffff');
   const [bgBackdropColorEnd, setBgBackdropColorEnd] = useState<string>('#0f172a');
   const [bgBlurPx, setBgBlurPx] = useState<number>(16);
   const [bgDropShadow, setBgDropShadow] = useState<boolean>(false);
+  const [bgOutputFormat, setBgOutputFormat] = useState<'png' | 'webp'>('png');
 
   const [brightness, setBrightness] = useState<number>(100);
   const [contrast, setContrast] = useState<number>(100);
@@ -161,7 +164,34 @@ export default function ImageStudioWorkspace({
   const [socialPresetId, setSocialPresetId] = useState<string>('passport-intl');
   const [collageCols, setCollageCols] = useState<number>(2);
   const [batchProgress, setBatchProgress] = useState<number>(0);
+  const [progressStageLabel, setProgressStageLabel] = useState<string>('Processing image locally…');
+  const [progressStartedAtMs, setProgressStartedAtMs] = useState<number>(0);
+  const [progressActivityAtMs, setProgressActivityAtMs] = useState<number>(0);
   const [batchFailed, setBatchFailed] = useState<Array<{ name: string; error: string }>>([]);
+  const abortRef = useRef<AbortController | null>(null);
+  const diffUrlRef = useRef<string | null>(null);
+  const resultUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const prev = diffUrlRef.current;
+    const next = diffSummary?.url ?? null;
+    if (prev && prev !== next && prev.startsWith('blob:')) {
+      URL.revokeObjectURL(prev);
+    }
+    diffUrlRef.current = next;
+  }, [diffSummary?.url]);
+
+  useEffect(() => {
+    resultUrlRef.current = result?.url ?? null;
+  }, [result?.url]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      if (diffUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(diffUrlRef.current);
+      if (resultUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(resultUrlRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     void probeSupportedImageCodecs().then(setCodecs);
@@ -207,6 +237,7 @@ export default function ImageStudioWorkspace({
     const picked = Array.from(files || []);
     if (picked.length === 0) return;
     setErrorMsg(null);
+    prewarmImageWorker();
     if (activeTool === 'collage' || activeTool === 'batch') {
       setMultiFiles((prev) => [...prev, ...picked]);
       if (!primaryFile) setPrimaryFile(picked[0]);
@@ -217,9 +248,23 @@ export default function ImageStudioWorkspace({
     setArtifactFromFile(f, 'image', `/tools/image/${activeTool}`);
   };
 
+  const updateImageProgress = (pct: number, label?: string) => {
+    setProgressActivityAtMs(Date.now());
+    setBatchProgress((prev) => Math.max(prev, Math.min(100, Math.round(pct))));
+    if (label) setProgressStageLabel(label);
+  };
+
   const runToolAction = async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setErrorMsg(null);
     setProcessing(true);
+    const now = Date.now();
+    setProgressStartedAtMs(now);
+    setProgressActivityAtMs(now);
+    setBatchProgress(2);
+    setProgressStageLabel('Decoding image locally…');
     try {
       if (activeTool === 'batch') {
         const list = multiFiles.length > 0 ? multiFiles : primaryFile ? [primaryFile] : [];
@@ -227,7 +272,8 @@ export default function ImageStudioWorkspace({
         const res = await batchProcessImages(
           list,
           { format: targetFormat, quality: qualityPct / 100, maxWidth: maxWidth > 0 ? maxWidth : undefined },
-          setBatchProgress
+          (pct) => updateImageProgress(pct, `Optimizing batch (${list.length} files)…`),
+          ctrl.signal
         );
         setBatchFailed(res.failed);
         recordOutput(
@@ -251,7 +297,9 @@ export default function ImageStudioWorkspace({
       if (activeTool === 'collage') {
         const list = multiFiles.length > 0 ? multiFiles : primaryFile ? [primaryFile] : [];
         if (!list.length) throw new Error('Select images for your collage.');
+        updateImageProgress(35, `Compositing ${list.length} images into grid…`);
         const out = await createImageCollage(list, { columns: collageCols, format: targetFormat === 'avif' ? 'webp' : targetFormat });
+        updateImageProgress(100, 'Complete');
         recordOutput(out, 'Image Collage');
         return;
       }
@@ -264,41 +312,73 @@ export default function ImageStudioWorkspace({
           const fmt: ImageTargetFormat = targetFormat === 'png' ? 'webp' : targetFormat;
           let lo = 0.12;
           let hi = 0.96;
-          let best = await compressOrConvertImage(primaryFile, {
-            format: fmt,
-            quality: 0.72,
-            maxWidth: maxWidth > 0 ? maxWidth : undefined,
-          });
+          let best = await compressOrConvertImage(
+            primaryFile,
+            { format: fmt, quality: 0.72, maxWidth: maxWidth > 0 ? maxWidth : undefined },
+            (pct, stage) => updateImageProgress(Math.round(pct * 0.15), stage || 'Sampling quality…'),
+            ctrl.signal
+          );
+          updateImageProgress(15, 'Searching target KB quality…');
           for (let step = 0; step < 6; step += 1) {
+            if (ctrl.signal.aborted) {
+              if (best.url.startsWith('blob:')) URL.revokeObjectURL(best.url);
+              throw new DOMException('Aborted', 'AbortError');
+            }
             const mid = (lo + hi) / 2;
-            const probe = await compressOrConvertImage(primaryFile, {
-              format: fmt,
-              quality: mid,
-              maxWidth: maxWidth > 0 ? maxWidth : undefined,
-            });
+            const probe = await compressOrConvertImage(
+              primaryFile,
+              {
+                format: fmt,
+                quality: mid,
+                maxWidth: maxWidth > 0 ? maxWidth : undefined,
+              },
+              undefined,
+              ctrl.signal
+            );
+            updateImageProgress(20 + Math.round(((step + 1) / 6) * 75), `Testing pass ${step + 1} / 6…`);
             if (probe.sizeBytes <= targetBytes) {
+              if (best.url !== probe.url && best.url.startsWith('blob:')) {
+                URL.revokeObjectURL(best.url);
+              }
               best = probe;
               lo = mid;
             } else {
+              if (probe.url.startsWith('blob:')) {
+                URL.revokeObjectURL(probe.url);
+              }
               hi = mid;
             }
           }
+          updateImageProgress(100, 'Complete');
           recordOutput(best, `Compress Image (Target ${targetMaxKb} KB)`);
         } else {
-          const out = await compressOrConvertImage(primaryFile, {
-            format: targetFormat,
-            quality: qualityPct / 100,
-            maxWidth: maxWidth > 0 ? maxWidth : undefined,
-          });
+          updateImageProgress(20, `Encoding ${targetFormat.toUpperCase()} in worker…`);
+          const out = await compressOrConvertImage(
+            primaryFile,
+            {
+              format: targetFormat,
+              quality: qualityPct / 100,
+              maxWidth: maxWidth > 0 ? maxWidth : undefined,
+            },
+            (pct, stage) => updateImageProgress(pct, stage),
+            ctrl.signal
+          );
+          updateImageProgress(100, 'Complete');
           recordOutput(out, activeTool === 'compress' ? 'Compress Image' : 'Convert Image');
         }
       } else if (activeTool === 'resize') {
-        const out = await resizeAndCropImage(primaryFile, {
-          targetWidth: resizeW,
-          targetHeight: resizeH,
-          format: targetFormat,
-          quality: qualityPct / 100,
-        });
+        const out = await resizeAndCropImage(
+          primaryFile,
+          {
+            targetWidth: resizeW,
+            targetHeight: resizeH,
+            format: targetFormat,
+            quality: qualityPct / 100,
+          },
+          (pct, stage) => updateImageProgress(pct, stage),
+          ctrl.signal
+        );
+        updateImageProgress(100, 'Complete');
         recordOutput(out, 'Resize Image');
       } else if (activeTool === 'crop') {
         const cropRectNorm =
@@ -309,71 +389,115 @@ export default function ImageStudioWorkspace({
             : cropPreset === '4:5'
             ? { x: 0.15, y: 0, w: 0.7, h: 1 }
             : { x: 0, y: 0, w: 1, h: 1 };
-        const out = await resizeAndCropImage(primaryFile, {
-          cropRectNorm,
-          rotateDeg,
-          flipH,
-          format: targetFormat,
-          quality: qualityPct / 100,
-        });
+        const out = await resizeAndCropImage(
+          primaryFile,
+          {
+            cropRectNorm,
+            rotateDeg,
+            flipH,
+            format: targetFormat,
+            quality: qualityPct / 100,
+          },
+          (pct, stage) => updateImageProgress(pct, stage),
+          ctrl.signal
+        );
+        updateImageProgress(100, 'Complete');
         recordOutput(out, 'Crop & Rotate Image');
       } else if (activeTool === 'social-passport') {
         const p = SOCIAL_PASSPORT_PRESETS.find((x) => x.id === socialPresetId) || SOCIAL_PASSPORT_PRESETS[0];
-        const out = await resizeAndCropImage(primaryFile, {
-          targetWidth: p.w,
-          targetHeight: p.h,
-          format: 'jpeg',
-          quality: 0.94,
-        });
+        const out = await resizeAndCropImage(
+          primaryFile,
+          {
+            targetWidth: p.w,
+            targetHeight: p.h,
+            format: 'jpeg',
+            quality: 0.94,
+          },
+          (pct, stage) => updateImageProgress(pct, stage),
+          ctrl.signal
+        );
+        updateImageProgress(100, 'Complete');
         recordOutput(out, p.label);
       } else if (activeTool === 'background-remove') {
-        const out = await removeImageBackground(primaryFile, {
-          engine: bgEngine,
-          tolerance: bgTolerance,
-          feather: bgFeather,
-          decontaminate: bgDecontaminate,
-          backdropMode: bgBackdropMode,
-          backdropColor: bgBackdropColor,
-          backdropColorEnd: bgBackdropColorEnd,
-          backdropBlurPx: bgBlurPx,
-          dropShadow: bgDropShadow,
-        });
+        updateImageProgress(18, bgEngine === 'ai-neural' ? 'Running neural foreground matte…' : 'Scanning perimeter backdrop…');
+        const out = await removeImageBackground(
+          primaryFile,
+          {
+            engine: bgEngine,
+            tolerance: bgTolerance,
+            feather: bgFeather,
+            decontaminate: bgDecontaminate,
+            backdropMode: bgBackdropMode,
+            backdropColor: bgBackdropColor,
+            backdropColorEnd: bgBackdropColorEnd,
+            backdropBlurPx: bgBlurPx,
+            dropShadow: bgDropShadow,
+            outputFormat: bgOutputFormat,
+          },
+          (pct, stage) => updateImageProgress(pct, stage),
+          ctrl.signal
+        );
+        updateImageProgress(100, 'Complete');
         recordOutput(out, 'Remove Image Background');
       } else if (activeTool === 'filters' || activeTool === 'watermark') {
-        const out = await applyImageFiltersAndWatermark(primaryFile, {
-          brightnessPct: brightness,
-          contrastPct: contrast,
-          saturatePct: saturation,
-          sharpenAmount: sharpen / 100,
-          blurPx,
-          grayscale,
-          watermarkText: activeTool === 'watermark' ? wmText : undefined,
-          watermarkOpacity: wmOpacity / 100,
-          watermarkTiled: wmTiled,
-          format: targetFormat,
-          quality: qualityPct / 100,
-        });
+        const out = await applyImageFiltersAndWatermark(
+          primaryFile,
+          {
+            brightnessPct: brightness,
+            contrastPct: contrast,
+            saturatePct: saturation,
+            sharpenAmount: sharpen / 100,
+            blurPx,
+            grayscale,
+            watermarkText: activeTool === 'watermark' ? wmText : undefined,
+            watermarkOpacity: wmOpacity / 100,
+            watermarkTiled: wmTiled,
+            format: targetFormat,
+            quality: qualityPct / 100,
+          },
+          (pct, stage) => updateImageProgress(pct, stage),
+          ctrl.signal
+        );
+        updateImageProgress(100, 'Complete');
         recordOutput(out, activeTool === 'watermark' ? 'Watermark Image' : 'Adjust Image');
       } else if (activeTool === 'exif') {
+        updateImageProgress(35, 'Inspecting EXIF / XMP segments…');
         const info = await inspectImageMetadata(primaryFile);
         setExifInfo(info);
-        const clean = await stripImageExifClean(primaryFile, targetFormat);
+        const clean = await stripImageExifClean(
+          primaryFile,
+          targetFormat,
+          (pct, stage) => updateImageProgress(Math.max(35, pct), stage),
+          ctrl.signal
+        );
+        updateImageProgress(100, 'Complete');
         recordOutput(clean, 'EXIF Privacy Clean');
       } else if (activeTool === 'palette') {
+        updateImageProgress(45, 'Sampling dominant palette…');
         const swatches = await extractImagePalette(primaryFile, 6);
         setPalette(swatches);
+        updateImageProgress(100, 'Complete');
       } else if (activeTool === 'image-to-svg') {
+        updateImageProgress(40, 'Vectorizing color contours to SVG…');
         const traced = await traceImageToSvg(primaryFile, { colorLevels: svgLevels, gridSize: 72 });
         setSvgOutputText(traced.svgText);
+        updateImageProgress(100, 'Complete');
         recordOutput(traced, 'Image to SVG Vector');
       } else if (activeTool === 'compare') {
         if (!secondaryFile) throw new Error('Select a second image to compare against.');
+        updateImageProgress(45, 'Computing per-pixel visual diff…');
         const d = await compareImagesDiff(primaryFile, secondaryFile);
         setDiffSummary({ pct: d.diffPercent, url: d.diffUrl });
+        updateImageProgress(100, 'Complete');
       }
     } catch (e: any) {
-      setErrorMsg(e?.message || 'Image processing failed.');
+      if (e?.name !== 'AbortError') {
+        setErrorMsg(e?.message || 'Image processing failed.');
+      }
     } finally {
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+      }
       setProcessing(false);
     }
   };
@@ -389,7 +513,10 @@ export default function ImageStudioWorkspace({
       const a = document.createElement('a');
       a.href = url;
       a.download = 'images-bundle.pdf';
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e: any) {
       setErrorMsg(e?.message || 'PDF export failed.');
     } finally {
@@ -419,7 +546,7 @@ export default function ImageStudioWorkspace({
             Image Studio
           </h1>
           <p className="text-xs sm:text-sm text-content-secondary">
-            Compress, convert WebP/AVIF, cutout, strip EXIF, or trace SVG locally.
+            Compress, resize, convert formats, remove backgrounds, clean photo details, or create collages on your device.
           </p>
         </div>
 
@@ -440,7 +567,7 @@ export default function ImageStudioWorkspace({
       </div>
 
       {/* Category Switcher */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Image tool modes">
+      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1" role="tablist" aria-label="Image tool modes">
         {IMAGE_TABS.map((tab) => (
           <button
             key={tab.slug}
@@ -506,19 +633,46 @@ export default function ImageStudioWorkspace({
                   <span className="font-semibold text-content truncate block">{primaryFile.name}</span>
                   <span className="text-content-secondary font-mono">Original: {formatBytes(primaryFile.size)}</span>
                 </div>
-                {result && (
-                  <div className="flex items-center gap-2 font-mono">
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold">
+                <div className="flex items-center gap-2">
+                  {result && (
+                    <span className="px-2.5 py-1 rounded-lg bg-success/10 text-success font-mono font-semibold">
                       Output: {formatBytes(result.sizeBytes)} {deltaDisplay ? `(${deltaDisplay})` : ''}
                     </span>
-                  </div>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrimaryFile(null);
+                      setMultiFiles([]);
+                      setErrorMsg(null);
+                      setResult((prev) => {
+                        if (prev?.url) URL.revokeObjectURL(prev.url);
+                        return null;
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content hover:border-line-hover transition-colors"
+                  >
+                    Switch image
+                  </button>
+                </div>
               </div>
 
               {/* Interactive Before / After Split Viewport */}
               {result && result.mimeType.startsWith('image/') && previewSrcUrl ? (
                 <div className="space-y-2">
-                  <div className="relative w-full overflow-hidden rounded-xl border border-line bg-surface-elevated min-h-[260px] flex items-center justify-center">
+                  <div
+                    className="relative w-full overflow-hidden rounded-xl border border-line bg-surface-elevated min-h-[260px] flex items-center justify-center"
+                    style={
+                      activeTool === 'background-remove' && bgBackdropMode === 'transparent'
+                        ? {
+                            backgroundImage:
+                              'linear-gradient(45deg, rgba(128,128,128,0.16) 25%, transparent 25%), linear-gradient(-45deg, rgba(128,128,128,0.16) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.16) 75%), linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.16) 75%)',
+                            backgroundSize: '18px 18px',
+                            backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0',
+                          }
+                        : undefined
+                    }
+                  >
                     <img
                       src={result.url}
                       alt="Processed output preview"
@@ -726,7 +880,7 @@ export default function ImageStudioWorkspace({
                   <option value="webp">WebP (Smallest Web)</option>
                   <option value="jpeg">JPEG (Universal)</option>
                   <option value="png">PNG (Lossless / Alpha)</option>
-                  {codecs.avif && <option value="avif">AVIF (Next-Gen)</option>}
+                  {codecs.avif && <option value="avif">AVIF (Compact Modern)</option>}
                 </select>
               </label>
 
@@ -864,17 +1018,17 @@ export default function ImageStudioWorkspace({
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setBgEngine('smart-matte')}
-                  className={`px-2.5 py-1.5 rounded-lg border font-semibold ${bgEngine === 'smart-matte' ? 'border-brand bg-brand/10 text-brand' : 'border-line bg-surface-elevated text-content-secondary'}`}
-                >
-                  Instant Matte
-                </button>
-                <button
-                  type="button"
                   onClick={() => setBgEngine('ai-neural')}
                   className={`px-2.5 py-1.5 rounded-lg border font-semibold ${bgEngine === 'ai-neural' ? 'border-brand bg-brand/10 text-brand' : 'border-line bg-surface-elevated text-content-secondary'}`}
                 >
-                  AI Subject (RMBG)
+                  Smart auto cutout
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBgEngine('smart-matte')}
+                  className={`px-2.5 py-1.5 rounded-lg border font-semibold ${bgEngine === 'smart-matte' ? 'border-brand bg-brand/10 text-brand' : 'border-line bg-surface-elevated text-content-secondary'}`}
+                >
+                  Solid backdrop edge
                 </button>
               </div>
               {bgEngine === 'smart-matte' && (
@@ -902,10 +1056,17 @@ export default function ImageStudioWorkspace({
               <label className="block space-y-1">
                 <span className="text-content-secondary">Backdrop Replacement</span>
                 <select value={bgBackdropMode} onChange={(e) => setBgBackdropMode(e.target.value as any)} className="w-full px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-content">
-                  <option value="transparent">Transparent PNG</option>
+                  <option value="transparent">Transparent Cutout</option>
                   <option value="solid">Solid Color Fill</option>
                   <option value="gradient">Studio Gradient</option>
                   <option value="blur">Portrait Depth Blur</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-content-secondary">Export Format</span>
+                <select value={bgOutputFormat} onChange={(e) => setBgOutputFormat(e.target.value as 'png' | 'webp')} className="w-full px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-content">
+                  <option value="png">Lossless PNG (Universal Alpha)</option>
+                  <option value="webp">Compact WebP (Smaller File)</option>
                 </select>
               </label>
               {(bgBackdropMode === 'solid' || bgBackdropMode === 'gradient') && (
@@ -930,7 +1091,7 @@ export default function ImageStudioWorkspace({
                 <span>Add Studio Drop-Shadow</span>
               </label>
               <p className="text-[11px] text-content-secondary">
-                AI Subject mode downloads RMBG-1.4 once locally in browser cache; Instant Matte runs in 0ms offline.
+                Runs privately on your device. Smart auto cutout takes a few seconds the first time you use it.
               </p>
             </div>
           )}
@@ -1003,10 +1164,15 @@ export default function ImageStudioWorkspace({
             </p>
           )}
 
-          {activeTool === 'batch' && batchProgress > 0 && processing && (
-            <div className="text-xs font-mono text-content-secondary">
-              Processing batch: {batchProgress}%
-            </div>
+          {processing && (
+            <HonestProgressCard
+              percent={batchProgress}
+              stageMessage={progressStageLabel}
+              startedAtMs={progressStartedAtMs || undefined}
+              lastActivityAtMs={progressActivityAtMs || undefined}
+              onCancel={() => abortRef.current?.abort()}
+              ariaLabel="Image processing progress"
+            />
           )}
           {batchFailed.length > 0 && (
             <div className="p-2.5 rounded-xl bg-error-bg text-error text-xs">
@@ -1022,7 +1188,23 @@ export default function ImageStudioWorkspace({
               className="w-full py-2.5 px-4 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               <Sparkles className="w-4 h-4" aria-hidden="true" />
-              <span>{processing ? 'Processing…' : 'Run Local Processor'}</span>
+              <span>
+                {processing
+                  ? 'Working on your image…'
+                  : activeTool === 'background-remove'
+                    ? 'Remove background'
+                    : activeTool === 'compress'
+                      ? 'Compress image'
+                      : activeTool === 'convert'
+                        ? 'Convert image'
+                        : activeTool === 'resize'
+                          ? 'Resize image'
+                          : activeTool === 'crop'
+                            ? 'Crop image'
+                            : activeTool === 'exif'
+                              ? 'Clean photo info'
+                              : 'Apply changes'}
+              </span>
             </button>
 
             {primaryFile && (
@@ -1047,7 +1229,7 @@ export default function ImageStudioWorkspace({
                     void downloadUrlAsArtifact(result.url, result.fileName);
                   }
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-xl bg-success hover:opacity-95 text-brand-fg text-xs font-semibold inline-flex items-center justify-center gap-2 transition-opacity"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
                 <span>Download {result.fileName}</span>

@@ -35,11 +35,11 @@ type ToolFilterTab = 'popular' | 'pdf' | 'media' | 'create';
 
 const SLASH_COMMANDS: Array<{ cmd: string; label: string; desc: string; template: string }> = [
   { cmd: '/pdf-excel', label: 'PDF to Excel', desc: 'Extract tables & workbook locally', template: 'Extract all tables to an Excel workbook' },
-  { cmd: '/python', label: 'Python Sandbox', desc: 'Analyze data or render matplotlib chart', template: '```python\nimport pandas as pd, matplotlib.pyplot as plt\nprint("Ready in browser Pyodide")\n```' },
+  { cmd: '/python', label: 'Python Sandbox', desc: 'Analyze data or render matplotlib chart', template: '```python\nimport pandas as pd, matplotlib.pyplot as plt\nprint("Ready offline")\n```' },
   { cmd: '/secrets', label: 'Scan Secrets', desc: 'Detect AWS, JWT, API keys offline', template: '/secrets ' },
   { cmd: '/zod', label: 'JSON -> Zod', desc: 'Generate TypeScript Zod schema from JSON', template: '/zod {"id": 1, "name": "muxaro", "active": true}' },
   { cmd: '/cron', label: 'Cron Check', desc: 'Inspect 5-field cron schedules', template: '/cron */15 * * * *' },
-  { cmd: '/csp', label: 'Audit CSP', desc: 'Flag unsafe Content-Security-Policy flags', template: "/csp default-src 'self'; script-src 'self' 'unsafe-inline'" },
+  { cmd: '/csp', label: 'Check Security Header', desc: 'Flag unsafe Content-Security-Policy flags', template: "/csp default-src 'self'; script-src 'self' 'unsafe-inline'" },
   { cmd: '/summarize', label: 'Summarize Doc', desc: 'Key points with exact page citations', template: 'Summarize this document with page citations' },
 ];
 
@@ -138,7 +138,7 @@ export default function ComposerDock({
         <div
           role="listbox"
           aria-label="Slash commands"
-          className="max-w-3xl mx-auto mb-2 rounded-xl border border-black/[0.12] dark:border-white/[0.14] bg-white dark:bg-[#131620] shadow-xl overflow-hidden divide-y divide-black/[0.06] dark:divide-white/[0.08]"
+          className="max-w-3xl mx-auto mb-2 rounded-xl border border-line bg-surface shadow-xl overflow-hidden divide-y divide-line-subtle"
         >
           <div className="px-3 py-1.5 bg-base/80 flex items-center justify-between text-[11px] font-mono text-content-tertiary">
             <span>Slash commands</span>
@@ -184,7 +184,7 @@ export default function ComposerDock({
             e.preventDefault();
             onSend();
           }}
-          className="rounded-xl border border-[#DDD5C7] dark:border-white/[0.12] bg-white dark:bg-[#11131B] shadow-[0_8px_30px_-14px_rgba(26,22,18,0.12)] dark:shadow-[0_14px_34px_-14px_rgba(0,0,0,0.65)] transition-[border-color,box-shadow] duration-150 focus-within:border-[#1A1612]/55 dark:focus-within:border-white/35 focus-within:shadow-[0_10px_32px_-14px_rgba(26,22,18,0.18)]"
+          className="rounded-xl border border-line bg-surface shadow-soft transition-[border-color,box-shadow] duration-150 focus-within:border-line-focus focus-within:shadow-elevated"
         >
           {/* Flush Attached Files Bar */}
           {composerFiles.length > 0 && (
@@ -196,8 +196,8 @@ export default function ComposerDock({
                     key={item.id}
                     className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border text-xs transition-colors ${
                       item.active
-                        ? 'border-black/[0.14] dark:border-white/[0.18] bg-[#F7F3EA] dark:bg-white/[0.06] text-content'
-                        : 'border-black/[0.06] dark:border-white/[0.07] text-content-tertiary opacity-65'
+                        ? 'border-line-hover bg-surface-elevated text-content'
+                        : 'border-line-subtle text-content-tertiary opacity-65'
                     }`}
                   >
                     <button
@@ -302,8 +302,8 @@ export default function ComposerDock({
                     <AdaptiveGlassButtonGroupItem
                       onClick={onToggleDeepVerify}
                       aria-pressed={deepVerifyMode}
-                      aria-label="Toggle deep Plan & Verify agent harness"
-                      className={deepVerifyMode ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}
+                      aria-label="Toggle step-by-step Plan & Verify mode"
+                      className={deepVerifyMode ? 'text-success font-semibold' : ''}
                     >
                       <ShieldCheck aria-hidden="true" />
                       <span className="hidden md:inline">Plan · Verify</span>
@@ -347,7 +347,7 @@ export default function ComposerDock({
                     material="tinted"
                     disabled={!canSend}
                     aria-label="Send message"
-                    className="bg-[#1A1612] text-[#FCF9F2] dark:bg-[#F5F2EB] dark:text-[#11131B]"
+                    className="bg-content text-base"
                   >
                     <ArrowUp aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only">Send</span>
@@ -397,11 +397,11 @@ export default function ComposerDock({
                     type="button"
                     onClick={onToggleDeepVerify}
                     aria-pressed={deepVerifyMode}
-                    aria-label="Toggle deep Plan & Verify agent harness"
+                    aria-label="Toggle step-by-step Plan & Verify mode"
                     className={`h-7 px-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                       deepVerifyMode
-                        ? 'bg-emerald-600/12 text-emerald-700 dark:text-emerald-300'
-                        : 'text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06]'
+                        ? 'bg-success/12 text-success'
+                        : 'text-content-secondary hover:text-content hover:bg-surface-muted'
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -448,7 +448,7 @@ export default function ComposerDock({
                     type="submit"
                     disabled={!canSend}
                     aria-label="Send message"
-                    className="h-7 px-2.5 rounded-lg bg-[#1A1612] text-[#FCF9F2] dark:bg-[#F5F2EB] dark:text-[#11131B] text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 disabled:bg-black/[0.06] disabled:text-content-tertiary dark:disabled:bg-white/[0.08] dark:disabled:text-content-tertiary active:translate-y-[1px] transition-[background-color,color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="h-7 px-2.5 rounded-lg bg-content text-base text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 disabled:bg-surface-muted disabled:text-content-tertiary active:translate-y-[1px] transition-[background-color,color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only">Send</span>
@@ -465,8 +465,8 @@ export default function ComposerDock({
         open={attachSheetOpen}
         onClose={() => setAttachSheetOpen(false)}
         overlayId="v2-chat-attach-sheet"
-        title="Add to Workspace"
-        subtitle="All parsing, OCR, and media work runs privately in your browser"
+        title="Add files"
+        subtitle="Documents, images, and media are processed privately on your device"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button

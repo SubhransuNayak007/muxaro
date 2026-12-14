@@ -452,12 +452,12 @@ export default function MediaInspector({ manifest, onJobStarted }: MediaInspecto
                   href={manifest.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-elevated border border-line text-xs font-mono text-content-secondary hover:text-brand-violet hover:border-brand-violet transition-colors truncate flex-1 min-w-0 sm:max-w-md group"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-elevated border border-line text-xs font-mono text-content-secondary hover:text-brand hover:border-brand transition-colors truncate flex-1 min-w-0 sm:max-w-md group"
                   title={manifest.sourceUrl}
                 >
-                  <Link2 className="w-3.5 h-3.5 text-brand-violet shrink-0" aria-hidden="true" />
+                  <Link2 className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
                   <span className="truncate">{manifest.sourceUrl}</span>
-                  <ExternalLink className="w-3 h-3 text-content-muted group-hover:text-brand-violet shrink-0" aria-hidden="true" />
+                  <ExternalLink className="w-3 h-3 text-content-tertiary group-hover:text-brand shrink-0" aria-hidden="true" />
                 </a>
                 <button
                   type="button"

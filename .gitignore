@@ -26,6 +26,8 @@ service-account*.json
 storage/
 *.mp4
 !assets/animations/*.mp4
+!apps/web/public/film/muxaro-film-en-web.mp4
+!apps/web/public/film/muxaro-film-web.mp4
 *.mkv
 *.webm
 *.part
@@ -47,9 +49,19 @@ dev-outbox.jsonl
 
 # Local Design/QA Tooling & Ephemeral State
 .hallmark/
+.agents/
 tmp/
 temp/
 *.tmp
+output/
+assets/animations/.bangalore-launch-work/
+assets/animations/.berhampur-launch-work/
+assets/animations/*.wav
+assets/animations/*-4k-*.mp4
+assets/animations/muxaro-bangalore-launch-*.mp4
+assets/animations/muxaro-berhampur-launch-*.mp4
+assets/animations/muxaro-bangalore-launch-*.jpg
+assets/animations/muxaro-berhampur-launch-*.jpg
 
 # Generated Media Test Fixtures & Test Artifacts
 tests/media/fixtures/

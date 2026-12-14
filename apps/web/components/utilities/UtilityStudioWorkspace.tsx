@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import jsQR from 'jsqr';
@@ -81,8 +81,26 @@ export default function UtilityStudioWorkspace({
 
   // Archive & File suite
   const [archiveFiles, setArchiveFiles] = useState<File[]>([]);
-  const [extractedEntries, setExtractedEntries] = useState<Array<{ name: string; sizeBytes: number; blob: Blob }>>([]);
+  const [extractedEntries, setExtractedEntries] = useState<Array<{ name: string; sizeBytes: number; blob: Blob; url: string }>>([]);
   const [blockedPaths, setBlockedPaths] = useState<string[]>([]);
+  const extractedUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const nextUrls = extractedEntries.map((e) => e.url);
+    for (const prevUrl of extractedUrlsRef.current) {
+      if (!nextUrls.includes(prevUrl)) URL.revokeObjectURL(prevUrl);
+    }
+    extractedUrlsRef.current = nextUrls;
+  }, [extractedEntries]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of extractedUrlsRef.current) {
+        URL.revokeObjectURL(u);
+      }
+      extractedUrlsRef.current = [];
+    };
+  }, []);
   const [inspectedSig, setInspectedSig] = useState<string>('');
   const [hashes, setHashes] = useState<Record<string, string> | null>(null);
   const [dupCount, setDupCount] = useState<number>(0);
@@ -118,7 +136,10 @@ export default function UtilityStudioWorkspace({
     const a = document.createElement('a');
     a.href = url;
     a.download = 'muxaro-bundle.zip';
+    document.body.appendChild(a);
     a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNotice(`Packed ${archiveFiles.length} files (${formatBytes(blob.size)})`);
   };
 
@@ -126,7 +147,12 @@ export default function UtilityStudioWorkspace({
     setErrorMsg(null);
     try {
       const res = await safeExtractZipEntries(file);
-      setExtractedEntries(res.entries);
+      setExtractedEntries(
+        res.entries.map((entry) => ({
+          ...entry,
+          url: URL.createObjectURL(entry.blob),
+        }))
+      );
       setBlockedPaths(res.blockedEntries);
     } catch (e: any) {
       setErrorMsg(e?.message || 'Failed extracting archive safely.');
@@ -139,13 +165,22 @@ export default function UtilityStudioWorkspace({
     setArchiveFiles(list);
     setErrorMsg(null);
     const first = list[0];
+    const headBuf = await first.slice(0, 64).arrayBuffer();
+    setInspectedSig(detectFileSignature(new Uint8Array(headBuf)));
+    const MAX_HASH_BYTES = 150 * 1024 * 1024;
+    if (first.size > MAX_HASH_BYTES) {
+      setHashes(null);
+      setDupCount(0);
+      setErrorMsg(`"${first.name}" (${formatBytes(first.size)}) exceeds the 150 MB in-browser SHA-256 hash limit.`);
+      return;
+    }
     const buf = await first.arrayBuffer();
-    setInspectedSig(detectFileSignature(new Uint8Array(buf.slice(0, 32))));
     setHashes(await computeBufferHashes(buf));
     if (list.length > 1) {
       const seenHashes = new Set<string>();
       let dups = 0;
       for (const f of list) {
+        if (f.size > MAX_HASH_BYTES) continue;
         const d = await computeBufferHashes(await f.arrayBuffer());
         if (seenHashes.has(d['SHA-256'])) dups += 1;
         seenHashes.add(d['SHA-256']);
@@ -622,7 +657,7 @@ export default function UtilityStudioWorkspace({
                 {extractedEntries.map((ent) => (
                   <a
                     key={ent.name}
-                    href={URL.createObjectURL(ent.blob)}
+                    href={ent.url}
                     download={ent.name.split('/').pop() || ent.name}
                     className="flex items-center justify-between px-3 py-2 rounded-xl border border-line bg-surface-elevated text-xs hover:border-line-hover"
                   >

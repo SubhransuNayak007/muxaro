@@ -62,7 +62,9 @@ let isLoaded = false;
 let loadedFrom = null;
 let cachedCoreBlobUrl = null;
 let cachedWasmBlobUrl = null;
+let cachedWorkerBlobUrl = null;
 let cachedCoreSource = null;
+let activeInitReporter = null;
 
 const ALLOWED_CDN_PREFIXES = [
   'https://unpkg.com/@ffmpeg/',
@@ -90,7 +92,7 @@ function assertSafeAssetUrl(rawUrl) {
 
 const WORKER_WASM_CACHE = 'muxaro-wasm-runtime-v1';
 
-async function toTypedBlobUrl(url, mimeType) {
+async function toTypedBlobUrl(url, mimeType, onDownloadProgress) {
   const safeUrl = assertSafeAssetUrl(url);
   if (safeUrl.startsWith('blob:')) return safeUrl;
 
@@ -102,6 +104,7 @@ async function toTypedBlobUrl(url, mimeType) {
       if (cached && cached.ok) {
         const cachedBuf = await cached.arrayBuffer();
         if (cachedBuf.byteLength > 0) {
+          onDownloadProgress?.(cachedBuf.byteLength, cachedBuf.byteLength);
           return URL.createObjectURL(new Blob([cachedBuf], { type: mimeType }));
         }
       }
@@ -114,7 +117,43 @@ async function toTypedBlobUrl(url, mimeType) {
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} fetching ${safeUrl}`);
   }
-  const buf = await res.arrayBuffer();
+
+  const contentLenHeader = res.headers.get('content-length');
+  const totalBytes = contentLenHeader ? parseInt(contentLenHeader, 10) : 0;
+  const validTotal = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : null;
+
+  let buf;
+  const reader = res.body?.getReader?.();
+  if (reader && onDownloadProgress) {
+    const chunks = [];
+    let loaded = 0;
+    let lastReportAt = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(value);
+        loaded += value.byteLength;
+        const now = performance.now();
+        if (now - lastReportAt >= 90) {
+          lastReportAt = now;
+          onDownloadProgress(loaded, validTotal);
+        }
+      }
+    }
+    const merged = new Uint8Array(loaded);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    buf = merged.buffer;
+    onDownloadProgress(loaded, validTotal || loaded);
+  } else {
+    buf = await res.arrayBuffer();
+    onDownloadProgress?.(buf.byteLength, buf.byteLength);
+  }
+
   if (cache && buf.byteLength > 0) {
     try {
       await cache.put(safeUrl, new Response(buf.slice(0), { status: 200, headers: { 'Content-Type': mimeType } }));
@@ -200,19 +239,31 @@ function createCoreWrapper(core) {
   };
 }
 
-async function instantiateCoreFromUrls(coreSourceUrl, wasmSourceUrl, sourceLabel) {
+async function instantiateCoreFromUrls(coreSourceUrl, wasmSourceUrl, sourceLabel, workerSourceUrl) {
   let coreBlobUrl = cachedCoreBlobUrl;
   let wasmBlobUrl = cachedWasmBlobUrl;
+  let workerBlobUrl = cachedWorkerBlobUrl;
 
   if (!coreBlobUrl || !wasmBlobUrl || cachedCoreSource !== sourceLabel) {
-    const [nextCoreBlob, nextWasmBlob] = await Promise.all([
+    const reportWasmBytes = (loaded, total) => {
+      if (!activeInitReporter) return;
+      const pct = total ? Math.max(1, Math.min(7, Math.round((loaded / total) * 7))) : 3;
+      const mbLoaded = (loaded / (1024 * 1024)).toFixed(1);
+      const mbTotal = total ? ` / ${(total / (1024 * 1024)).toFixed(1)} MB` : ' MB';
+      activeInitReporter(pct, `Loading FFmpeg runtime (${mbLoaded}${mbTotal})…`);
+    };
+
+    const [nextCoreBlob, nextWasmBlob, nextWorkerBlob] = await Promise.all([
       toTypedBlobUrl(coreSourceUrl, 'text/javascript'),
-      toTypedBlobUrl(wasmSourceUrl, 'application/wasm'),
+      toTypedBlobUrl(wasmSourceUrl, 'application/wasm', reportWasmBytes),
+      workerSourceUrl ? toTypedBlobUrl(workerSourceUrl, 'text/javascript') : Promise.resolve(null),
     ]);
     coreBlobUrl = nextCoreBlob;
     wasmBlobUrl = nextWasmBlob;
+    workerBlobUrl = nextWorkerBlob;
     cachedCoreBlobUrl = coreBlobUrl;
     cachedWasmBlobUrl = wasmBlobUrl;
+    cachedWorkerBlobUrl = workerBlobUrl;
     cachedCoreSource = sourceLabel;
   }
 
@@ -223,9 +274,8 @@ async function instantiateCoreFromUrls(coreSourceUrl, wasmSourceUrl, sourceLabel
     throw new Error('createFFmpegCore did not initialize from UMD core script.');
   }
 
-  const mainScriptUrlOrBlob = `${coreBlobUrl}#${btoa(
-    JSON.stringify({ wasmURL: wasmBlobUrl, workerURL: coreBlobUrl })
-  )}`;
+  const blobCfg = { wasmURL: wasmBlobUrl, workerURL: workerBlobUrl || coreBlobUrl };
+  const mainScriptUrlOrBlob = `${coreBlobUrl}#${btoa(JSON.stringify(blobCfg))}`;
   const core = await self.createFFmpegCore({ mainScriptUrlOrBlob });
   coreInstance = core;
   ffmpeg = createCoreWrapper(core);
@@ -234,44 +284,78 @@ async function instantiateCoreFromUrls(coreSourceUrl, wasmSourceUrl, sourceLabel
   return { loadedFrom: sourceLabel };
 }
 
-async function initFFmpeg(config) {
+async function initFFmpeg(config, msgId) {
   if (isLoaded && ffmpeg && coreInstance) {
     return { loadedFrom };
   }
 
+  activeInitReporter = msgId
+    ? (pct, message) => {
+        self.postMessage({
+          id: msgId,
+          type: 'progress',
+          progress: { ratio: pct / 100, percent: pct, message },
+        });
+      }
+    : null;
+
   const origin = self.location?.origin || '';
   const coreURL = config?.coreURL || `${origin}/ffmpeg/ffmpeg-core.js`;
   const wasmURL = config?.wasmURL || `${origin}/ffmpeg/ffmpeg-core.wasm`;
+  const hasThreads = Boolean(self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined');
 
   try {
-    return await instantiateCoreFromUrls(coreURL, wasmURL, 'local');
-  } catch (localErr) {
-    console.warn('[ffmpeg-worker] Local UMD core failed, falling back to CDN...', localErr);
-    cachedCoreBlobUrl = null;
-    cachedWasmBlobUrl = null;
-    cachedCoreSource = null;
-    try {
-      return await instantiateCoreFromUrls(
-        'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
-        'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
-        'cdn'
-      );
-    } catch (jsdelivrErr) {
+    // Prefer multi-threaded SIMD core when cross-origin isolated and no explicit single-thread override was requested
+    if (hasThreads && !config?.coreURL && !config?.wasmURL) {
       try {
         return await instantiateCoreFromUrls(
-          'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
-          'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
-          'cdn'
+          'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/umd/ffmpeg-core.js',
+          'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/umd/ffmpeg-core.wasm',
+          'cdn-mt',
+          'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/umd/ffmpeg-core.worker.js'
         );
-      } catch (cdnErr) {
-        isLoaded = false;
-        ffmpeg = null;
-        coreInstance = null;
-        throw new Error(
-          `Failed to initialize ffmpeg core: ${(cdnErr && cdnErr.message) || cdnErr || (jsdelivrErr && jsdelivrErr.message) || jsdelivrErr}`
-        );
+      } catch (mtErr) {
+        console.warn('[ffmpeg-worker] Multi-thread core-mt unavailable, falling back to local single-thread core:', mtErr);
+        cachedCoreBlobUrl = null;
+        cachedWasmBlobUrl = null;
+        cachedWorkerBlobUrl = null;
+        cachedCoreSource = null;
       }
     }
+
+    try {
+      return await instantiateCoreFromUrls(coreURL, wasmURL, 'local');
+    } catch (localErr) {
+      console.warn('[ffmpeg-worker] Local UMD core failed, falling back to CDN...', localErr);
+      cachedCoreBlobUrl = null;
+      cachedWasmBlobUrl = null;
+      cachedWorkerBlobUrl = null;
+      cachedCoreSource = null;
+      try {
+        return await instantiateCoreFromUrls(
+          'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
+          'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
+          'cdn'
+        );
+      } catch (jsdelivrErr) {
+        try {
+          return await instantiateCoreFromUrls(
+            'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js',
+            'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.wasm',
+            'cdn'
+          );
+        } catch (cdnErr) {
+          isLoaded = false;
+          ffmpeg = null;
+          coreInstance = null;
+          throw new Error(
+            `Failed to initialize ffmpeg core: ${(cdnErr && cdnErr.message) || cdnErr || (jsdelivrErr && jsdelivrErr.message) || jsdelivrErr}`
+          );
+        }
+      }
+    }
+  } finally {
+    activeInitReporter = null;
   }
 }
 
@@ -494,7 +578,7 @@ self.onmessage = async (e) => {
 
   if (type === 'init') {
     try {
-      const res = await initFFmpeg(config);
+      const res = await initFFmpeg(config, id);
       self.postMessage({ id, type: 'init-ok', loadedFrom: res.loadedFrom });
     } catch (err) {
       self.postMessage({ id, type: 'error', error: err.message || String(err) });
@@ -519,7 +603,7 @@ self.onmessage = async (e) => {
 
   // Ensure FFmpeg is loaded before processing tasks
   try {
-    await initFFmpeg(config);
+    await initFFmpeg(config, id);
   } catch (loadErr) {
     self.postMessage({ id, type: 'error', error: loadErr.message || String(loadErr) });
     return;

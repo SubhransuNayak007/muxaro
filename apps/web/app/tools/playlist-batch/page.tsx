@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -179,6 +179,25 @@ export default function PlaylistBatchPage() {
   const [localProgressText, setLocalProgressText] = useState('');
   const [localZipUrl, setLocalZipUrl] = useState<string | null>(null);
   const [localZipName, setLocalZipName] = useState('muxaro-batch-local.zip');
+  const localAbortRef = useRef<AbortController | null>(null);
+  const localZipUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const prev = localZipUrlRef.current;
+    if (prev && prev !== localZipUrl && prev.startsWith('blob:')) {
+      URL.revokeObjectURL(prev);
+    }
+    localZipUrlRef.current = localZipUrl;
+  }, [localZipUrl]);
+
+  useEffect(() => {
+    return () => {
+      localAbortRef.current?.abort();
+      if (localZipUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(localZipUrlRef.current);
+      }
+    };
+  }, []);
   const maxPlaylistItems = 50;
   const [filenameTemplate, setFilenameTemplate] = useState<string>('{index}_{title}_{res}');
   const [skipFailed, setSkipFailed] = useState<boolean>(true);
@@ -818,10 +837,13 @@ export default function PlaylistBatchPage() {
                   onClick={async () => {
                     setLocalRunning(true);
                     setBatchError(null);
+                    const ctrl = new AbortController();
+                    localAbortRef.current = ctrl;
                     try {
                       const client = FFmpegWorkerClient.getInstance();
                       const zip = new JSZip();
                       for (let i = 0; i < localFiles.length; i += 1) {
+                        if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
                         const f = localFiles[i];
                         setLocalProgressText(`Processing ${i + 1}/${localFiles.length}: ${f.name}`);
                         const safeStem = f.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_') || `item_${i + 1}`;
@@ -837,7 +859,9 @@ export default function PlaylistBatchPage() {
                           args,
                           outputFileName: outName,
                           outputMimeType: isAud ? `audio/${localTargetFmt}` : `video/${localTargetFmt}`,
+                          signal: ctrl.signal,
                         });
+                        if (res.url.startsWith('blob:')) URL.revokeObjectURL(res.url);
                         zip.file(outName, res.blob);
                       }
                       setLocalProgressText('Packaging ZIP archive…');
@@ -847,8 +871,11 @@ export default function PlaylistBatchPage() {
                       setLocalZipUrl(URL.createObjectURL(zipBlob));
                       setLocalProgressText(`Ready: ${localFiles.length} file(s) packed cleanly.`);
                     } catch (err: any) {
-                      setBatchError(err?.message || 'Local batch processing failed.');
+                      if (err?.name !== 'AbortError') {
+                        setBatchError(err?.message || 'Local batch processing failed.');
+                      }
                     } finally {
+                      localAbortRef.current = null;
                       setLocalRunning(false);
                     }
                   }}
@@ -900,11 +927,11 @@ export default function PlaylistBatchPage() {
                         if (batchError) setBatchError(null);
                       }}
                       placeholder="Paste video, audio, or direct media link…"
-                      className="flex-1 min-w-0 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-surface border border-line text-content placeholder:text-content-muted placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                      className="flex-1 min-w-0 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-surface border border-line text-content placeholder:text-content-tertiary placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-brand-violet/40 bg-surface-elevated text-brand-violet text-sm font-semibold hover:bg-brand-violet hover:text-white transition-colors active:scale-[0.98] shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-brand/40 bg-surface-elevated text-brand text-sm font-semibold hover:bg-brand hover:text-brand-fg transition-colors active:scale-[0.98] shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap"
                     >
                       <Plus className="w-4 h-4" aria-hidden="true" />
                       <span>Add link</span>
@@ -1159,7 +1186,7 @@ export default function PlaylistBatchPage() {
               <div className="space-y-6">
                 <div className="p-3.5 rounded-xl bg-surface border border-line-subtle flex flex-wrap items-center justify-between gap-3 text-xs text-content-secondary">
                   <div className="flex items-center gap-2">
-                    <ListVideo className="w-4 h-4 text-brand-violet shrink-0" aria-hidden="true" />
+                    <ListVideo className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
                     <span>
                       Playlist ZIP packaging with up to {maxPlaylistItems} items
                     </span>
@@ -1182,7 +1209,7 @@ export default function PlaylistBatchPage() {
                       Authorised playlist link
                     </label>
                     {normalizeMediaUrl(playlistUrl) && (
-                      <span className="text-xs text-brand-violet font-medium">Valid playlist link</span>
+                      <span className="text-xs text-brand font-medium">Valid playlist link</span>
                     )}
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1199,12 +1226,12 @@ export default function PlaylistBatchPage() {
                         if (inspectError) setInspectError(null);
                       }}
                       placeholder="Paste playlist link or album URL…"
-                      className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-surface border border-line text-content placeholder:text-content-muted placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                      className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-surface border border-line text-content placeholder:text-content-tertiary placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                     />
                     <button
                       type="submit"
                       disabled={isInspecting || !playlistUrl.trim()}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-brand-violet text-white text-sm font-semibold hover:bg-brand-violet/90 active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap"
                     >
                       <Search className="w-4 h-4" aria-hidden="true" />
                       <span>{isInspecting ? 'Inspecting…' : 'Inspect playlist'}</span>

@@ -1066,40 +1066,44 @@ export class AdminService {
       .prepare(`SELECT COALESCE(SUM(extra_credits_balance), 0) AS total FROM entitlements`)
       .get() as { total: number };
 
-    // 7. Cohort Retention (Day 1, Day 7, Day 30) — strictly DB-derived
+    // 7. Cohort Retention (Day 1, Day 7, Day 30) — single set-based query (eliminates N+1 loop)
     const computeRetention = (days: number) => {
       const cohortCutoff = new Date(nowMs - days * 86_400_000).toISOString();
-      const cohortUsers = db
-        .prepare(`SELECT id, created_at FROM users WHERE deleted_at IS NULL AND created_at <= ?`)
-        .all(cohortCutoff) as Array<{ id: string; created_at: string }>;
+      const row = db
+        .prepare(
+          `WITH cohort AS (
+             SELECT id, datetime(julianday(created_at) + ?) AS threshold_iso
+             FROM users
+             WHERE deleted_at IS NULL AND created_at <= ?
+           ),
+           activity AS (
+             SELECT user_id AS uid, last_seen_at AS ts FROM user_sessions
+             UNION ALL
+             SELECT owner_user_id AS uid, created_at AS ts FROM processing_jobs WHERE owner_user_id IS NOT NULL
+             UNION ALL
+             SELECT user_id AS uid, created_at AS ts FROM analytics_events WHERE user_id IS NOT NULL
+           )
+           SELECT
+             COUNT(*) AS cohort_size,
+             COALESCE(SUM(
+               CASE WHEN EXISTS (
+                 SELECT 1 FROM activity a
+                 WHERE a.uid = cohort.id AND datetime(a.ts) >= datetime(cohort.threshold_iso)
+               ) THEN 1 ELSE 0 END
+             ), 0) AS retained
+           FROM cohort`
+        )
+        .get(days, cohortCutoff) as { cohort_size: number; retained: number } | undefined;
 
-      if (cohortUsers.length === 0) {
+      const cohortSize = row?.cohort_size || 0;
+      const retained = row?.retained || 0;
+      if (cohortSize === 0) {
         return { cohortSize: 0, retained: 0, ratePercent: 0 };
       }
-
-      let retained = 0;
-      const checkStmt = db.prepare(
-        `SELECT 1 AS hit FROM (
-           SELECT last_seen_at AS ts FROM user_sessions WHERE user_id = ?
-           UNION ALL
-           SELECT created_at AS ts FROM processing_jobs WHERE owner_user_id = ?
-           UNION ALL
-           SELECT created_at AS ts FROM analytics_events WHERE user_id = ?
-         ) WHERE ts >= ? LIMIT 1`
-      );
-
-      for (const u of cohortUsers) {
-        const thresholdIso = new Date(
-          new Date(u.created_at).getTime() + days * 86_400_000
-        ).toISOString();
-        const hit = checkStmt.get(u.id, u.id, u.id, thresholdIso);
-        if (hit) retained++;
-      }
-
       return {
-        cohortSize: cohortUsers.length,
+        cohortSize,
         retained,
-        ratePercent: Math.round((retained / cohortUsers.length) * 1000) / 10,
+        ratePercent: Math.round((retained / cohortSize) * 1000) / 10,
       };
     };
 

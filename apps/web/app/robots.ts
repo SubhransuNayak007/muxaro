@@ -62,6 +62,8 @@ export default function robots(): MetadataRoute.Robots {
           '/alternatives/',
           '/downloads',
           '/ai',
+          '/agents',
+          '/agents/',
           '/terms',
           '/privacy',
           '/dmca',

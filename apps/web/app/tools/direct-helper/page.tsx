@@ -351,7 +351,7 @@ function DirectHelperContent() {
       (manifest?.directStreamUrl && !/(?:youtube\.com|youtu\.be|instagram\.com|tiktok\.com|twitter\.com|x\.com)\//i.test(manifest.directStreamUrl) ? manifest.directStreamUrl : undefined);
 
     if (streamUrlCandidate) {
-      resolvedVideoUrl = `/api/v1/jobs/proxy_stream/download?stream=${encodeURIComponent(streamUrlCandidate)}`;
+      resolvedVideoUrl = `/api/v1/media/download?url=${encodeURIComponent(streamUrlCandidate)}`;
     }
 
     if (isWebpage && !resolvedVideoUrl && !isCompanionActive) {

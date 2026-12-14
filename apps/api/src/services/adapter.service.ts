@@ -492,16 +492,26 @@ export class AdapterService {
    * Fallback inspection for direct media file URLs using ffprobe (safe execFile, no shell)
    */
   private async inspectWithFfprobe(rawUrl: string): Promise<RealInspectionResult> {
+    const ssrfCheck = await validateUrlForSsrf(rawUrl);
+    if (!ssrfCheck.isSafe) {
+      throw Object.assign(new Error(ssrfCheck.reason || 'Blocked unsafe URL for media probe'), {
+        statusCode: 403,
+        code: 'ERR_SSRF_BLOCKED',
+      });
+    }
     const { stdout } = await execFileAsync(
       'ffprobe',
       [
         '-v',
         'quiet',
+        '-protocol_whitelist',
+        'http,https,tcp,tls',
         '-print_format',
         'json',
         '-show_format',
         '-show_streams',
-        rawUrl,
+        '--',
+        ssrfCheck.normalizedUrl || rawUrl,
       ],
       {
         timeout: 15000,

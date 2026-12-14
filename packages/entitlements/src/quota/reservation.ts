@@ -158,8 +158,11 @@ export class QuotaReservationManager {
     const now = Date.now();
     const lockKey = `lock:quota:${params.userId}:${bucket}`;
 
-    // Acquire atomic per-user per-bucket lock
+    // Acquire atomic per-user per-bucket lock (fail closed on lock contention — never proceed unlocked)
     const lockToken = await this.acquireUserLock(lockKey, 5000);
+    if (!lockToken) {
+      throw new Error(`Could not acquire quota lock for ${params.userId}:${bucket}; retry request`);
+    }
 
     try {
       // 1. Idempotency Check: if idempotencyKey was provided, check if already reserved

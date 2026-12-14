@@ -10,13 +10,14 @@ RUN corepack enable && corepack prepare pnpm@10 --activate
 
 COPY package.json* .npmrc* ./
 COPY packages/shared/package.json ./packages/shared/
+COPY packages/contracts/package.json ./packages/contracts/
 COPY packages/db/package.json ./packages/db/
 COPY packages/entitlements/package.json ./packages/entitlements/
 COPY packages/source-adapters/package.json ./packages/source-adapters/
 COPY security/package.json ./security/
 COPY apps/api/package.json ./apps/api/
 
-RUN for dir in packages/shared packages/db packages/entitlements packages/source-adapters security apps/api; do \
+RUN for dir in packages/shared packages/contracts packages/db packages/entitlements packages/source-adapters security apps/api; do \
       if [ -f "/app/${dir}/package.json" ]; then \
         echo ">>> Installing ${dir}"; \
         (cd "/app/${dir}" && pnpm install --no-frozen-lockfile --shamefully-hoist); \
@@ -24,17 +25,20 @@ RUN for dir in packages/shared packages/db packages/entitlements packages/source
     done
 
 COPY packages/shared ./packages/shared
+COPY packages/contracts ./packages/contracts
 COPY packages/db ./packages/db
 COPY packages/entitlements ./packages/entitlements
 COPY packages/source-adapters ./packages/source-adapters
 COPY security ./security
 COPY apps/api ./apps/api
 
-RUN for dir in packages/shared packages/db; do \
+RUN for dir in packages/shared packages/contracts packages/db packages/entitlements packages/source-adapters; do \
       if [ -f "/app/${dir}/tsconfig.json" ]; then \
-        (cd "/app/${dir}" && pnpm run build 2>/dev/null || true); \
+        echo ">>> Building ${dir}"; \
+        (cd "/app/${dir}" && pnpm run build); \
       fi; \
-    done
+    done && \
+    (cd /app/apps/api && pnpm run typecheck)
 
 FROM node:24-bookworm-slim AS runner
 WORKDIR /app

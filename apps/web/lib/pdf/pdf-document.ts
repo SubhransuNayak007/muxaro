@@ -23,6 +23,17 @@ import fontkit from '@pdf-lib/fontkit';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
 import { assertValidPdfFile, classifyPdfError, PdfToolError, sanitizeFilenameStem } from './errors.ts';
+import { createWorkerRpcClient, type WorkerRpcClient } from '../processing/worker-rpc.ts';
+import {
+  compressPdfStructOp,
+  flattenStructuralPdfOp,
+  mergePdfBuffersOp,
+  rotatePdfBufferOp,
+  sanitizePdfStructOp,
+  splitPdfBufferOp,
+  stripInfoAndCatalogExtras,
+  type PdfBinaryOpResult,
+} from './pdf-worker-ops.ts';
 import { loadMatchedFontBytes, type ModernFontSlug } from './font-matcher.ts';
 import { parsePageRange, parseSplitGroups } from './page-range.ts';
 import { getPdfJs, loadPdfJsDocument, renderPdfPageToBlob, renderPdfPageToCanvas } from './pdf-browser.ts';
@@ -42,6 +53,50 @@ import type {
   PdfProcessResult,
   PdfStandardFontChoice,
 } from './types.ts';
+
+let pdfWorkerClient: WorkerRpcClient | null = null;
+
+function canUsePdfWorker(): boolean {
+  return typeof window !== 'undefined' && typeof Worker !== 'undefined';
+}
+
+function getPdfWorkerClient(): WorkerRpcClient {
+  if (!pdfWorkerClient) {
+    pdfWorkerClient = createWorkerRpcClient(
+      () => new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' }),
+      'PdfWorker'
+    );
+  }
+  return pdfWorkerClient;
+}
+
+/**
+ * Eagerly spawns and warms the PDF Web Worker on file selection.
+ */
+export function prewarmPdfWorker(): void {
+  if (!canUsePdfWorker()) return;
+  try {
+    getPdfWorkerClient().prewarm();
+  } catch {
+    // Non-fatal prewarm failure
+  }
+}
+
+function binaryOpToPdfResult(res: PdfBinaryOpResult): PdfProcessResult {
+  const bytes = new Uint8Array(res.bytes);
+  const blob = new Blob([bytes], { type: res.mimeType });
+  return {
+    blob,
+    url: URL.createObjectURL(blob),
+    fileName: res.fileName,
+    mimeType: res.mimeType,
+    sizeBytes: blob.size,
+    elapsedMs: res.elapsedMs,
+    pageCount: res.pageCount,
+    summary: res.summary,
+    ...(res.warnings ? { warnings: res.warnings } : {}),
+  };
+}
 
 function makeResult(
   bytes: Uint8Array | Blob,
@@ -169,41 +224,38 @@ async function loadPdfLibStrict(file: File, ignoreEncryption = false): Promise<P
 
 export async function mergePdfs(
   items: Array<{ file: File; pageRange?: string }>,
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, status?: string) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
   if (items.length < 2) {
     throw new PdfToolError('Select at least 2 PDF files to merge.', 'validation');
   }
-  const t0 = performance.now();
-  const merged = await PDFDocument.create();
+  onProgress?.(2, 'Reading PDF files…');
+  const buffers = await Promise.all(
+    items.map(async (item) => {
+      await assertValidPdfFile(item.file);
+      return {
+        bytes: await item.file.arrayBuffer(),
+        name: item.file.name,
+        pageRange: item.pageRange,
+      };
+    })
+  );
 
-  for (let idx = 0; idx < items.length; idx += 1) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const { file, pageRange } = items[idx];
-    const src = await loadPdfLibStrict(file);
-    const total = src.getPageCount();
-    const { pages } = pageRange?.trim()
-      ? parsePageRange(pageRange, total)
-      : { pages: Array.from({ length: total }, (_, i) => i + 1) };
-
-    if (pages.length > 0) {
-      const copied = await merged.copyPages(
-        src,
-        pages.map((p) => p - 1)
-      );
-      for (const p of copied) merged.addPage(p);
-    }
-    onProgress?.(Math.round(((idx + 1) / items.length) * 90));
+  if (canUsePdfWorker()) {
+    const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+      'merge',
+      { items: buffers },
+      {
+        transfer: buffers.map((b) => b.bytes),
+        onProgress,
+        signal,
+      }
+    );
+    return binaryOpToPdfResult(res);
   }
-
-  const outBytes = await merged.save({ useObjectStreams: true });
-  onProgress?.(100);
-  const baseName = sanitizeFilenameStem(items[0].file.name, 'merged');
-  return makeResult(outBytes, `${baseName}-merged.pdf`, 'application/pdf', t0, {
-    pageCount: merged.getPageCount(),
-    summary: `Merged ${items.length} PDFs (${merged.getPageCount()} pages)`,
-  });
+  const res = await mergePdfBuffersOp(buffers, onProgress);
+  return binaryOpToPdfResult(res);
 }
 
 export async function splitPdf(
@@ -213,16 +265,31 @@ export async function splitPdf(
     | { mode: 'ranges'; rangeSpec: string; mergeRanges?: boolean }
     | { mode: 'max-size'; maxMb: number }
     | { mode: 'qr-divider' },
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, status?: string) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
+  if (options.mode !== 'qr-divider') {
+    await assertValidPdfFile(file);
+    onProgress?.(3, 'Loading PDF for splitting…');
+    const bytes = await file.arrayBuffer();
+    if (canUsePdfWorker()) {
+      const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+        'split',
+        { bytes, fileName: file.name, options },
+        { transfer: [bytes], onProgress, signal }
+      );
+      return binaryOpToPdfResult(res);
+    }
+    const res = await splitPdfBufferOp(bytes, file.name, options, onProgress);
+    return binaryOpToPdfResult(res);
+  }
+
   const t0 = performance.now();
   const src = await loadPdfLibStrict(file);
   const total = src.getPageCount();
   const stem = sanitizeFilenameStem(file.name, 'document');
   const zip = new JSZip();
   let partCount = 0;
-  const warnings: string[] = [];
 
   const writeChunk = async (pageIndices: number[], partIdx: number) => {
     const out = await PDFDocument.create();
@@ -233,153 +300,67 @@ export async function splitPdf(
     return bytes;
   };
 
-  if (options.mode === 'qr-divider') {
-    const pdf = await loadPdfJsDocument(file);
-    const dividerPages = new Set<number>();
-    try {
-      for (let i = 1; i <= pdf.numPages; i += 1) {
-        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        const canvas = document.createElement('canvas');
-        try {
-          await renderPdfPageToCanvas(pdf, i, canvas, 1.35);
-          const ctx = canvas.getContext('2d');
-          if (ctx && canvas.width > 0 && canvas.height > 0) {
-            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const code = jsQR(imgData.data, canvas.width, canvas.height);
-            if (code && code.data) {
-              dividerPages.add(i);
-            }
+  const pdf = await loadPdfJsDocument(file);
+  const dividerPages = new Set<number>();
+  try {
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const canvas = document.createElement('canvas');
+      try {
+        await renderPdfPageToCanvas(pdf, i, canvas, 1.35);
+        const ctx = canvas.getContext('2d');
+        if (ctx && canvas.width > 0 && canvas.height > 0) {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = jsQR(imgData.data, canvas.width, canvas.height);
+          if (code && code.data) {
+            dividerPages.add(i);
           }
-        } finally {
-          canvas.width = 0;
-          canvas.height = 0;
         }
-        onProgress?.(Math.round((i / pdf.numPages) * 60));
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
       }
-    } finally {
-      await pdf.destroy().catch(() => {});
+      onProgress?.(Math.round((i / pdf.numPages) * 60), `Scanning QR divider page ${i}/${pdf.numPages}…`);
     }
-
-    const groups: number[][] = [];
-    let currentGroup: number[] = [];
-    for (let p = 1; p <= total; p += 1) {
-      if (dividerPages.has(p)) {
-        if (currentGroup.length > 0) {
-          groups.push(currentGroup);
-          currentGroup = [];
-        }
-      } else {
-        currentGroup.push(p - 1);
-      }
-    }
-    if (currentGroup.length > 0) groups.push(currentGroup);
-
-    if (groups.length === 0) {
-      throw new PdfToolError('Only QR divider pages were found; no content pages remain.', 'validation');
-    }
-
-    for (let i = 0; i < groups.length; i += 1) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      partCount += 1;
-      await writeChunk(groups[i], partCount);
-      onProgress?.(60 + Math.round(((i + 1) / groups.length) * 35));
-    }
-
-    const zipBlob = await zip.generateAsync({ type: 'blob' });
-    onProgress?.(100);
-    return makeResult(zipBlob, `${stem}-qr-split-${partCount}-parts.zip`, 'application/zip', t0, {
-      pageCount: total,
-      summary:
-        dividerPages.size > 0
-          ? `Detected ${dividerPages.size} QR divider sheet(s) and split into ${partCount} PDF(s)`
-          : `No QR divider sheets detected; packaged ${partCount} PDF`,
-    });
-  } else if (options.mode === 'pages-per-file') {
-    const step = Math.max(1, Math.floor(options.pagesPerFile));
-    const totalParts = Math.ceil(total / step);
-    for (let start = 0; start < total; start += step) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      partCount += 1;
-      const indices: number[] = [];
-      for (let i = start; i < Math.min(total, start + step); i += 1) indices.push(i);
-      await writeChunk(indices, partCount);
-      onProgress?.(Math.round((partCount / totalParts) * 90));
-    }
-  } else if (options.mode === 'ranges') {
-    const groups = parseSplitGroups(options.rangeSpec, total);
-    if (groups.length === 0) {
-      throw new PdfToolError(
-        'Enter valid page groups separated by semicolons (e.g. "1-3; 4-6; 7-last").',
-        'validation'
-      );
-    }
-    if (options.mergeRanges) {
-      const flat = groups.flat().map((p) => p - 1);
-      const out = await PDFDocument.create();
-      const copied = await out.copyPages(src, flat);
-      for (const p of copied) out.addPage(p);
-      const bytes = await out.save({ useObjectStreams: true });
-      onProgress?.(100);
-      return makeResult(bytes, `${stem}-extracted-ranges.pdf`, 'application/pdf', t0, {
-        pageCount: flat.length,
-        summary: `Combined ${groups.length} range(s) into ${flat.length}-page PDF`,
-      });
-    }
-    for (let i = 0; i < groups.length; i += 1) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      partCount += 1;
-      await writeChunk(
-        groups[i].map((p) => p - 1),
-        partCount
-      );
-      onProgress?.(Math.round(((i + 1) / groups.length) * 90));
-    }
-  } else {
-    const maxBytes = Math.max(100_000, Math.round(options.maxMb * 1024 * 1024));
-    let cursor = 0;
-    while (cursor < total) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      let lo = cursor;
-      let hi = total - 1;
-      let bestEnd = cursor;
-
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        const testDoc = await PDFDocument.create();
-        const slice: number[] = [];
-        for (let k = cursor; k <= mid; k += 1) slice.push(k);
-        const copied = await testDoc.copyPages(src, slice);
-        for (const p of copied) testDoc.addPage(p);
-        const testBytes = await testDoc.save({ useObjectStreams: true });
-
-        if (testBytes.length <= maxBytes) {
-          bestEnd = mid;
-          lo = mid + 1;
-        } else {
-          hi = mid - 1;
-        }
-      }
-
-      partCount += 1;
-      const chunkIndices: number[] = [];
-      for (let k = cursor; k <= bestEnd; k += 1) chunkIndices.push(k);
-      const written = await writeChunk(chunkIndices, partCount);
-      if (chunkIndices.length === 1 && written.length > maxBytes) {
-        warnings.push(
-          `Page ${cursor + 1} alone is ${(written.length / (1024 * 1024)).toFixed(2)} MB, exceeding the ${options.maxMb} MB target.`
-        );
-      }
-      cursor = bestEnd + 1;
-      onProgress?.(Math.round((cursor / total) * 90));
-    }
+  } finally {
+    await pdf.destroy().catch(() => {});
   }
 
-  const zipBlob = await zip.generateAsync({ type: 'blob' });
-  onProgress?.(100);
-  return makeResult(zipBlob, `${stem}-split-${partCount}-parts.zip`, 'application/zip', t0, {
+  const groups: number[][] = [];
+  let currentGroup: number[] = [];
+  for (let p = 1; p <= total; p += 1) {
+    if (dividerPages.has(p)) {
+      if (currentGroup.length > 0) {
+        groups.push(currentGroup);
+        currentGroup = [];
+      }
+    } else {
+      currentGroup.push(p - 1);
+    }
+  }
+  if (currentGroup.length > 0) groups.push(currentGroup);
+
+  if (groups.length === 0) {
+    throw new PdfToolError('Only QR divider pages were found; no content pages remain.', 'validation');
+  }
+
+  for (let i = 0; i < groups.length; i += 1) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    partCount += 1;
+    await writeChunk(groups[i], partCount);
+    onProgress?.(60 + Math.round(((i + 1) / groups.length) * 32), `Building split part ${partCount}/${groups.length}…`);
+  }
+
+  const zipBlob = await zip.generateAsync({ type: 'blob' }, (meta) => {
+    onProgress?.(92 + Math.round((meta.percent / 100) * 7), 'Compressing ZIP archive…');
+  });
+  onProgress?.(100, 'Complete');
+  return makeResult(zipBlob, `${stem}-qr-split-${partCount}-parts.zip`, 'application/zip', t0, {
     pageCount: total,
-    summary: `Split ${total} pages into ${partCount} PDF files`,
-    ...(warnings.length > 0 ? { warnings } : {}),
+    summary:
+      dividerPages.size > 0
+        ? `Detected ${dividerPages.size} QR divider sheet(s) and split into ${partCount} PDF(s)`
+        : `No QR divider sheets detected; packaged ${partCount} PDF`,
   });
 }
 
@@ -505,32 +486,23 @@ export async function reorderPdfPages(
 export async function rotatePdfPages(
   file: File,
   rotationsByPage: Record<number, number>,
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, status?: string) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
-  const t0 = performance.now();
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const doc = await loadPdfLibStrict(file);
-  const pages = doc.getPages();
-  let rotatedCount = 0;
-
-  pages.forEach((page, idx) => {
-    const delta = rotationsByPage[idx + 1] || 0;
-    if (delta !== 0) {
-      const current = page.getRotation().angle || 0;
-      page.setRotation(degrees((current + delta + 360) % 360));
-      rotatedCount += 1;
-    }
-  });
-
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const bytes = await doc.save({ useObjectStreams: true });
-  onProgress?.(100);
-  const stem = sanitizeFilenameStem(file.name, 'document');
-  return makeResult(bytes, `${stem}-rotated.pdf`, 'application/pdf', t0, {
-    pageCount: pages.length,
-    summary: `Rotated ${rotatedCount} of ${pages.length} pages`,
-  });
+  await assertValidPdfFile(file);
+  onProgress?.(5, 'Reading PDF file…');
+  const bytes = await file.arrayBuffer();
+  if (canUsePdfWorker()) {
+    const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+      'rotate',
+      { bytes, fileName: file.name, rotationsByPage },
+      { transfer: [bytes], onProgress, signal }
+    );
+    return binaryOpToPdfResult(res);
+  }
+  const res = await rotatePdfBufferOp(bytes, file.name, rotationsByPage, onProgress);
+  return binaryOpToPdfResult(res);
 }
 
 export async function cropPdfPages(
@@ -1201,25 +1173,26 @@ export async function addHeaderFooterToPdf(
 export async function flattenPdf(
   file: File,
   mode: 'structural' | 'raster' = 'structural',
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, status?: string) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
   const t0 = performance.now();
   const stem = sanitizeFilenameStem(file.name, 'document');
 
   if (mode === 'structural') {
-    const doc = await loadPdfLibStrict(file);
-    try {
-      doc.getForm().flatten();
-    } catch {
-      // No AcroForm dictionary
+    await assertValidPdfFile(file);
+    onProgress?.(5, 'Reading PDF forms…');
+    const bytes = await file.arrayBuffer();
+    if (canUsePdfWorker()) {
+      const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+        'flattenStructural',
+        { bytes, fileName: file.name },
+        { transfer: [bytes], onProgress, signal }
+      );
+      return binaryOpToPdfResult(res);
     }
-    const bytes = await doc.save({ useObjectStreams: true });
-    onProgress?.(100);
-    return makeResult(bytes, `${stem}-flattened.pdf`, 'application/pdf', t0, {
-      pageCount: doc.getPageCount(),
-      summary: 'Flattened interactive form fields into static PDF layers',
-    });
+    const res = await flattenStructuralPdfOp(bytes, file.name, onProgress);
+    return binaryOpToPdfResult(res);
   }
 
   const pdf = await loadPdfJsDocument(file);
@@ -1239,10 +1212,11 @@ export async function flattenPdf(
       const img = await out.embedJpg(jpgBytes);
       const outPage = out.addPage([vp.width, vp.height]);
       outPage.drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height });
-      onProgress?.(Math.round((i / pdf.numPages) * 90));
+      onProgress?.(Math.round((i / pdf.numPages) * 90), `Flattening page ${i} of ${pdf.numPages}…`);
     }
+    onProgress?.(94, 'Writing flattened PDF…');
     const bytes = await out.save({ useObjectStreams: true });
-    onProgress?.(100);
+    onProgress?.(100, 'Complete');
     return makeResult(bytes, `${stem}-visual-flattened.pdf`, 'application/pdf', t0, {
       pageCount: pdf.numPages,
       summary: `Visually flattened ${pdf.numPages} pages`,
@@ -1508,68 +1482,7 @@ export async function setPdfMetadata(
   });
 }
 
-function stripInfoAndCatalogExtras(doc: PDFDocument): string[] {
-  const wiped: string[] = [];
-  if (doc.getTitle()) wiped.push(`Info/Title: ${doc.getTitle()}`);
-  if (doc.getAuthor()) wiped.push(`Info/Author: ${doc.getAuthor()}`);
-  if (doc.getSubject()) wiped.push(`Info/Subject: ${doc.getSubject()}`);
-  if (doc.getKeywords()) wiped.push(`Info/Keywords: ${doc.getKeywords()}`);
-  if (doc.getCreator()) wiped.push(`Info/Creator: ${doc.getCreator()}`);
-  if (doc.getProducer()) wiped.push(`Info/Producer: ${doc.getProducer()}`);
-
-  doc.setTitle('');
-  doc.setAuthor('');
-  doc.setSubject('');
-  doc.setKeywords([]);
-  doc.setCreator('');
-  doc.setProducer('');
-
-  const infoRef = doc.context.trailerInfo.Info;
-  if (infoRef) {
-    const infoDict = doc.context.lookup(infoRef);
-    if (infoDict instanceof PDFDict) {
-      for (const [k] of infoDict.entries()) {
-        const keyName = k.decodeText();
-        if (!['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer'].includes(keyName)) {
-          wiped.push(`Info/${keyName}`);
-        }
-        infoDict.delete(k);
-      }
-    }
-    if (infoRef instanceof PDFRef) {
-      doc.context.delete(infoRef);
-    }
-    delete (doc.context.trailerInfo as Record<string, unknown>).Info;
-  }
-
-  for (const key of ['Metadata', 'ViewerPreferences', 'PieceInfo']) {
-    const val = doc.catalog.get(PDFName.of(key));
-    if (val) {
-      wiped.push(`Catalog/${key}`);
-      if (val instanceof PDFRef) doc.context.delete(val);
-      doc.catalog.delete(PDFName.of(key));
-    }
-  }
-
-  for (const page of doc.getPages()) {
-    for (const pKey of ['Thumb', 'PieceInfo', 'Metadata']) {
-      const pVal = page.node.get(PDFName.of(pKey));
-      if (pVal) {
-        wiped.push(`Page/${pKey}`);
-        if (pVal instanceof PDFRef) doc.context.delete(pVal);
-        page.node.delete(PDFName.of(pKey));
-      }
-    }
-  }
-
-  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFRawStream && obj.dict.lookup(PDFName.of('Subtype')) === PDFName.of('XML')) {
-      doc.context.delete(ref);
-    }
-  }
-
-  return wiped;
-}
+// stripInfoAndCatalogExtras is shared from ./pdf-worker-ops.ts
 
 export async function removePdfMetadata(
   file: File,
@@ -1697,7 +1610,7 @@ export async function sanitizePdfDeep(
     stripExternalActions?: boolean;
     burnToPixels?: boolean;
   } = {},
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, status?: string) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
   const t0 = performance.now();
@@ -1713,132 +1626,21 @@ export async function sanitizePdfDeep(
   }
 
   await assertValidPdfFile(file);
-  let doc: PDFDocument;
-  try {
-    doc = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false });
-  } catch (err) {
-    throw classifyPdfError(err, file.name);
-  }
+  onProgress?.(5, 'Reading PDF for sanitization…');
+  const buf = await file.arrayBuffer();
+  const structRes = canUsePdfWorker()
+    ? await getPdfWorkerClient().call<Record<string, unknown>, { savedBytes: ArrayBuffer; pageCount: number }>(
+        'sanitizeStruct',
+        { bytes: buf, fileName: file.name, options },
+        { transfer: [buf], onProgress, signal }
+      )
+    : await sanitizePdfStructOp(buf, file.name, options, onProgress);
 
-  if (options.stripMetadata !== false) {
-    stripInfoAndCatalogExtras(doc);
-  }
-
-  const stripJs = options.stripJavaScript !== false;
-  const stripEf = options.stripEmbeddedFiles !== false;
-  const stripExt = options.stripExternalActions !== false;
-
-  if (stripJs) {
-    for (const key of ['OpenAction', 'AA']) {
-      const ref = doc.catalog.get(PDFName.of(key));
-      if (ref instanceof PDFRef) doc.context.delete(ref);
-      doc.catalog.delete(PDFName.of(key));
-    }
-  }
-
-  const names = doc.catalog.lookup(PDFName.of('Names'));
-  if (names instanceof PDFDict) {
-    if (stripJs) {
-      const r = names.get(PDFName.of('JavaScript'));
-      if (r instanceof PDFRef) doc.context.delete(r);
-      names.delete(PDFName.of('JavaScript'));
-    }
-    if (stripEf) {
-      const r = names.get(PDFName.of('EmbeddedFiles'));
-      if (r instanceof PDFRef) doc.context.delete(r);
-      names.delete(PDFName.of('EmbeddedFiles'));
-    }
-  }
-  if (stripEf) {
-    const afRef = doc.catalog.get(PDFName.of('AF'));
-    if (afRef instanceof PDFRef) doc.context.delete(afRef);
-    doc.catalog.delete(PDFName.of('AF'));
-  }
-
-  if (options.stripForms) {
-    const acroRef = doc.catalog.get(PDFName.of('AcroForm'));
-    if (acroRef instanceof PDFRef) doc.context.delete(acroRef);
-    doc.catalog.delete(PDFName.of('AcroForm'));
-  }
-
-  const dangerousActionTypes = new Set<string>([
-    ...(stripJs ? ['JavaScript'] : []),
-    ...(stripExt ? ['Launch', 'URI', 'GoToR', 'GoToE', 'SubmitForm', 'ImportData', 'ResetForm'] : []),
-  ]);
-
-  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFDict) {
-      const sName = obj.lookup(PDFName.of('S'));
-      const sText = sName instanceof PDFName ? sName.decodeText() : '';
-      if (dangerousActionTypes.has(sText)) {
-        for (const k of ['JS', 'JavaScript', 'F', 'Win', 'Mac', 'Unix', 'URI', 'Next', 'S', 'Type']) {
-          const v = obj.get(PDFName.of(k));
-          if (v instanceof PDFRef) doc.context.delete(v);
-          obj.delete(PDFName.of(k));
-        }
-        doc.context.delete(ref);
-        continue;
-      }
-      if (stripJs) {
-        for (const k of ['JS', 'JavaScript', 'AA', 'OpenAction']) {
-          const v = obj.get(PDFName.of(k));
-          if (v instanceof PDFRef) doc.context.delete(v);
-          obj.delete(PDFName.of(k));
-        }
-      }
-      if (stripEf && obj.lookup(PDFName.of('Type')) === PDFName.of('Filespec')) {
-        const ef = obj.lookup(PDFName.of('EF'));
-        if (ef instanceof PDFDict) {
-          for (const [, fRef] of ef.entries()) {
-            if (fRef instanceof PDFRef) doc.context.delete(fRef);
-          }
-        }
-        doc.context.delete(ref);
-      }
-    }
-  }
-
-  for (const page of doc.getPages()) {
-    if (stripJs) {
-      const aa = page.node.get(PDFName.of('AA'));
-      if (aa instanceof PDFRef) doc.context.delete(aa);
-      page.node.delete(PDFName.of('AA'));
-    }
-    const annots = page.node.lookup(PDFName.of('Annots'));
-    if (annots && 'asArray' in annots && typeof annots.asArray === 'function') {
-      const kept: unknown[] = [];
-      for (const aRef of annots.asArray()) {
-        const dict = doc.context.lookup(aRef as never);
-        if (!(dict instanceof PDFDict)) {
-          if (aRef instanceof PDFRef) doc.context.delete(aRef);
-          continue;
-        }
-        const st = dict.lookup(PDFName.of('Subtype'));
-        const stText = st instanceof PDFName ? st.decodeText() : '';
-        const shouldRemove =
-          (stripEf && stText === 'FileAttachment') ||
-          (options.stripForms && stText === 'Widget') ||
-          (options.stripAnnotations !== false && stText !== 'Widget' && !(stText === 'Link' && !stripExt)) ||
-          (stripExt && stText === 'Link');
-        if (shouldRemove) {
-          if (aRef instanceof PDFRef) doc.context.delete(aRef);
-        } else {
-          if (stripJs) {
-            dict.delete(PDFName.of('AA'));
-          }
-          kept.push(aRef);
-        }
-      }
-      if (kept.length === 0) page.node.delete(PDFName.of('Annots'));
-      else page.node.set(PDFName.of('Annots'), doc.context.obj(kept as never[]));
-    }
-  }
-
-  const rawSaved = await doc.save({ useObjectStreams: true, updateFieldAppearances: false });
-  const bytes = await purgeOrphanObjectsWithQpdf(rawSaved);
-  onProgress?.(100);
+  onProgress?.(90, 'Purging orphaned objects in QPDF…');
+  const bytes = await purgeOrphanObjectsWithQpdf(new Uint8Array(structRes.savedBytes));
+  onProgress?.(100, 'Complete');
   return makeResult(bytes, `${stem}-sanitized.pdf`, 'application/pdf', t0, {
-    pageCount: doc.getPageCount(),
+    pageCount: structRes.pageCount,
     summary: 'Deep-sanitized metadata, scripts, actions, attachments, and orphaned objects',
   });
 }
@@ -2048,214 +1850,72 @@ export async function compressPdfSmart(
     allowLarger?: boolean;
     invertColors?: boolean;
   },
-  onProgress?: (pct: number) => void,
+  onProgress?: (pct: number, status?: string) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
   const t0 = performance.now();
   await assertValidPdfFile(file);
-  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  onProgress?.(4, 'Reading PDF bytes…');
+  const rawBuf = await file.arrayBuffer();
+  const rawBytes = new Uint8Array(rawBuf);
   const stem = sanitizeFilenameStem(file.name, 'document');
 
   let candidateBytes: Uint8Array;
   let pageCount = 0;
 
   if (options.mode === 'lossless') {
-    onProgress?.(25);
+    onProgress?.(14, 'Running QPDF lossless object-stream compression…');
     try {
       candidateBytes = await compressLosslessWithQpdf(rawBytes);
-      const doc = await PDFDocument.load(candidateBytes, { ignoreEncryption: true });
-      pageCount = doc.getPageCount();
+      onProgress?.(86, 'Verifying compressed PDF pages…');
+      if (canUsePdfWorker()) {
+        const countBuf = candidateBytes.slice().buffer;
+        const info = await getPdfWorkerClient().call<Record<string, unknown>, { pageCount: number }>(
+          'countPages',
+          { bytes: countBuf },
+          { transfer: [countBuf], signal }
+        );
+        pageCount = info.pageCount;
+      } else {
+        const doc = await PDFDocument.load(candidateBytes, { ignoreEncryption: true });
+        pageCount = doc.getPageCount();
+      }
     } catch (err) {
       throw classifyPdfError(err, file.name);
     }
-    onProgress?.(95);
-  } else if (options.mode === 'strip-images') {
-    let doc: PDFDocument;
-    try {
-      doc = await PDFDocument.load(rawBytes);
-    } catch (err) {
-      throw classifyPdfError(err, file.name);
-    }
-    pageCount = doc.getPageCount();
-    const visitedForms = new Set<PDFDict>();
+    onProgress?.(98, 'Finalizing lossless output…');
+  } else if (options.mode === 'strip-images' || options.mode === 'balanced' || options.mode === 'less') {
+    const workerBuf = rawBuf.slice(0);
+    const structRes = canUsePdfWorker()
+      ? await getPdfWorkerClient().call<Record<string, unknown>, { savedBytes: ArrayBuffer; pageCount: number }>(
+          'compressStruct',
+          {
+            bytes: workerBuf,
+            fileName: file.name,
+            options: {
+              mode: options.mode,
+              quality: options.quality,
+              targetDpi: options.targetDpi,
+            },
+          },
+          { transfer: [workerBuf], onProgress, signal }
+        )
+      : await compressPdfStructOp(
+          workerBuf,
+          file.name,
+          { mode: options.mode, quality: options.quality, targetDpi: options.targetDpi },
+          onProgress
+        );
 
-    const stripXObjectsFromResources = (res: PDFDict): string[] => {
-      const removedNames: string[] = [];
-      const xObj = res.lookupMaybe(PDFName.of('XObject'), PDFDict);
-      if (!xObj) return removedNames;
-
-      for (const [key, val] of xObj.entries()) {
-        const target = doc.context.lookup(val);
-        if (target instanceof PDFRawStream || target instanceof PDFStream) {
-          const subtype = target.dict.lookup(PDFName.of('Subtype'));
-          if (subtype === PDFName.of('Image')) {
-            removedNames.push(key.decodeText());
-            xObj.delete(key);
-          } else if (subtype === PDFName.of('Form') && !visitedForms.has(target.dict)) {
-            visitedForms.add(target.dict);
-            const formRes = target.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
-            if (formRes) {
-              const nestedRemoved = stripXObjectsFromResources(formRes);
-              if (nestedRemoved.length > 0 && target instanceof PDFRawStream && val instanceof PDFRef) {
-                try {
-                  const decoded = new TextDecoder('latin1').decode(decodePDFRawStream(target).decode());
-                  let cleaned = decoded;
-                  for (const name of nestedRemoved) {
-                    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                    cleaned = cleaned.replace(new RegExp(`/${escaped}\\s+Do\\b`, 'g'), '');
-                  }
-                  const replacement = doc.context.flateStream(cleaned, {
-                    Type: 'XObject',
-                    Subtype: 'Form',
-                    BBox: target.dict.lookup(PDFName.of('BBox')) || [0, 0, 1, 1],
-                    Resources: formRes,
-                  });
-                  doc.context.assign(val, replacement);
-                } catch {
-                  // Keep form stream if filter is non-standard
-                }
-              }
-            }
-          }
-        }
-      }
-      return removedNames;
-    };
-
-    const pages = doc.getPages();
-    for (let i = 0; i < pages.length; i += 1) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const page = pages[i];
-      const res = page.node.Resources();
-      if (res) {
-        const removedNames = stripXObjectsFromResources(res);
-        if (removedNames.length > 0) {
-          const contentsObj = page.node.Contents();
-          const streamRefs: PDFRef[] = [];
-          if (contentsObj instanceof PDFArray) {
-            for (let k = 0; k < contentsObj.size(); k += 1) {
-              const item = contentsObj.get(k);
-              if (item instanceof PDFRef) streamRefs.push(item);
-            }
-          } else {
-            const rawRef = page.node.get(PDFName.of('Contents'));
-            if (rawRef instanceof PDFRef) streamRefs.push(rawRef);
-          }
-          for (const sRef of streamRefs) {
-            const stream = doc.context.lookup(sRef);
-            if (!(stream instanceof PDFRawStream)) continue;
-            try {
-              const decoded = new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode());
-              let cleaned = decoded;
-              for (const name of removedNames) {
-                const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                cleaned = cleaned.replace(new RegExp(`/${escaped}\\s+Do\\b`, 'g'), '');
-              }
-              if (cleaned !== decoded) {
-                doc.context.assign(sRef, doc.context.flateStream(cleaned));
-              }
-            } catch {
-              // Keep content stream if unsupported filter
-            }
-          }
-        }
-      }
-      onProgress?.(Math.min(60, Math.round(((i + 1) / Math.max(1, pages.length)) * 60)));
-    }
-
-    for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
-      if (obj instanceof PDFRawStream && obj.dict.lookup(PDFName.of('Subtype')) === PDFName.of('Image')) {
-        const smask = obj.dict.get(PDFName.of('SMask'));
-        const mask = obj.dict.get(PDFName.of('Mask'));
-        doc.context.delete(ref);
-        if (smask instanceof PDFRef) doc.context.delete(smask);
-        if (mask instanceof PDFRef) doc.context.delete(mask);
-      }
-    }
-
-    const saved = await doc.save({ useObjectStreams: true });
-    onProgress?.(85);
+    pageCount = structRes.pageCount;
+    const saved = new Uint8Array(structRes.savedBytes);
+    onProgress?.(88, 'Running final QPDF stream polish…');
     try {
       candidateBytes = await compressLosslessWithQpdf(saved);
     } catch {
       candidateBytes = saved;
     }
-    onProgress?.(95);
-  } else if (options.mode === 'balanced' || options.mode === 'less') {
-    let doc: PDFDocument;
-    try {
-      doc = await PDFDocument.load(rawBytes);
-    } catch (err) {
-      throw classifyPdfError(err, file.name);
-    }
-    pageCount = doc.getPageCount();
-    const effectiveDpi = options.mode === 'less' ? Math.max(200, options.targetDpi) : options.targetDpi;
-    const effectiveQuality = options.mode === 'less' ? Math.max(0.88, options.quality) : options.quality;
-    const scale = Math.min(1, effectiveDpi / 150);
-    const objs = doc.context.enumerateIndirectObjects();
-    let idx = 0;
-
-    for (const [, obj] of objs) {
-      idx += 1;
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (!(obj instanceof PDFRawStream)) continue;
-      const dict = obj.dict;
-      if (dict.lookup(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
-      if (dict.has(PDFName.of('SMask')) || dict.has(PDFName.of('Mask'))) continue;
-
-      const width = Number(dict.lookup(PDFName.of('Width'))?.toString() || 0);
-      const height = Number(dict.lookup(PDFName.of('Height'))?.toString() || 0);
-      if (width < 120 || height < 120) continue;
-
-      const filterStr = dict.lookup(PDFName.of('Filter'))?.toString() || '';
-      if (!filterStr.includes('DCTDecode') || filterStr.includes('[')) continue;
-
-      const origContents = obj.getContents();
-      try {
-        const srcCopy = new Uint8Array(origContents.length);
-        srcCopy.set(origContents);
-        const srcBlob = new Blob([srcCopy], { type: 'image/jpeg' });
-        const bmp = await createImageBitmap(srcBlob);
-        const tw = Math.max(64, Math.round(bmp.width * scale));
-        const th = Math.max(64, Math.round(bmp.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = tw;
-        canvas.height = th;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(bmp, 0, 0, tw, th);
-          const reBlob = await new Promise<Blob | null>((r) =>
-            canvas.toBlob(r, 'image/jpeg', effectiveQuality)
-          );
-          if (reBlob && reBlob.size < origContents.length) {
-            const nextBytes = new Uint8Array(await reBlob.arrayBuffer());
-            dict.set(PDFName.of('Width'), doc.context.obj(tw));
-            dict.set(PDFName.of('Height'), doc.context.obj(th));
-            dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
-            dict.set(PDFName.of('BitsPerComponent'), doc.context.obj(8));
-            dict.delete(PDFName.of('Decode'));
-            dict.delete(PDFName.of('DecodeParms'));
-            dict.set(PDFName.of('Length'), doc.context.obj(nextBytes.length));
-            (obj as unknown as { contents: Uint8Array }).contents = nextBytes;
-          }
-        }
-        bmp.close();
-        canvas.width = 0;
-        canvas.height = 0;
-      } catch {
-        // Leave unsupported image untouched
-      }
-      if (idx % 10 === 0) onProgress?.(Math.min(75, Math.round((idx / objs.length) * 75)));
-    }
-
-    const saved = await doc.save({ useObjectStreams: true });
-    onProgress?.(85);
-    try {
-      candidateBytes = await compressLosslessWithQpdf(saved);
-    } catch {
-      candidateBytes = saved;
-    }
-    onProgress?.(95);
+    onProgress?.(98, 'Finalizing compressed PDF…');
   } else {
     const pdf = await loadPdfJsDocument(rawBytes);
     pageCount = pdf.numPages;
@@ -2286,15 +1946,16 @@ export async function compressPdfSmart(
         const img = await out.embedJpg(await blob.arrayBuffer());
         const p = out.addPage([vp.width, vp.height]);
         p.drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height });
-        onProgress?.(Math.round((i / pdf.numPages) * 92));
+        onProgress?.(Math.round((i / pdf.numPages) * 90), `Compressing page ${i} of ${pdf.numPages}…`);
       }
+      onProgress?.(94, 'Writing compressed PDF…');
       candidateBytes = await out.save({ useObjectStreams: true });
     } finally {
       await pdf.destroy().catch(() => {});
     }
   }
 
-  onProgress?.(100);
+  onProgress?.(100, 'Complete');
   if (!options.allowLarger && candidateBytes.length >= file.size) {
     return makeResult(rawBytes, file.name, 'application/pdf', t0, {
       pageCount,

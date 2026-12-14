@@ -239,14 +239,14 @@ const CONVERSION_PAIRS: Record<string, ConversionDefinition> = {
     slug: 'av1-to-mp4',
     title: 'AV1 to MP4 Video Converter Online — MUXARO',
     heading: 'AV1 to MP4 High-Compatibility Converter',
-    subheading: 'Convert next-generation AV1 video files into standard H.264 or HEVC MP4 for seamless playback on any device.',
-    description: 'Convert AV1 video to MP4 online. Fast GPU-accelerated transcoding for next-gen media up to 4 GB with zero ads.',
+    subheading: 'Convert modern AV1 video files into standard MP4 for smooth playback on any device.',
+    description: 'Convert AV1 video to MP4 online. Fast conversion for modern video up to 4 GB with zero ads.',
     sourceFormat: 'AV1 Codec',
     targetFormat: 'MP4 (H.264 / HEVC)',
     isAudio: false,
     isStreamCopyEligible: false,
     primaryKeyword: 'av1 to mp4 converter',
-    answerBlock: 'MUXARO decodes next-generation AV1 video streams and transcodes them into standard H.264 or HEVC MP4 containers. This eliminates playback stutter on devices lacking dedicated AV1 hardware decoders, supporting up to 4 GB files with zero ads and an automatic 60-minute purge.',
+    answerBlock: 'MUXARO decodes modern AV1 video files and converts them into standard MP4 video. This prevents playback stutter on phones, TVs, and computers without hardware AV1 support, supporting up to 4 GB files with zero ads and automatic 60-minute deletion.',
     steps: [
       { name: 'Upload AV1 File', text: 'Provide your AV1 container or streaming link.' },
       { name: 'Select Target MP4 Codec', text: 'Choose standard H.264 for maximum compatibility or HEVC for high compression.' },
@@ -409,18 +409,18 @@ export default async function ConversionPairPage({ params }: Props) {
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8">
           <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-content-secondary mb-6">
             <Link href="/" className="hover:text-brand transition-colors font-medium">Home</Link>
-            <ChevronRight className="w-4 h-4 text-content-muted" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
             <Link href="/tools/media-converter" className="hover:text-brand transition-colors font-medium">Tools</Link>
-            <ChevronRight className="w-4 h-4 text-content-muted" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
             <span className="text-content font-medium">{item.sourceFormat} to {item.targetFormat}</span>
           </nav>
 
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-line text-xs font-semibold text-brand mb-4">
               <Zap className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-              <span>{item.isStreamCopyEligible ? 'Stream-Copy Remuxing Supported (< 3s)' : 'High-Speed Cloud Encoding'}</span>
+              <span>{item.isStreamCopyEligible ? 'Fast Instant Remux (< 3s)' : 'High-Speed Conversion'}</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-content tracking-tight leading-tight">
+            <h1 className="font-serif text-4xl font-normal leading-[1.08] tracking-[-0.035em] text-content text-balance sm:text-5xl lg:text-6xl">
               {item.heading}
             </h1>
             <p className="text-base sm:text-lg text-content-secondary mt-4 leading-relaxed">
@@ -439,7 +439,7 @@ export default async function ConversionPairPage({ params }: Props) {
               </div>
               <Link
                 href="/tools/media-converter"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-brand text-white font-medium hover:opacity-95 transition-opacity shadow-sm"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-brand text-brand-fg font-medium hover:opacity-95 transition-opacity shadow-sm"
               >
                 <span>Open {item.sourceFormat} Converter</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -451,9 +451,9 @@ export default async function ConversionPairPage({ params }: Props) {
 
       {/* Main Content Area */}
       <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16 space-y-14">
-        {/* LLM Authoritative Answer Block */}
+        {/* Quick Overview */}
         <section className="muxaro-card p-6 sm:p-8 border-l-4 border-l-brand">
-          <div className="text-xs font-semibold uppercase tracking-wider text-brand mb-2">Technical Definition & Summary</div>
+          <div className="text-xs font-semibold text-brand mb-2">Overview</div>
           <p className="text-sm sm:text-base text-content leading-relaxed font-medium">
             {item.answerBlock}
           </p>

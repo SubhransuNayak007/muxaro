@@ -696,6 +696,7 @@ export async function safeFetch(
     body?: string | Buffer;
     timeoutMs?: number;
     maxRedirects?: number;
+    maxResponseBytes?: number;
     guardOptions?: SsrfGuardOptions;
   } = {}
 ): Promise<{
@@ -732,6 +733,7 @@ export async function safeFetch(
       data: Buffer;
     }>((resolve, reject) => {
       const requestLib = isHttps ? https : http;
+      const maxResponseBytes = fetchOptions.maxResponseBytes;
 
       const reqOptions: https.RequestOptions = {
         method: fetchOptions.method ?? 'GET',
@@ -752,14 +754,38 @@ export async function safeFetch(
 
       const req = requestLib.request(reqOptions, res => {
         const chunks: Buffer[] = [];
-        res.on('data', chunk => chunks.push(Buffer.from(chunk)));
+        let totalBytes = 0;
+        let rejected = false;
+        const contentLength = Number(res.headers['content-length'] || 0);
+        if (maxResponseBytes && contentLength > maxResponseBytes) {
+          rejected = true;
+          res.destroy();
+          reject(new Error(`Response exceeds the ${maxResponseBytes}-byte limit`));
+          return;
+        }
+        res.on('data', chunk => {
+          if (rejected) return;
+          const bytes = Buffer.from(chunk);
+          totalBytes += bytes.byteLength;
+          if (maxResponseBytes && totalBytes > maxResponseBytes) {
+            rejected = true;
+            res.destroy();
+            reject(new Error(`Response exceeds the ${maxResponseBytes}-byte limit`));
+            return;
+          }
+          chunks.push(bytes);
+        });
         res.on('end', () => {
+          if (rejected) return;
           resolve({
             statusCode: res.statusCode ?? 200,
             statusMessage: res.statusMessage ?? 'OK',
             headers: res.headers,
             data: Buffer.concat(chunks)
           });
+        });
+        res.on('error', err => {
+          if (!rejected) reject(err);
         });
       });
 

@@ -39,6 +39,11 @@ export interface MediaManifest {
   rightsNote: string;
   directStreamUrl?: string;
   clientUserAgent?: string;
+  capabilities?: {
+    nativeMux?: boolean;
+    isServerless?: boolean;
+    cobalt?: boolean;
+  };
   isCarousel?: boolean;
   items?: Array<{
     id: string;

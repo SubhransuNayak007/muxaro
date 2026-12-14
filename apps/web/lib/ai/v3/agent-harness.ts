@@ -51,10 +51,59 @@ export interface HarnessTelemetrySummary {
   qualityScore: number;
   stagnationBlockedCount: number;
   checkpointId: string;
+  metrics?: {
+    elapsedMs: number;
+    modelTurns: number;
+    modelTurnMs: number;
+    toolCalls: number;
+    toolExecutionMs: number;
+    timeoutCount: number;
+  };
 }
 
 const CHECKPOINT_STORAGE_KEY = 'muxaro_agent_checkpoints_v1';
 const MAX_CHECKPOINTS = 20;
+
+const FILE_OPERATION_PATTERN =
+  /\b(compress|convert|merge|split|rotate|redact|sign|protect|watermark|extract|create|generate|export|save|transcribe|caption|trim|crop|resize|reorder|repair|ocr|scan|clean|enhance|summari[sz]e|review|analy[sz]e|calculate|inspect|compare|identify|find|remove|delete|sanitize|optimi[sz]e|encrypt|decrypt|fill|flatten)\b/i;
+
+const COMPLETION_CLAIM_PATTERN =
+  /\b(done|completed|created|converted|compressed|merged|exported|saved|generated|redacted|signed|extracted|transcribed|repaired|updated successfully|here(?:'s| is) (?:the|your))\b/i;
+
+export function requiresVerifiedFileOperation(userInput: string, fileNames: string[] = []): boolean {
+  return fileNames.length > 0 && FILE_OPERATION_PATTERN.test(userInput);
+}
+
+export function hasVerifiedFileOperationEvidence(params: {
+  userInput: string;
+  events: AgentEvent[];
+  verifications: HarnessVerificationRecord[];
+}): boolean {
+  const transformIntent =
+    /\b(compress|convert|merge|split|rotate|redact|sign|protect|watermark|create|generate|export|save|transcribe|caption|trim|crop|resize|reorder|repair|scan|clean|enhance|remove|delete|sanitize|optimi[sz]e|encrypt|decrypt|fill|flatten)\b/i.test(
+      params.userInput
+    );
+  const allowedTools = transformIntent
+    ? new Set([
+        'run_pdf_tool',
+        'run_media_tool',
+        'convert_document_to_pdf',
+        'compress_document',
+        'python_exec',
+        'run_utility_tool',
+      ])
+    : new Set(['query_workspace_docs', 'run_pdf_tool', 'python_exec', 'run_utility_tool']);
+
+  return params.events.some(
+    (event) =>
+      event.kind === 'tool_result' &&
+      event.ok &&
+      allowedTools.has(event.toolName) &&
+      params.verifications.some(
+        (verification) => verification.checkName === event.toolName && verification.passed
+      )
+  );
+}
 
 export function deriveInitialPlanChecklist(
   userInput: string,
@@ -191,6 +240,7 @@ export function evaluateFinalResponseQuality(params: {
   finalText: string;
   events: AgentEvent[];
   verifications: HarnessVerificationRecord[];
+  fileNames?: string[];
 }): { passed: boolean; score: number; issues: string[] } {
   const issues: string[] = [];
   const text = params.finalText.trim();
@@ -201,6 +251,20 @@ export function evaluateFinalResponseQuality(params: {
 
   const failedChecks = params.verifications.filter((v) => !v.passed);
   const passedChecks = params.verifications.filter((v) => v.passed);
+  const needsFileEvidence = requiresVerifiedFileOperation(params.userInput, params.fileNames);
+  const hasSuccessfulToolResult = hasVerifiedFileOperationEvidence({
+    userInput: params.userInput,
+    events: params.events,
+    verifications: params.verifications,
+  });
+
+  if (
+    needsFileEvidence &&
+    !hasSuccessfulToolResult &&
+    COMPLETION_CLAIM_PATTERN.test(text)
+  ) {
+    issues.push('The response claims a file operation finished, but no tool returned a successful result.');
+  }
 
   if (failedChecks.length > 0 && passedChecks.length === 0) {
     // Only flag as quality issue when every tool failed and response claims fake success

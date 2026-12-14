@@ -33,6 +33,7 @@ import TurnstileChallenge from '@/components/TurnstileChallenge';
 import CommandPreviewDrawer from './CommandPreviewDrawer';
 import UnifiedToolWorkspace from '@/components/studio/UnifiedToolWorkspace';
 import WorkspaceResultCard from '@/components/studio/WorkspaceResultCard';
+import HonestProgressCard from '@/components/studio/HonestProgressCard';
 import { DooFolderIcon } from '@/components/icons/DooIcons';
 
 const LOCAL_VIDEO_CHAIN_TARGETS = [
@@ -137,6 +138,8 @@ export default function StudioToolShell({
   const [isUploading, setIsUploading] = useState(false);
 
   const [localProgressPct, setLocalProgressPct] = useState<number | null>(null);
+  const [localProgressStartedMs, setLocalProgressStartedMs] = useState<number>(0);
+  const [localLastActivityMs, setLocalLastActivityMs] = useState<number>(0);
   const [localResult, setLocalResult] = useState<LocalProcessResult | null>(null);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const localAbortRef = useRef<AbortController | null>(null);
@@ -162,14 +165,38 @@ export default function StudioToolShell({
   const pathname = usePathname();
   const { artifact, setArtifactFromBlob, setArtifactFromFile } = useOpenedArtifact();
   const dismissedArtifactIdRef = useRef<string | null>(null);
+  const filePreviewUrlRef = useRef<string | null>(null);
+  const localResultUrlRef = useRef<string | null>(null);
+  const probeGenRef = useRef(0);
+
+  useEffect(() => {
+    const prev = filePreviewUrlRef.current;
+    if (prev && prev !== filePreviewUrl && prev.startsWith('blob:')) {
+      URL.revokeObjectURL(prev);
+    }
+    filePreviewUrlRef.current = filePreviewUrl;
+  }, [filePreviewUrl]);
+
+  useEffect(() => {
+    const nextUrl = localResult?.url || null;
+    const prev = localResultUrlRef.current;
+    if (prev && prev !== nextUrl && prev.startsWith('blob:')) {
+      URL.revokeObjectURL(prev);
+    }
+    localResultUrlRef.current = nextUrl;
+  }, [localResult?.url]);
 
   useEffect(() => {
     return () => {
-      if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
-      if (localResult?.url) URL.revokeObjectURL(localResult.url);
+      if (filePreviewUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(filePreviewUrlRef.current);
+      }
+      if (localResultUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(localResultUrlRef.current);
+      }
       localAbortRef.current?.abort();
     };
-  }, [filePreviewUrl, localResult?.url]);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -276,10 +303,10 @@ export default function StudioToolShell({
       }
     } catch {}
 
-    if (filePreviewUrl) {
+    if (filePreviewUrl && filePreviewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(filePreviewUrl);
-      setFilePreviewUrl(null);
     }
+    setFilePreviewUrl(null);
     setProbedInfo(null);
     onMediaLoaded?.(null);
 
@@ -295,9 +322,24 @@ export default function StudioToolShell({
       setArtifactFromFile(file, isLikelyAudio ? 'audio' : 'video', pathname);
     }
 
+    const probeGen = ++probeGenRef.current;
     const probeEl = document.createElement(isLikelyAudio ? 'audio' : 'video');
     probeEl.preload = 'metadata';
+    const cleanupProbeEl = () => {
+      probeEl.onloadedmetadata = null;
+      probeEl.onseeked = null;
+      probeEl.onerror = null;
+      try {
+        probeEl.removeAttribute('src');
+        probeEl.load();
+      } catch {}
+    };
+    probeEl.onerror = cleanupProbeEl;
     probeEl.onloadedmetadata = () => {
+      if (probeGen !== probeGenRef.current) {
+        cleanupProbeEl();
+        return;
+      }
       const vw = probeEl instanceof HTMLVideoElement ? probeEl.videoWidth || 0 : 0;
       const vh = probeEl instanceof HTMLVideoElement ? probeEl.videoHeight || 0 : 0;
       const info: ProbedLocalMedia = {
@@ -316,6 +358,7 @@ export default function StudioToolShell({
           probeEl.currentTime = Math.min(0.25, info.durationSec * 0.1);
           probeEl.onseeked = () => {
             try {
+              if (probeGen !== probeGenRef.current) return;
               const canvas = document.createElement('canvas');
               canvas.width = Math.min(320, vw);
               canvas.height = Math.max(1, Math.round((canvas.width / vw) * vh));
@@ -324,9 +367,17 @@ export default function StudioToolShell({
                 ctx.drawImage(probeEl, 0, 0, canvas.width, canvas.height);
                 setVideoPosterUrl(canvas.toDataURL('image/jpeg', 0.72));
               }
-            } catch {}
+              canvas.width = 0;
+              canvas.height = 0;
+            } catch {} finally {
+              cleanupProbeEl();
+            }
           };
-        } catch {}
+        } catch {
+          cleanupProbeEl();
+        }
+      } else {
+        cleanupProbeEl();
       }
     };
     probeEl.src = objUrl;
@@ -389,11 +440,23 @@ export default function StudioToolShell({
 
     if (qualifiesForTier1 && effectiveLocalRunner) {
       setSubmitting(true);
-      setLocalProgressPct(5);
+      const now = Date.now();
+      setLocalProgressStartedMs(now);
+      setLocalLastActivityMs(now);
+      setLocalProgressPct(1);
       const ctrl = new AbortController();
       localAbortRef.current = ctrl;
       try {
-        const res = await effectiveLocalRunner(selectedFile, (pct) => setLocalProgressPct(pct), ctrl.signal);
+        const res = await effectiveLocalRunner(
+          selectedFile,
+          (pct) => {
+            setLocalLastActivityMs(Date.now());
+            setLocalProgressPct((prev) =>
+              Math.max(prev ?? 1, Math.min(100, Math.round(pct)))
+            );
+          },
+          ctrl.signal
+        );
         if (res) {
           setLocalResult(res);
           if (res.blob) {
@@ -404,7 +467,7 @@ export default function StudioToolShell({
             fileName: res.filename,
             toolName: title,
             toolHref: pathname || '/tools',
-            domain: 'video',
+            domain: res.mimeType?.startsWith('audio/') ? 'audio' : 'video',
             mimeType: res.mimeType || 'application/octet-stream',
             sizeBytes: res.sizeBytes || res.blob?.size || 0,
             blob: res.blob,
@@ -505,13 +568,13 @@ export default function StudioToolShell({
   const needsCaptcha = clientMounted && !qualifiesForTier1 && !isNativeApp;
 
   const statusLabel = isNativeApp
-    ? 'On-Device Local Engine'
+    ? 'On your device'
     : qualifiesForTier1
-    ? 'Browser Local, Instant'
+    ? 'On your device'
     : executionNote ||
       (executionMode === 'hybrid'
-        ? 'Hybrid: Local <= 350 MB / Cloud FFmpeg 8'
-        : 'Cloud FFmpeg 8 (60m auto-delete)');
+        ? 'Device / Cloud'
+        : 'Cloud helper');
 
   const statusTone = isNativeApp || qualifiesForTier1
     ? 'local'
@@ -537,7 +600,7 @@ export default function StudioToolShell({
       title={title}
       description={description}
       backHref="/tools?section=video"
-      backLabel="All Studio Tools"
+      backLabel="Tools"
       badgeText={badgeText}
       statusLabel={statusLabel}
       statusTone={statusTone}
@@ -548,7 +611,7 @@ export default function StudioToolShell({
         <WorkspaceResultCard
           fileName={localResult.filename}
           sizeBytes={localResult.sizeBytes}
-          statusLabel="100% Offline (WASM)"
+          statusLabel="On your device"
           editableName={false}
           onDownload={() => {
             if (isNativeAppRuntime()) {
@@ -583,29 +646,28 @@ export default function StudioToolShell({
           }
         />
       ) : !activeJob ? (
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
           {/* Source Selector Card */}
-          <div className="ios-glass-card rounded-[22px] p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs font-semibold text-content">Input source</span>
-              <div className="inline-flex rounded-full border border-black/[0.06] dark:border-white/[0.09] bg-black/[0.04] dark:bg-white/[0.06] p-1 gap-1">
+          <section aria-label="Choose a file or link" className="rounded-[20px] sm:rounded-[24px] border border-line bg-surface p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-full border border-line bg-surface-elevated/65 p-1 gap-1">
                 {chainedJobId && (
                   <button
                     type="button"
                     onClick={() => setInputMode('chain')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                    className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                       inputMode === 'chain'
                         ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
                         : 'text-content-secondary hover:text-content'
                     }`}
                   >
-                    Chained output
+                    Previous output
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setInputMode('file')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     inputMode === 'file'
                       ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
                       : 'text-content-secondary hover:text-content'
@@ -617,7 +679,7 @@ export default function StudioToolShell({
                 <button
                   type="button"
                   onClick={() => setInputMode('url')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     inputMode === 'url'
                       ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
                       : 'text-content-secondary hover:text-content'
@@ -630,15 +692,12 @@ export default function StudioToolShell({
             </div>
 
             {inputMode === 'chain' && chainedJobId && (
-              <div className="p-3.5 rounded-xl border border-success/30 bg-success-bg flex items-center justify-between gap-3 text-xs">
+              <div className="p-3.5 rounded-2xl border border-success/25 bg-success-bg flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
                   <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="font-semibold text-content truncate">
-                      Chained from {chainedTitle || `job ${chainedJobId}`}
-                    </p>
-                    <p className="text-content-secondary">
-                      Piped directly on server: zero download or re-upload needed.
+                      From {chainedTitle || `previous step`}
                     </p>
                   </div>
                 </div>
@@ -647,7 +706,7 @@ export default function StudioToolShell({
                   onClick={() => setInputMode('file')}
                   className="text-xs font-medium text-content-secondary hover:text-content underline shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
                 >
-                  Switch source
+                  Switch
                 </button>
               </div>
             )}
@@ -679,20 +738,18 @@ export default function StudioToolShell({
                         e.currentTarget.classList.remove('ios-dropzone-active');
                         handleFileSelect(e.dataTransfer.files?.[0]);
                       }}
-                      className="ios-dropzone w-full py-9 px-5 rounded-[22px] flex flex-col items-center justify-center gap-2.5 text-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      className="ios-dropzone w-full min-h-32 sm:min-h-40 py-6 sm:py-8 px-4 sm:px-5 rounded-[20px] sm:rounded-[22px] flex flex-col items-center justify-center gap-2 text-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
-                      <span className="ios-glass-pill w-12 h-12 rounded-[15px] flex items-center justify-center text-brand group-hover:scale-105 transition-transform">
-                        <DooFolderIcon className="w-6 h-6" />
+                      <span className="ios-glass-pill w-10 h-10 sm:w-12 sm:h-12 rounded-[14px] border border-brand/15 bg-brand/5 flex items-center justify-center text-brand group-hover:scale-105 transition-transform">
+                        <DooFolderIcon className="w-5 h-5 sm:w-6 sm:h-6" />
                       </span>
                       <span className="text-sm font-semibold text-content whitespace-nowrap">
-                        Drop or select media
+                        Drop or choose a file
                       </span>
                       <span className="text-xs text-content-secondary max-w-md">
-                        {isNativeApp
-                          ? 'Processed locally on your device via bundled FFmpeg engine.'
-                          : localRunner
-                          ? 'Files up to 350 MB run locally when supported; larger files stream via Cloud (60m auto-delete).'
-                          : 'Resumable chunked upload, auto-deleted after 60 minutes.'}
+                        {isNativeApp || localRunner
+                          ? 'Runs on your device'
+                          : 'Fast private upload'}
                       </span>
                     </button>
                     {isNativeApp && (
@@ -703,7 +760,7 @@ export default function StudioToolShell({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="p-3.5 rounded-xl border border-line bg-surface-elevated flex items-center justify-between gap-3">
+                    <div className="p-4 rounded-2xl border border-line bg-surface-elevated/55 flex items-center justify-between gap-3">
                       <div className="min-w-0 flex items-center gap-2.5">
                         {isUploading ? (
                           <Loader2 className="w-4 h-4 animate-spin text-content shrink-0" aria-hidden="true" />
@@ -724,11 +781,11 @@ export default function StudioToolShell({
                               {isUploading
                                 ? `Uploading (${uploadStats?.percent ?? 0}%)…`
                                 : qualifiesForTier1
-                                ? 'On-device instant mode ready'
+                                ? 'Ready on your device'
                                 : uploadedAssetId
                                 ? isDesktopExe
-                                  ? 'Ready for Native Multi-Core FFmpeg'
-                                  : 'Ready for Cloud FFmpeg 8'
+                                  ? 'Ready on desktop'
+                                  : 'Ready to process'
                                 : 'Preparing…'}
                             </span>
                           </div>
@@ -772,7 +829,7 @@ export default function StudioToolShell({
 
                     {/* Smart Mis-Drop Interception for audio-only files on video tools */}
                     {misDropAudioOnVideoTool && (
-                      <div className="p-4 rounded-xl border border-warning/35 bg-warning-bg space-y-2.5 text-xs">
+                      <div className="p-4 rounded-2xl border border-warning/35 bg-warning-bg space-y-2.5 text-xs">
                         <div className="flex items-start gap-2 text-content">
                           <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
                           <div>
@@ -818,19 +875,20 @@ export default function StudioToolShell({
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder="https://youtube.com/watch?v=... or direct .mp4 / .mp3 link"
-                  className="w-full px-4 py-3 rounded-xl border border-line bg-surface-elevated text-sm text-content placeholder:text-content-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="w-full px-4 py-3.5 rounded-2xl border border-line bg-surface text-sm text-content placeholder:text-content-secondary shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 />
               </div>
             )}
-          </div>
+          </section>
 
           {/* Tool-Specific Controls */}
-          <div className="muxaro-card p-5 sm:p-6 space-y-5">
+          <section aria-label="Tool options" className="rounded-[20px] sm:rounded-[24px] border border-line bg-surface p-3.5 sm:p-6 space-y-4 sm:space-y-5 shadow-sm">
             {children}
-          </div>
+          </section>
 
           <CommandPreviewDrawer
             command={previewCommand}
+            label="Advanced command"
             instantBadge={instantCommandBadge}
           />
 
@@ -844,17 +902,10 @@ export default function StudioToolShell({
               }}
               onReset={() => setCaptchaToken('')}
             />
-          ) : qualifiesForTier1 ? (
-            <div className="p-3.5 rounded-xl border border-success/25 bg-success-bg text-xs text-content-secondary flex items-center gap-2">
-              <Zap className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-              <span>
-                Running locally in your browser with zero server upload.
-              </span>
-            </div>
           ) : null}
 
           {localNotice && (
-            <div className="p-3 rounded-xl border border-line bg-surface-elevated text-xs text-content-secondary">
+            <div className="p-4 rounded-2xl border border-line bg-surface text-xs text-content-secondary">
               {localNotice}
             </div>
           )}
@@ -862,7 +913,7 @@ export default function StudioToolShell({
           {errorMessage && (
             <div
               role="alert"
-              className="p-4 rounded-xl bg-error-bg border border-error/30 text-error text-xs font-medium flex items-center gap-2"
+              className="p-4 rounded-2xl bg-error-bg border border-error/30 text-error text-xs font-medium flex items-center gap-2.5"
             >
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>
@@ -870,18 +921,14 @@ export default function StudioToolShell({
           )}
 
           {localProgressPct !== null && (
-            <div className="p-4 rounded-xl border border-line bg-surface-elevated space-y-2">
-              <div className="flex justify-between text-xs font-mono text-content">
-                <span>Processing locally in WebAssembly…</span>
-                <span className="tabular-nums">{localProgressPct}%</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-base overflow-hidden">
-                <div
-                  className="h-full bg-brand motion-safe:transition-transform motion-safe:duration-150 motion-reduce:transition-none origin-left"
-                  style={{ transform: `scaleX(${Math.max(0.05, Math.min(1, localProgressPct / 100))})` }}
-                />
-              </div>
-            </div>
+            <HonestProgressCard
+              percent={localProgressPct}
+              stageMessage="Working on your file locally…"
+              startedAtMs={localProgressStartedMs || undefined}
+              lastActivityAtMs={localLastActivityMs || undefined}
+              ariaLabel="Local processing progress"
+              onCancel={() => localAbortRef.current?.abort()}
+            />
           )}
 
           <button
@@ -894,19 +941,15 @@ export default function StudioToolShell({
               misDropAudioOnVideoTool ||
               (needsCaptcha && !captchaToken)
             }
-            className="w-full py-3.5 px-6 rounded-full bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="w-full min-h-12 py-3.5 px-6 rounded-2xl bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm shadow-brand disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                 <span>
                   {qualifiesForTier1
-                    ? isNativeApp
-                      ? 'Running locally on device…'
-                      : 'Running locally in browser…'
-                    : isDesktopExe
-                    ? 'Running Native Multi-Core FFmpeg…'
-                    : 'Starting Cloud FFmpeg 8…'}
+                    ? 'Working on your device…'
+                    : 'Finishing your file…'}
                 </span>
               </>
             ) : (

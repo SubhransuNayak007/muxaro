@@ -13,6 +13,7 @@ export interface DirectoryToolItem {
 
 export interface DirectoryGroup {
   id: string;
+  shortLabel?: string;
   title: string;
   subtitle: string;
   tools: DirectoryToolItem[];
@@ -66,8 +67,8 @@ export default function AllToolsDirectoryClient({
     filteredGroups.reduce((acc, g) => acc + g.tools.length, 0);
 
   return (
-    <div className="space-y-10">
-      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-4">
+    <div className="space-y-12">
+      <div className="rounded-[24px] border border-line bg-surface/90 p-4 sm:p-5 space-y-4 shadow-workbench">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search
@@ -94,15 +95,16 @@ export default function AllToolsDirectoryClient({
             )}
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-content-secondary">
-            <span className="font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-content-secondary">
+            <span role="status" aria-live="polite" className="rounded-full border border-line bg-surface-elevated px-2.5 py-1 font-mono tabular-nums text-content">
               Showing {matchedCount} of {totalCount}
             </span>
             <Link
               href="/tools"
-              className="font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+              className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 font-semibold text-brand transition-colors hover:border-brand/35 hover:bg-brand/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
-              Interactive Studio View ↗
+              <span>Interactive Studio View</span>
+              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -119,8 +121,8 @@ export default function AllToolsDirectoryClient({
             onClick={() => setActiveSuite('all')}
             className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
               activeSuite === 'all'
-                ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                : 'ios-glass-pill text-content-secondary hover:text-content'
+                ? 'bg-brand text-brand-fg shadow-sm'
+                : 'border border-line bg-surface-elevated text-content-secondary hover:border-line-hover hover:text-content'
             }`}
           >
             All ({totalCount})
@@ -132,8 +134,8 @@ export default function AllToolsDirectoryClient({
             onClick={() => setActiveSuite('platform')}
             className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
               activeSuite === 'platform'
-                ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                : 'ios-glass-pill text-content-secondary hover:text-content'
+                ? 'bg-brand text-brand-fg shadow-sm'
+                : 'border border-line bg-surface-elevated text-content-secondary hover:border-line-hover hover:text-content'
             }`}
           >
             Core &amp; AI ({platformTools.length})
@@ -147,11 +149,11 @@ export default function AllToolsDirectoryClient({
               onClick={() => setActiveSuite(g.id)}
               className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                 activeSuite === g.id
-                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                  : 'ios-glass-pill text-content-secondary hover:text-content'
+                  ? 'bg-brand text-brand-fg shadow-sm'
+                  : 'border border-line bg-surface-elevated text-content-secondary hover:border-line-hover hover:text-content'
               }`}
             >
-              {g.title.split(' ')[0]} ({g.tools.length})
+              {g.shortLabel || g.title.split(' ')[0].replace(/,$/, '')} ({g.tools.length})
             </button>
           ))}
         </div>
@@ -162,10 +164,10 @@ export default function AllToolsDirectoryClient({
           <div className="border-b border-line pb-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
             <div>
               <h2 className="text-xl sm:text-2xl font-display font-medium text-content tracking-[-0.02em]">
-                Core Platform, Copilot &amp; Companion Hubs
+                Core Hubs &amp; Assistant
               </h2>
               <p className="text-xs sm:text-sm text-content-secondary mt-1">
-                Universal 8K media downloader, offline-first Copilot, studio hubs, and extension companion routes.
+                Smart file opener, AI assistant, PDF tools hub, and batch saving tools.
               </p>
             </div>
             <span className="text-xs font-semibold text-brand shrink-0 tabular-nums">
@@ -179,15 +181,15 @@ export default function AllToolsDirectoryClient({
                 key={tool.href}
                 href={tool.href}
                 title={tool.description}
-                className="px-3.5 py-2.5 rounded-xl border border-line bg-surface hover:border-brand transition-colors flex items-center justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group flex min-h-12 items-center justify-between gap-3 rounded-xl border border-line bg-surface/90 px-3.5 py-3 transition-[border-color,background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:bg-surface hover:shadow-sm motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-medium text-content group-hover:text-brand truncate">
                     {tool.title}
                   </div>
-                  <div className="text-[11px] text-content-tertiary truncate">{tool.tag}</div>
+                  <div className="mt-1 text-[10px] font-mono text-content-tertiary truncate">{tool.tag}</div>
                 </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary group-hover:text-brand shrink-0" aria-hidden="true" />
+                <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand motion-reduce:transition-none shrink-0" aria-hidden="true" />
               </Link>
             ))}
           </div>
@@ -214,12 +216,17 @@ export default function AllToolsDirectoryClient({
                 key={tool.href}
                 href={tool.href}
                 title={tool.description}
-                className="px-3.5 py-2.5 rounded-xl border border-line bg-surface hover:border-brand transition-colors flex items-center justify-between gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group flex min-h-12 items-center justify-between gap-3 rounded-xl border border-line bg-surface/90 px-3.5 py-3 transition-[border-color,background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:bg-surface hover:shadow-sm motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <span className="text-xs sm:text-sm font-medium text-content group-hover:text-brand truncate">
-                  {tool.title}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs sm:text-sm font-medium text-content group-hover:text-brand truncate">
+                    {tool.title}
+                  </span>
+                  <span className="mt-1 block text-[10px] font-mono text-content-tertiary truncate">
+                    {tool.tag}
+                  </span>
                 </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary group-hover:text-brand shrink-0" aria-hidden="true" />
+                <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand motion-reduce:transition-none shrink-0" aria-hidden="true" />
               </Link>
             ))}
           </div>

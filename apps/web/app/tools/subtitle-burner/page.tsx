@@ -51,9 +51,9 @@ export default function SubtitleBurnerPage() {
 
   return (
     <StudioToolShell
-      title="Subtitle burner & timing shifter"
-      description="Shift SRT/VTT caption sync instantly in your browser (0ms, zero upload) or burn high-legibility stylized captions permanently onto MP4 video."
-      badgeText={action === 'shift_only' ? 'Instant JS Shift' : 'Local Canvas + FFmpeg Burn-In'}
+      title="Subtitles"
+      description="Shift caption timing or burn subtitles onto video."
+      badgeText={action === 'shift_only' ? 'Timing shift' : 'Burn subtitles'}
       executionMode="hybrid"
       requiresVideo={action === 'burn'}
       localOnlyWithoutFile={action === 'shift_only'}

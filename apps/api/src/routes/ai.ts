@@ -4,107 +4,43 @@
  * Streamable HTTP MCP relay, and persistent async Deep Research background jobs.
  */
 
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import crypto from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
+import { safeFetch as guardedSafeFetch } from '@vyro/security';
+import { RateLimiter } from '@vyro/security';
 import { getDb } from '../db/database.js';
+import { resolveRequestAuth } from '../middleware/auth.middleware.js';
+
+const aiRateLimiter = new RateLimiter();
+function enforceAiRateLimit(routeKey: string) {
+  const hook = aiRateLimiter.createFastifyHook(routeKey);
+  return async (request: any, reply: any) => {
+    if (process.env.RATE_LIMIT_ENABLED === 'false' || process.env.NODE_ENV === 'test') {
+      return;
+    }
+    return hook(request, reply);
+  };
+}
 
 type ProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'groq';
 
-const BLOCKED_HOSTS = new Set([
-  'localhost',
-  'localhost.localdomain',
-  'ip6-localhost',
-  'ip6-loopback',
-  'metadata',
-  'metadata.google.internal',
-  '169.254.169.254',
-]);
-
-function ipv4ToInt(ip: string): number {
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return -1;
-  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
-}
-
-function isPrivateIp(ip: string): boolean {
-  const clean = ip.trim().replace(/^\[|\]$/g, '').split('%')[0];
-  const ver = net.isIP(clean);
-  if (ver === 4) {
-    const n = ipv4ToInt(clean);
-    if (n < 0) return true;
-    const inCidr = (base: string, bits: number) => {
-      const b = ipv4ToInt(base);
-      const m = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
-      return (n & m) === (b & m);
-    };
-    return (
-      inCidr('0.0.0.0', 8) ||
-      inCidr('10.0.0.0', 8) ||
-      inCidr('100.64.0.0', 10) ||
-      inCidr('127.0.0.0', 8) ||
-      inCidr('169.254.0.0', 16) ||
-      inCidr('172.16.0.0', 12) ||
-      inCidr('192.168.0.0', 16) ||
-      inCidr('224.0.0.0', 4) ||
-      inCidr('240.0.0.0', 4)
-    );
-  }
-  if (ver === 6) {
-    const low = clean.toLowerCase();
-    if (low === '::' || low === '::1') return true;
-    if (low.startsWith('::ffff:')) return isPrivateIp(low.slice(7));
-    if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(low)) return true;
-    return false;
-  }
-  return true;
-}
-
-async function assertSafeUrl(raw: string): Promise<URL> {
-  const u = new URL(raw);
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-    throw new Error('Only HTTP(S) URLs are allowed.');
-  }
-  if (u.username || u.password) throw new Error('Embedded credentials are blocked.');
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (BLOCKED_HOSTS.has(host) || host.endsWith('.local') || host.endsWith('.internal')) {
-    throw new Error('Blocked internal hostname.');
-  }
-  if (net.isIP(host)) {
-    if (isPrivateIp(host)) throw new Error('Blocked private IP address.');
-    return u;
-  }
-  const recs = await dns.lookup(host, { all: true }).catch(() => []);
-  if (!recs.length || recs.some((r) => isPrivateIp(r.address))) {
-    throw new Error('Blocked DNS target.');
-  }
-  return u;
-}
-
 async function safeFetchPublic(rawUrl: string, timeoutMs = 12000, maxBytes = 1_500_000) {
-  let current = (await assertSafeUrl(rawUrl)).toString();
-  for (let hop = 0; hop <= 3; hop += 1) {
-    const resp = await fetch(current, {
-      headers: { 'User-Agent': 'MUXARO-Backend-Research/3.0' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (resp.status >= 300 && resp.status < 400) {
-      const loc = resp.headers.get('location');
-      if (!loc || hop === 3) throw new Error('Too many redirects.');
-      current = (await assertSafeUrl(new URL(loc, current).toString())).toString();
-      continue;
-    }
-    const ct = resp.headers.get('content-type') || 'text/plain';
-    const text = (await resp.text()).slice(0, maxBytes);
-    return { finalUrl: current, status: resp.status, contentType: ct, text };
-  }
-  throw new Error('Redirect limit reached.');
+  const resp = await guardedSafeFetch(rawUrl, {
+    timeoutMs,
+    maxRedirects: 3,
+    maxResponseBytes: maxBytes,
+  });
+  const contentType = String(resp.headers['content-type'] || 'text/plain');
+  return {
+    finalUrl: resp.finalUrl,
+    status: resp.status,
+    contentType,
+    text: await resp.text(),
+  };
 }
 
 function sanitizeKeyErrors(msg: string, secret?: string): string {
@@ -236,7 +172,7 @@ async function runDuckDuckGoSearch(query: string, limit: number) {
 }
 
 export const aiRoutes: FastifyPluginAsync = async (app) => {
-  app.post('/ai/search', async (request, reply) => {
+  app.post('/ai/search', { preHandler: enforceAiRateLimit('ai_search') }, async (request, reply) => {
     const parsed = SearchReqSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ ok: false, error: 'Search query must be 2-400 characters.' });
@@ -252,7 +188,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
-  app.post('/ai/fetch', async (request, reply) => {
+  app.post('/ai/fetch', { preHandler: enforceAiRateLimit('ai_fetch') }, async (request, reply) => {
     const parsed = FetchReqSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ ok: false, error: 'Valid HTTP(S) URL required.' });
@@ -290,15 +226,14 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
-  app.post('/ai/mcp', async (request, reply) => {
+  app.post('/ai/mcp', { preHandler: enforceAiRateLimit('ai_mcp') }, async (request, reply) => {
     const parsed = McpReqSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ ok: false, error: 'Invalid MCP request.' });
     }
     try {
-      const safeTarget = await assertSafeUrl(parsed.data.serverUrl);
       const auth = String(request.headers['x-muxaro-mcp-auth'] || '').trim();
-      const upstream = await fetch(safeTarget.toString(), {
+      const upstream = await guardedSafeFetch(parsed.data.serverUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -311,10 +246,12 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
           method: parsed.data.method,
           params: parsed.data.params || {},
         }),
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15000,
+        maxRedirects: 0,
+        maxResponseBytes: 1_000_000,
       });
       const text = await upstream.text();
-      if (!upstream.ok) {
+      if (upstream.status < 200 || upstream.status >= 300) {
         return reply.code(upstream.status).send({ ok: false, error: `MCP HTTP ${upstream.status}` });
       }
       return reply.send({ ok: true, rpc: JSON.parse(text) });
@@ -326,7 +263,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
-  app.post('/ai/chat', async (request, reply) => {
+  app.post('/ai/chat', { preHandler: enforceAiRateLimit('ai_chat') }, async (request, reply) => {
     const parsed = ChatReqSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ ok: false, message: 'Invalid chat request payload.' });
@@ -639,18 +576,19 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Persistent Async Background Deep Research Jobs (Interactions API `background=true` pattern)
-  app.post('/ai/research-jobs', async (request, reply) => {
+  app.post('/ai/research-jobs', { preHandler: enforceAiRateLimit('ai_research') }, async (request, reply) => {
+    const auth = resolveRequestAuth(request, reply);
     const parsed = SearchReqSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ ok: false, error: 'Research query required.' });
     }
-    const id = `res_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+    const id = `res_${crypto.randomBytes(32).toString('base64url')}`;
     const now = new Date().toISOString();
     const db = getDb();
     db.prepare(
-      `INSERT INTO ai_research_jobs (id, query, status, sources_json, report_md, created_at, updated_at)
-       VALUES (?, ?, 'running', '[]', NULL, ?, ?)`
-    ).run(id, parsed.data.query, now, now);
+      `INSERT INTO ai_research_jobs (id, owner_actor_id, query, status, sources_json, report_md, created_at, updated_at)
+       VALUES (?, ?, ?, 'running', '[]', NULL, ?, ?)`
+    ).run(id, auth.actorId, parsed.data.query, now, now);
 
     // Run async gather safely without blocking response
     void (async () => {
@@ -671,20 +609,16 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(202).send({ ok: true, id, status: 'running' });
   });
 
-  app.get('/ai/research-jobs', async (_request, reply) => {
-    const db = getDb();
-    const rows = db
-      .prepare('SELECT id, query, status, created_at, updated_at FROM ai_research_jobs ORDER BY created_at DESC LIMIT 20')
-      .all() as Array<Record<string, any>>;
-    return reply.send({ ok: true, jobs: rows });
-  });
-
   app.get<{ Params: { id: string } }>('/ai/research-jobs/:id', async (request, reply) => {
+    const auth = resolveRequestAuth(request, reply);
+    if (!/^res_[A-Za-z0-9_-]{40,60}$/.test(request.params.id)) {
+      return reply.code(404).send({ ok: false, error: 'Research job not found.' });
+    }
     const db = getDb();
     const row = db
-      .prepare('SELECT id, query, status, sources_json, report_md, created_at, updated_at FROM ai_research_jobs WHERE id = ?')
+      .prepare('SELECT id, owner_actor_id, query, status, sources_json, report_md, created_at, updated_at FROM ai_research_jobs WHERE id = ?')
       .get(request.params.id) as Record<string, any> | undefined;
-    if (!row) {
+    if (!row || (row.owner_actor_id && row.owner_actor_id !== auth.actorId)) {
       return reply.code(404).send({ ok: false, error: 'Research job not found.' });
     }
     return reply.send({

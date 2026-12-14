@@ -97,7 +97,7 @@ function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <pre className="p-3.5 overflow-x-auto text-xs font-mono text-content leading-relaxed bg-white dark:bg-[#0D1017]">
+      <pre className="p-3.5 overflow-x-auto text-xs font-mono text-content leading-relaxed bg-main">
         <code>{code}</code>
       </pre>
     </div>

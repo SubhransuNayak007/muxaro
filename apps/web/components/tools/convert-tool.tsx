@@ -91,7 +91,7 @@ export function ConvertTool() {
   const { artifact, setArtifactFromFile, setArtifactFromBlob } = useOpenedArtifact();
   const dismissedArtifactIdRef = useRef<string | null>(null);
 
-  const [inputMode, setInputMode] = useState<'url' | 'file'>('url');
+  const [inputMode, setInputMode] = useState<'url' | 'file'>('file');
   const [urlInput, setUrlInput] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedAssetId, setUploadedAssetId] = useState<string | null>(null);
@@ -489,7 +489,7 @@ export function ConvertTool() {
             </h1>
           </div>
           <p className="text-sm text-[var(--muxaro-text-secondary)]">
-            High-efficiency stream conversion across MP4, MKV, WebM, and MOV containers.
+            Convert videos and audio clips on your device across MP4, MKV, WebM, MOV, and MP3.
           </p>
         </div>
 
@@ -631,7 +631,7 @@ export function ConvertTool() {
                       Click to choose video or drag file here
                     </p>
                     <p className="text-xs text-[var(--muxaro-text-tertiary)] mt-1">
-                      Resumable chunked upload (3.5 MB parts) or local browser FFmpeg fallback
+                      Drop a video or audio file to convert it right on your device
                     </p>
                   </div>
                 ) : (
@@ -695,12 +695,12 @@ export function ConvertTool() {
                             }`}
                           >
                             {isLocalProcessing
-                              ? 'Remuxing Locally…'
+                              ? 'Converting on device…'
                               : remuxFeasibility.feasible &&
                                 videoCodec === 'copy' &&
                                 selectedFile.size <= 350 * 1024 * 1024
-                              ? 'Instant Local Remux'
-                              : 'Process in Browser'}
+                              ? 'Convert instantly'
+                              : 'Convert on device'}
                           </button>
                           <button
                             type="button"
@@ -730,7 +730,7 @@ export function ConvertTool() {
                     {isLocalProcessing && localProgress && (
                       <div className="space-y-1.5 pt-2">
                         <div className="flex justify-between text-xs text-[var(--muxaro-text-secondary)]">
-                          <span>{localProgress.message || 'Running local FFmpeg worker…'}</span>
+                          <span>{localProgress.message || 'Converting your file…'}</span>
                           <span>{Math.round(localProgress.percent)}%</span>
                         </div>
                         <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
@@ -771,7 +771,7 @@ export function ConvertTool() {
           {/* Conversion Configuration & Remux Detection Banner */}
           <div className="muxaro-card p-6 bg-[var(--muxaro-bg-surface)] border border-[var(--muxaro-border)] rounded-2xl shadow-[var(--muxaro-shadow-card)] space-y-6">
             <h2 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
-              Output Container & Quality
+              Output Format &amp; Quality
             </h2>
 
             {/* Target Container Selection (100+ Video, Audio & Visual Formats) */}
@@ -892,7 +892,7 @@ export function ConvertTool() {
                       onChange={(e) => setVideoCodec(e.target.value as VideoCodec)}
                       className="w-full px-3 py-2 rounded-lg border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-base)] text-xs text-[var(--muxaro-text-primary)]"
                     >
-                      <option value="copy">Stream Copy (Lossless Remux)</option>
+                      <option value="copy">Keep original quality (fastest)</option>
                       <option value="h264">H.264 / AVC (Broad Compatibility)</option>
                       <option value="hevc">H.265 / HEVC (High Efficiency)</option>
                       <option value="vp9">VP9 (Web Optimized)</option>
@@ -956,7 +956,7 @@ export function ConvertTool() {
                     disabled={isLocalProcessing}
                     className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
                   >
-                    Process Locally (FFmpeg WASM)
+                    Convert on device
                   </button>
                 )}
                 {backendDisconnected && (
@@ -1020,6 +1020,7 @@ export function ConvertTool() {
 
           <CommandPreviewDrawer
             command={`ffmpeg -i input.mkv -c:v ${videoCodec === 'copy' ? 'copy' : videoCodec} ${resolution !== 'source' ? `-vf scale=-2:${resolution.replace('p', '')} ` : ''}-c:a ${videoCodec === 'copy' ? 'copy' : 'aac'} output.${targetContainer}`}
+            label="Advanced command"
             instantBadge={videoCodec === 'copy'}
           />
 

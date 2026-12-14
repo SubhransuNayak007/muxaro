@@ -82,12 +82,12 @@ export default function CommandPalette({ open, onClose, onNavigate }: CommandPal
       role="dialog"
       aria-modal="true"
       aria-label="Command palette search"
-      className="fixed inset-0 z-[var(--v2-z-palette)] bg-black/55 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 pt-[8vh] sm:pt-[12vh]"
+      className="fixed inset-0 z-[var(--v2-z-palette)] bg-black/45 flex items-start justify-center p-3 sm:p-4 pt-[8vh] sm:pt-[12vh]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="v2-sheet-enter w-full max-w-xl rounded-2xl bg-surface border border-line shadow-2xl overflow-hidden flex flex-col max-h-[76dvh]">
+      <div className="muxaro-popover-surface muxaro-apple-popup w-full max-w-xl rounded-[24px] overflow-hidden flex flex-col max-h-[76dvh]">
         <div className="px-3.5 py-2.5 border-b border-line flex items-center gap-2.5">
           <Search className="w-4 h-4 text-content-tertiary shrink-0" aria-hidden="true" />
           <input

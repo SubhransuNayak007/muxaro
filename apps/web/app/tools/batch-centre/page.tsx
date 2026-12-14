@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 
 const BatchCentreWorkspace = dynamic(
   () => import('@/components/workspace/BatchCentreWorkspace'),
@@ -15,5 +16,9 @@ const BatchCentreWorkspace = dynamic(
 );
 
 export default function BatchCentrePage() {
-  return <BatchCentreWorkspace />;
+  return (
+    <ClientModuleBoundary moduleName="Batch Processing Centre">
+      <BatchCentreWorkspace />
+    </ClientModuleBoundary>
+  );
 }

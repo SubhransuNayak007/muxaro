@@ -177,12 +177,18 @@ export async function runPdfOcr(
   );
 
   const outputs: OcrPageOutput[] = new Array(totalToProcess);
-  const renderedImages: Array<{ blob: Blob; pdfW: number; pdfH: number; pxW: number; pxH: number }> =
-    new Array(totalToProcess);
+  const needSearchablePdf = options.outputFormat === 'searchable-pdf';
+  const renderedImages: Array<{ blob: Blob; pdfW: number; pdfH: number; pxW: number; pxH: number } | undefined> =
+    needSearchablePdf ? new Array(totalToProcess) : [];
 
   try {
     let nextIdx = 0;
     let doneCount = 0;
+    let maxPct = 0;
+    const emitProgress = (pct: number, stage: string) => {
+      maxPct = Math.max(maxPct, Math.min(100, Math.round(pct)));
+      onProgress?.(maxPct, stage);
+    };
 
     const workerLoop = async (worker: Awaited<ReturnType<typeof createWorker>>) => {
       while (true) {
@@ -192,7 +198,7 @@ export async function runPdfOcr(
         if (idx >= totalToProcess) break;
 
         const pageNo = idx + 1;
-        onProgress?.(
+        emitProgress(
           Math.max(5, Math.round((doneCount / totalToProcess) * 85)),
           `OCR scanning page ${pageNo} of ${totalToProcess}…`
         );
@@ -205,7 +211,9 @@ export async function runPdfOcr(
           format: 'png',
           quality: 1,
         });
-        renderedImages[idx] = { blob, pdfW: vp.width, pdfH: vp.height, pxW: width, pxH: height };
+        if (needSearchablePdf) {
+          renderedImages[idx] = { blob, pdfW: vp.width, pdfH: vp.height, pxW: width, pxH: height };
+        }
 
         const objUrl = URL.createObjectURL(blob);
         try {
@@ -227,7 +235,7 @@ export async function runPdfOcr(
         }
 
         doneCount += 1;
-        onProgress?.(
+        emitProgress(
           Math.round((doneCount / totalToProcess) * 90),
           `Completed page ${pageNo} of ${totalToProcess}`
         );
@@ -236,13 +244,15 @@ export async function runPdfOcr(
 
     await Promise.all(workers.map((w) => workerLoop(w)));
 
-    if (options.outputFormat === 'searchable-pdf') {
+    if (needSearchablePdf) {
       // Innovation: Build true Searchable PDF with invisible Tr=3 text layer aligned to OCR bboxes
       const outPdf = await PDFDocument.create();
       const font = await outPdf.embedFont(StandardFonts.Helvetica);
 
       for (let i = 0; i < totalToProcess; i += 1) {
         const imgInfo = renderedImages[i];
+        renderedImages[i] = undefined;
+        if (!imgInfo) continue;
         const ocr = outputs[i];
         const embedded = await outPdf.embedPng(await imgInfo.blob.arrayBuffer());
         const page = outPdf.addPage([imgInfo.pdfW, imgInfo.pdfH]);

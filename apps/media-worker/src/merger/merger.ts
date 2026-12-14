@@ -23,11 +23,12 @@ export class MediaMerger {
   /**
    * Merges a separate video file and audio file into a single synchronized container.
    */
-  public async merge(options: MergeOptions): Promise<ProcessingResult> {
+  public async merge(options: MergeOptions, allowedRoot?: string): Promise<ProcessingResult> {
     const startTime = Date.now();
-    const validatedVideoInput = ProcessSanitizer.validatePath(options.videoInputPath);
-    const validatedAudioInput = ProcessSanitizer.validatePath(options.audioInputPath);
-    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath);
+    const effectiveRoot = allowedRoot || process.env.WORKER_WORKSPACE_ROOT?.trim() || undefined;
+    const validatedVideoInput = ProcessSanitizer.validatePath(options.videoInputPath, effectiveRoot);
+    const validatedAudioInput = ProcessSanitizer.validatePath(options.audioInputPath, effectiveRoot);
+    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath, effectiveRoot);
     const targetContainer = options.targetContainer ?? 'mp4';
 
     // 1. Probe both inputs for sync validation
@@ -40,8 +41,8 @@ export class MediaMerger {
     });
 
     const [videoMeta, audioMeta] = await Promise.all([
-      this.prober.probe(validatedVideoInput),
-      this.prober.probe(validatedAudioInput)
+      this.prober.probe(validatedVideoInput, 30000, effectiveRoot),
+      this.prober.probe(validatedAudioInput, 30000, effectiveRoot)
     ]);
 
     const videoStream = videoMeta.primaryVideoStream;
@@ -183,7 +184,7 @@ export class MediaMerger {
       requireVideo: true,
       requireAudio: true,
       maxDurationDeviationSeconds: 2.0
-    });
+    }, effectiveRoot);
 
     if (durationDriftSeconds > 1.0) {
       verification.warnings.push(

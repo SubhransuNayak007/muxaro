@@ -24,7 +24,6 @@ const config: Config = {
           DEFAULT: "var(--muxaro-indigo)",
           hover: "var(--muxaro-accent-hover)",
           fg: "var(--muxaro-btn-fg)",
-          violet: "var(--muxaro-indigo)",
           indigo: "var(--muxaro-indigo)",
           blue: "var(--muxaro-blue)",
           cyan: "var(--muxaro-cyan)",
@@ -82,6 +81,15 @@ const config: Config = {
           bg: "var(--muxaro-info-bg)",
         },
 
+        // Surface & Media Stage Tokens
+        cinema: {
+          DEFAULT: "var(--muxaro-cinema-surface)",
+          elevated: "var(--muxaro-cinema-elevated)",
+          border: "var(--muxaro-cinema-border)",
+          ink: "var(--muxaro-cinema-ink)",
+          muted: "var(--muxaro-cinema-ink-muted)",
+        },
+        stage: "var(--muxaro-shadow-stage)",
         // Backward compatibility mappings
         paper: "var(--muxaro-bg-surface)",
         "paper-2": "var(--muxaro-bg-base)",
@@ -95,7 +103,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font-body)", "Geist", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-        serif: ["var(--font-display)", "Geist", "system-ui", "sans-serif"],
+        serif: ["var(--font-editorial)", "Merriweather", "Georgia", "serif"],
         display: ["var(--font-display)", "Geist", "system-ui", "sans-serif"],
         mono: ["var(--font-outlier)", "Geist Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
@@ -119,13 +127,14 @@ const config: Config = {
         brand: "var(--muxaro-shadow-btn)",
         "brand-hover": "var(--muxaro-shadow-btn-hover)",
         focus: "var(--muxaro-shadow-focus)",
+        stage: "var(--muxaro-shadow-stage)",
+        workbench: "var(--muxaro-shadow-workbench)",
       },
       backgroundImage: {
         "muxaro-gradient": "var(--muxaro-gradient-primary)",
         "muxaro-gradient-hover": "var(--muxaro-gradient-hover)",
         "muxaro-gradient-subtle": "var(--muxaro-gradient-subtle)",
         "muxaro-hero": "var(--muxaro-hero-wash)",
-        "muxaro-aurora-static": "var(--muxaro-aurora-static)",
       },
       maxWidth: {
         sheet: "1312px",

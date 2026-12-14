@@ -208,14 +208,16 @@ export async function getBrowserOfflineWhisper(): Promise<((audio: Float32Array)
       const { pipeline, env } = await import('@huggingface/transformers');
       env.allowLocalModels = false;
       env.useBrowserCache = true;
-      const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
       const transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
-        device: hasWebGpu ? 'webgpu' : 'wasm',
+        device: 'wasm',
         dtype: 'q8',
       });
       browserWhisperReady = true;
       return async (audio: Float32Array): Promise<string> => {
-        const out = (await transcriber(audio)) as { text?: string };
+        const out = (await transcriber(audio, {
+          language: 'english',
+          task: 'transcribe',
+        })) as { text?: string };
         return String(out?.text || '').trim();
       };
     } catch (err) {

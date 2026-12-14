@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { constructMetadata } from '@/lib/seo';
 import ImageStudioWorkspace, { type ImageToolSlug } from '@/components/image/ImageStudioWorkspace';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 import { IMAGE_STUDIO_PRESET_ALIASES } from '@/lib/image/image-effects-extra';
 
 const IMAGE_TOOL_META: Record<ImageToolSlug, { title: string; description: string }> = {
@@ -53,9 +54,11 @@ export default async function ImageToolDynamicPage({
   const alias = ALIAS_MAP[tool];
   if (!IMAGE_TOOL_META[tool as ImageToolSlug] && !alias) notFound();
   return (
-    <ImageStudioWorkspace
-      initialTool={(alias ? alias.targetTool : tool) as ImageToolSlug}
-      initialFormat={alias?.defaultFormat}
-    />
+    <ClientModuleBoundary moduleName={alias ? alias.title : IMAGE_TOOL_META[tool as ImageToolSlug]?.title || 'Image studio'}>
+      <ImageStudioWorkspace
+        initialTool={(alias ? alias.targetTool : tool) as ImageToolSlug}
+        initialFormat={alias?.defaultFormat}
+      />
+    </ClientModuleBoundary>
   );
 }

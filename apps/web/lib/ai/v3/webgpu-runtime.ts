@@ -124,12 +124,17 @@ export async function ensureWebGpuEngine(
   const webllm = await import('@mlc-ai/web-llm');
   const effectiveModelId = await resolveCompatibleWebGpuModelId(modelId, webllm);
 
+  if (loadPromise) {
+    if (loadedModelId === effectiveModelId) {
+      return loadPromise;
+    }
+    // Wait for any in-flight allocation to settle before swapping models
+    await loadPromise.catch(() => {});
+  }
+
   if (cachedEngine && loadedModelId === effectiveModelId) {
     onProgress?.({ progressPct: 100, text: `${effectiveModelId} ready.` });
     return cachedEngine;
-  }
-  if (loadPromise && loadedModelId === effectiveModelId) {
-    return loadPromise;
   }
 
   if (cachedEngine && loadedModelId !== effectiveModelId) {

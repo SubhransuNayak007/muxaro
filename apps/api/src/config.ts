@@ -122,6 +122,12 @@ export function validateProductionConfig(cfg: ApiConfig = config): ProductionCon
     if (cfg.signedTokenSecret === DEFAULT_DEV_TOKEN_SECRET || cfg.signedTokenSecret.length < 32) {
       errors.push('SIGNED_TOKEN_SECRET must be set to a cryptographically random 32+ character string in production.');
     }
+    if (!process.env.DATABASE_URL && process.env.ALLOW_MOCK_DB_IN_PROD !== 'true') {
+      errors.push('DATABASE_URL must be configured in production (refusing volatile in-memory mock DB).');
+    }
+    if (!process.env.TUNNEL_SIGNING_SECRET && !process.env.SIGNED_TOKEN_SECRET) {
+      errors.push('TUNNEL_SIGNING_SECRET or SIGNED_TOKEN_SECRET must be set in production.');
+    }
     if (cfg.apiBaseUrl.includes('localhost') || cfg.siteUrl.includes('localhost')) {
       errors.push('Production API_BASE_URL and SITE_URL must not reference localhost.');
     }

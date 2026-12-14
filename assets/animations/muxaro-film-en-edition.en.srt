@@ -1,0 +1,55 @@
+1
+00:00:00,600 --> 00:00:02,229
+Think about your morning.
+
+2
+00:00:02,229 --> 00:00:05,690
+How many separate tabs do you open just to get one simple file done?
+
+3
+00:00:07,800 --> 00:00:12,167
+Video, audio, PDFs, images, and developer data —
+
+4
+00:00:12,167 --> 00:00:17,504
+unified inside one calm, local-first workspace. This is MUXARO.
+
+5
+00:00:17,850 --> 00:00:22,684
+Trim clips losslessly, convert formats, hit exact file sizes, or extract studio audio —
+
+6
+00:00:22,684 --> 00:00:26,483
+right in your browser, with zero friction.
+
+7
+00:00:27,800 --> 00:00:32,698
+From compressing PDFs and editing waveforms, to optimizing images and inspecting JSON —
+
+8
+00:00:32,698 --> 00:00:36,547
+every studio shares one memory.
+
+9
+00:00:37,800 --> 00:00:41,257
+And for multi-step work,
+
+10
+00:00:41,257 --> 00:00:45,657
+MUXARO Copilot plans the flow, runs local tools, and delivers clean results in seconds.
+
+11
+00:00:46,600 --> 00:00:50,866
+Powered by WebAssembly and WebGPU, most work never leaves your device —
+
+12
+00:00:50,866 --> 00:00:55,132
+with cloud workers or APIs strictly when you choose.
+
+13
+00:00:56,750 --> 00:00:58,863
+Less clutter. More craft.
+
+14
+00:00:58,863 --> 00:01:02,621
+All 636 tools, in one place. MUXARO.

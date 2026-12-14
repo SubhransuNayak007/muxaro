@@ -15,62 +15,62 @@ import AllToolsDirectoryClient, {
   type DirectoryToolItem,
 } from '@/components/AllToolsDirectoryClient';
 
-const DOMAIN_ORDER: Array<{ id: string; title: string; subtitle: string }> = [
-  { id: 'pdf', title: 'PDF & Document Studio', subtitle: 'Merge, compress, OCR, redact PII, fill forms, sign, impose, and generate documents in browser memory.' },
-  { id: 'video', title: 'Video Studio & 8K Downloader', subtitle: 'Resolve multi-platform streams up to 8K, compress for Discord/WhatsApp, trim, edit, and add subtitles.' },
-  { id: 'image', title: 'Image Studio & Effects', subtitle: 'Batch WebP/AVIF compress, format convert, remove backgrounds, trace SVG, palettes, conversion presets, and 40+ image effects.' },
-  { id: 'audio', title: 'Audio DAW, Stems & Signals', subtitle: 'Waveform trimming, 10-band EQ, de-noise, stem splitting, Whisper STT, and Web Audio synthesis.' },
-  { id: 'dev', title: 'Developer, Crypto & Network Tools', subtitle: 'AES-256-GCM, JWT sign/verify, CIDR subnets, cURL snippets, HTTP client, ASCII, Git, and Regex.' },
-  { id: 'data', title: 'Data, CSV, JSON & YAML Studio', subtitle: 'RFC4180 CSV SQL query, JSONPath, TypeScript inference, YAML diff, statistics, and mock datasets.' },
-  { id: 'design', title: 'Design, CSS, SVG & Mockups', subtitle: 'WCAG contrast, palettes, shadows, clamp math, CSS gradients, device mockups, and SVG waves.' },
-  { id: 'text', title: 'Text, Markdown & Unicode Tools', subtitle: 'Markdown sanitizer, diffs, PII scrubber, case conversion, word stats, and 30+ Unicode styles.' },
-  { id: 'calculators', title: 'Finance, Marketing, Math & Health Calculators', subtitle: 'Compound interest, VAT, CAGR, scientific parser, date duration, working days, and BMI calculators.' },
-  { id: 'social', title: 'Social Media, Banners & Captions', subtitle: 'Platform resize presets, Open Graph previews, character counters, and thread splitters.' },
-  { id: 'utilities', title: 'Archives, QR, Barcodes & Batch Workflows', subtitle: 'Zip-slip safe ZIP inspector, QR & Code128 barcodes, SHA-256 verification, and DAG automation pipelines.' },
+const DOMAIN_ORDER: Array<{ id: string; shortLabel: string; title: string; subtitle: string }> = [
+  { id: 'pdf', shortLabel: 'PDF', title: 'PDF & Document Tools', subtitle: 'Merge, compress, sign, hide private lines, extract text, and fill forms right on your device.' },
+  { id: 'video', shortLabel: 'Video', title: 'Video Tools', subtitle: 'Compress videos for Discord or WhatsApp, trim clips, edit, and add subtitles.' },
+  { id: 'image', shortLabel: 'Photos', title: 'Photo & Image Tools', subtitle: 'Remove backgrounds, resize, compress, clean camera details, and convert formats.' },
+  { id: 'audio', shortLabel: 'Audio', title: 'Audio & Speech Tools', subtitle: 'Trim recordings, remove background noise, separate vocals, and transcribe speech.' },
+  { id: 'dev', shortLabel: 'Developer', title: 'Developer & Code Utilities', subtitle: 'Encryption, JWT inspection, regex testing, formatting, and network helpers.' },
+  { id: 'data', shortLabel: 'Data', title: 'Spreadsheets, CSV & JSON', subtitle: 'Inspect tables, convert CSV and JSON, check formulas, and clean data.' },
+  { id: 'design', shortLabel: 'Design', title: 'Design, Color & Mockups', subtitle: 'Contrast checks, color palettes, device frames, and vector helpers.' },
+  { id: 'text', shortLabel: 'Writing', title: 'Writing & Text Tools', subtitle: 'Word count, compare text, Markdown preview, and clean formatting.' },
+  { id: 'calculators', shortLabel: 'Calculators', title: 'Finance, Math & Everyday Calculators', subtitle: 'Interest, tax, percentages, dates, and everyday conversions.' },
+  { id: 'social', shortLabel: 'Social', title: 'Social Sizing & Previews', subtitle: 'Profile image presets, share link previews, and character counters.' },
+  { id: 'utilities', shortLabel: 'Utilities', title: 'ZIP Archives, QR & Batch Tools', subtitle: 'Open ZIP files safely, make QR codes, and check file hashes.' },
 ];
 
 const CORE_PLATFORM_TOOLS: DirectoryToolItem[] = [
   {
     href: '/',
-    title: 'Universal 8K Media Downloader',
-    tag: 'Home · Smart Router',
-    description: 'Download YouTube (up to 8K), X, TikTok, Instagram, Reddit, and direct links or drop any file.',
+    title: 'Smart File Opener',
+    tag: 'Home',
+    description: 'Drop any file or paste a web link to jump straight to the right tool.',
   },
   {
     href: '/ai',
-    title: 'Muxaro Copilot (Offline & WebGPU AI)',
-    tag: 'Agent · Pyodide',
-    description: 'Offline Excel/PDF agent, Pyodide Python sandbox, WebGPU local models, Ollama/LM Studio, and BYOK.',
+    title: 'Ask AI Assistant',
+    tag: 'Assistant',
+    description: 'Turn PDFs into Excel, summarize documents, and organize files privately.',
   },
   {
     href: '/tools/direct-helper',
-    title: 'MUXARO Direct Companion',
-    tag: 'Extension · Bridge',
-    description: 'Browser extension & streaming downloader bridge for authenticated or chunked media.',
+    title: 'Browser Extension Helper',
+    tag: 'Companion',
+    description: 'Optional browser companion for saving direct media links smoothly.',
   },
   {
     href: '/tools/pdf',
-    title: 'PDF Studio Hub',
-    tag: 'Hub · 80 Tools',
-    description: 'Browse all browser-local PDF editing, OCR, redaction, signing, and imposition tools.',
+    title: 'All PDF Tools',
+    tag: 'PDF Hub',
+    description: 'Browse every private PDF editing, compression, signing, and conversion tool.',
   },
   {
     href: '/tools/batch-processing',
-    title: 'Cloud Batch URL Queue',
-    tag: 'Multi-URL · ZIP',
-    description: 'Queue multiple media URLs for parallel conversion or audio extraction into a single download.',
+    title: 'Batch Link Queue',
+    tag: 'Batch',
+    description: 'Convert multiple media links at once into a single download.',
   },
   {
     href: '/tools/playlist-processing',
-    title: 'Playlist URL Extractor',
-    tag: 'Playlist · Batch',
-    description: 'Inspect and batch-process full video or audio playlists.',
+    title: 'Playlist Saver',
+    tag: 'Batch',
+    description: 'Inspect and save multiple tracks or clips from a playlist.',
   },
   {
     href: '/tools/pdf/recent',
-    title: 'PDF Local History',
-    tag: 'Workspace · Local',
-    description: 'Re-open recently processed local PDF documents stored on your device.',
+    title: 'Recent PDFs',
+    tag: 'History',
+    description: 'Re-open PDFs you recently edited on this device.',
   },
 ];
 
@@ -109,15 +109,15 @@ const uniquePlatformTools = CORE_PLATFORM_TOOLS.filter((t) => !catalogHrefSet.ha
 const TOTAL_DIRECTORY_TOOLS = uniquePlatformTools.length + dedupedCatalogTools.length;
 
 export const metadata: Metadata = constructMetadata({
-  title: `All ${TOTAL_DIRECTORY_TOOLS} Muxaro Tools Directory (Free, No Upload)`,
+  title: `All ${TOTAL_DIRECTORY_TOOLS} Muxaro Tools Directory | PDF, Media & Data`,
   description:
-    `Complete crawlable index of all ${TOTAL_DIRECTORY_TOOLS} free tools on Muxaro Tools across PDF, 8K Video Downloader, Copilot AI, Image, Audio, Developer, Data, Design, Text, and Calculators.`,
+    `Search the ${TOTAL_DIRECTORY_TOOLS}-tool Muxaro directory across PDF, video, audio, image, developer, data, design, text, and calculator workflows.`,
   path: '/all-tools',
   keywords: [
     'muxaro tools directory',
     'all muxaro tools',
     'muxaro online tools list',
-    'free browser tools zero upload',
+    'free browser tools directory',
     'pdf video image dev tools index',
   ],
 });
@@ -169,7 +169,7 @@ export default function AllToolsDirectoryPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(directoryJsonLd) }}
       />
 
-      <section className="muxaro-glass-stage border-b border-line bg-surface py-12 sm:py-16">
+      <section className="muxaro-hero-surface border-b border-line py-12 sm:py-16">
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
           <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-content-secondary">
             <Link href="/" className="hover:text-brand font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
@@ -177,18 +177,20 @@ export default function AllToolsDirectoryPage() {
             </Link>
             <ChevronRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
             <Link href="/tools" className="hover:text-brand font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
-              Interactive Catalog
+              Tools
             </Link>
             <ChevronRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
-            <span className="text-content font-medium">Full Directory</span>
+            <span className="text-content font-medium">A to Z Directory</span>
           </nav>
 
-          <h1 className="text-3xl sm:text-5xl font-display font-medium text-content tracking-[-0.025em] max-w-3xl">
-            All {TOTAL_DIRECTORY_TOOLS} Muxaro Tools in One Directory
-          </h1>
-          <p className="text-sm sm:text-base text-content-secondary max-w-2xl leading-relaxed">
-            Every browser-local PDF utility, 8K stream resolver, Copilot workflow, image converter, developer workbench, data analyzer, and calculator available on Muxaro Tools with zero sign-up and zero uploads.
-          </p>
+          <div className="space-y-3">
+            <h1 className="text-3xl sm:text-5xl font-serif font-normal text-content tracking-[-0.03em] max-w-3xl">
+              All {TOTAL_DIRECTORY_TOOLS} Muxaro tools, in one place
+            </h1>
+            <p className="text-sm sm:text-base text-content-secondary max-w-2xl leading-relaxed">
+              Browse PDF, video, photo, audio, spreadsheet, and everyday tools. Click any tool to open it right away.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -227,16 +229,16 @@ export default function AllToolsDirectoryPage() {
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-lg font-display font-medium text-content">Technical Docs &amp; AI</h2>
+            <h2 className="text-lg font-display font-medium text-content">Guides &amp; Apps</h2>
             <ul className="space-y-1.5 text-xs sm:text-sm text-content-secondary">
               <li>
                 <Link href="/ai" className="hover:text-brand transition-colors font-medium text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
-                  Muxaro Copilot (Offline Workflows, WebGPU &amp; Python)
+                  Ask AI Assistant (PDFs, Excel &amp; Summaries)
                 </Link>
               </li>
               <li>
                 <Link href="/downloads" className="hover:text-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
-                  Android APK &amp; Windows Desktop EXE
+                  Free Windows &amp; Android Apps
                 </Link>
               </li>
               {ALL_DOCS.map((doc) => (

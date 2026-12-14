@@ -105,11 +105,15 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
   // 3. Direct-to-R2 Resumable Multipart Uploads
   // ===========================================================================
   let createdUploadId: string;
+  const guestCookie = 'muxaro_guest=guest_0123456789abcdef0123456789abcdef';
 
   test('POST /v1/uploads/init creates adaptive 16MB chunk session for small files', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/v1/uploads/init',
+      headers: {
+        cookie: guestCookie,
+      },
       payload: {
         filename: 'test_video.mp4',
         sizeBytes: 100 * 1024 * 1024, // 100MB
@@ -129,12 +133,12 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
     assert.ok(body.data.storageKey.startsWith('uploads/60m/'));
   });
 
-  test('POST /v1/uploads/init enforces 32MB chunks for large files (>512MB)', async () => {
+  test('POST /v1/uploads/init ignores caller-supplied user IDs and applies guest limits', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/v1/uploads/init',
       headers: {
-        'x-user-id': '00000000-0000-4000-8000-000000000001', // Free/Pro tier user
+        'x-user-id': '00000000-0000-4000-8000-000000000001',
       },
       payload: {
         filename: 'heavy_movie.mkv',
@@ -145,13 +149,24 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
       },
     });
 
-    // If test DB has mock user, it succeeds with 201; if not, guest limit (500MB) rejects with 413
-    if (res.statusCode === 201) {
-      const body = res.json();
-      assert.equal(body.data.chunkSize, 32 * 1024 * 1024); // 32MB
-    } else {
-      assert.equal(res.statusCode, 413); // File too large for guest
-    }
+    assert.equal(res.statusCode, 413); // A forged identity cannot bypass the 500MB guest limit.
+  });
+
+  test('POST /v1/uploads/init rejects a user UUID used as a bearer session', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads/init',
+      headers: { authorization: 'Bearer 00000000-0000-4000-8000-000000000001' },
+      payload: {
+        filename: 'heavy_movie.mkv',
+        sizeBytes: 800 * 1024 * 1024,
+        mimeType: 'video/x-matroska',
+        tool: 'convert_video',
+        targetFormat: 'mp4',
+      },
+    });
+
+    assert.equal(res.statusCode, 413);
   });
 
   test('POST /v1/uploads/:id/parts generates presigned URLs for upload chunks', async () => {
@@ -160,6 +175,7 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
     const res = await app.inject({
       method: 'POST',
       url: `/v1/uploads/${createdUploadId}/parts`,
+      headers: { cookie: guestCookie },
       payload: {
         partNumbers: [1, 2, 3],
       },
@@ -180,6 +196,7 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
     const res = await app.inject({
       method: 'DELETE',
       url: `/v1/uploads/${createdUploadId}/abort`,
+      headers: { cookie: guestCookie },
     });
 
     assert.equal(res.statusCode, 200);
@@ -198,6 +215,7 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/v1/jobs',
+      headers: { cookie: guestCookie },
       payload: {
         tool: 'extract_audio',
         sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -254,6 +272,7 @@ describe('MUXARO Fastify 5 API Gateway Test Suite', async () => {
     const res = await app.inject({
       method: 'GET',
       url: `/v1/jobs/${createdJobId}`,
+      headers: { cookie: guestCookie },
     });
 
     assert.equal(res.statusCode, 200);

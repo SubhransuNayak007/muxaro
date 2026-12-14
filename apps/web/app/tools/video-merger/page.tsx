@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -48,6 +48,21 @@ export default function VideoMergerPage() {
   const [activeJob, setActiveJob] = useState<ProcessingJob | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [backendDisconnected, setBackendDisconnected] = useState<boolean>(false);
+  const localAbortRef = useRef<AbortController | null>(null);
+  const localResultUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    localResultUrlRef.current = localResult?.url ?? null;
+  }, [localResult?.url]);
+
+  useEffect(() => {
+    return () => {
+      localAbortRef.current?.abort();
+      if (localResultUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(localResultUrlRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (artifact?.domain === 'video') {
@@ -314,11 +329,13 @@ export default function VideoMergerPage() {
       setIsSubmitting(true);
       setLocalProgress(5);
       setLocalStage('Preparing local FFmpeg joiner…');
+      const ctrl = new AbortController();
+      localAbortRef.current = ctrl;
       try {
         const res = await runLocalVideoConcat(localClips, outputFormat, (pct, status) => {
           setLocalProgress(pct);
           if (status) setLocalStage(status);
-        });
+        }, ctrl.signal);
         setLocalResult(res);
         setArtifactFromBlob(res.blob, res.filename, 'video', '/tools/video-merger');
         void saveWorkspaceOutput({
@@ -331,8 +348,11 @@ export default function VideoMergerPage() {
           blob: res.blob,
         });
       } catch (err: any) {
-        setErrorMsg(err?.message || 'Could not concatenate selected video clips locally.');
+        if (err?.name !== 'AbortError') {
+          setErrorMsg(err?.message || 'Could not concatenate selected video clips locally.');
+        }
       } finally {
+        localAbortRef.current = null;
         setIsSubmitting(false);
       }
       return;
@@ -361,7 +381,7 @@ export default function VideoMergerPage() {
           </div>
 
           <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated border border-brand-violet/30 text-xs font-semibold text-brand-violet mb-4 shadow-xs">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-elevated border border-brand/30 text-xs font-semibold text-brand mb-4 shadow-xs">
               <Film className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Video clip joiner</span>
             </div>
@@ -369,7 +389,7 @@ export default function VideoMergerPage() {
               Join multiple video clips into one file
             </h1>
             <p className="text-[1rem] leading-6 text-content-secondary mt-3 leading-relaxed">
-              Concatenate video segments with zero quality degradation via native stream concat demuxing.
+              Combine multiple video clips cleanly with zero loss in quality.
             </p>
           </div>
         </div>
@@ -558,7 +578,7 @@ export default function VideoMergerPage() {
                       </div>
                       <div className="w-full h-2 rounded-full bg-surface-elevated overflow-hidden">
                         <div
-                          className="h-full bg-brand-violet"
+                          className="h-full bg-brand"
                           style={{ width: `${localProgress}%` }}
                         />
                       </div>
@@ -644,7 +664,7 @@ export default function VideoMergerPage() {
                   id="video-merger-format"
                   value={outputFormat}
                   onChange={(e) => setOutputFormat(e.target.value as 'mp4' | 'mkv' | 'mov' | 'webm')}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-line text-content text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-line text-content text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                 >
                   <option value="mp4">MP4 (Default format)</option>
                   <option value="mkv">MKV (Container)</option>
@@ -685,7 +705,7 @@ export default function VideoMergerPage() {
                     isSubmitting ||
                     (mergeMode === 'local' ? localClips.length < 2 : validNormalizedList.length < 2)
                   }
-                  className="px-6 py-3 rounded-full bg-brand-violet text-white text-sm font-semibold hover:bg-brand-violet/90 motion-safe:active:scale-[0.98] motion-safe:transition-transform motion-reduce:transition-none shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet focus-visible:ring-offset-2"
+                  className="px-6 py-3 rounded-full bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover motion-safe:active:scale-[0.98] motion-safe:transition-transform motion-reduce:transition-none shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
                 >
                   {isSubmitting
                     ? 'Joining clips…'
@@ -693,8 +713,8 @@ export default function VideoMergerPage() {
                 </button>
                 <span className="text-xs text-content-secondary">
                   {mergeMode === 'local'
-                    ? 'Runs locally in your browser with zero uploads'
-                    : 'Uses native FFmpeg concat demuxer on Desktop or Server'}
+                    ? 'Runs locally on your device with zero uploads'
+                    : 'Joins quickly using the Desktop app or Server'}
                 </span>
               </div>
             </form>

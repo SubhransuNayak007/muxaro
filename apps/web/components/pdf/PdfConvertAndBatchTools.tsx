@@ -2170,6 +2170,26 @@ export function PdfExtractImagesTool() {
   const [rawCategory, setRawCategory] = useState<RawCategoryFilter>('all');
   const [inspectingEntry, setInspectingEntry] = useState<PdfRawBufferEntry | null>(null);
   const [inspectText, setInspectText] = useState<string | null>(null);
+  const imageUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const nextUrls = images.map((img) => img.url).filter(Boolean);
+    for (const prevUrl of imageUrlsRef.current) {
+      if (!nextUrls.includes(prevUrl) && prevUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(prevUrl);
+      }
+    }
+    imageUrlsRef.current = nextUrls;
+  }, [images]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of imageUrlsRef.current) {
+        if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+      }
+      imageUrlsRef.current = [];
+    };
+  }, []);
 
   const filteredBuffers = useMemo(
     () =>

@@ -55,8 +55,9 @@ export async function POST(req: NextRequest) {
       }
 
       const ip =
-        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+        req.headers.get('cf-connecting-ip') ||
         req.headers.get('x-real-ip') ||
+        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
         'anonymous';
       const rl = checkTrialRateLimit(`trial:${ip}`, 10);
       if (!rl.allowed) {
@@ -83,8 +84,14 @@ export async function POST(req: NextRequest) {
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
+        let closed = false;
         const emit = (payload: Record<string, unknown>) => {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+          } catch {
+            closed = true;
+          }
         };
         try {
           await streamProviderChat({
@@ -101,7 +108,10 @@ export async function POST(req: NextRequest) {
             ),
           });
         } finally {
-          controller.close();
+          if (!closed) {
+            closed = true;
+            try { controller.close(); } catch {}
+          }
         }
       },
     });

@@ -156,14 +156,14 @@ export default async function DocDetailPage({ params }: Props) {
         <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm text-content-secondary mb-5">
             <Link href="/docs" className="hover:text-brand rounded-sm transition-colors font-medium">
-              Documentation
+              Help &amp; Guides
             </Link>
-            <ChevronRight className="w-4 h-4 text-content-muted" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
             <span className="text-content font-medium">{doc.category}</span>
           </nav>
 
           <div className="max-w-3xl">
-            <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-display font-medium text-content tracking-[-0.025em] leading-[1.08]">
+            <h1 className="text-4xl font-serif font-normal leading-[1.08] tracking-[-0.035em] text-content text-balance sm:text-5xl">
               {doc.title}
             </h1>
             <p className="text-base text-content-secondary mt-3 leading-relaxed">
@@ -176,11 +176,11 @@ export default async function DocDetailPage({ params }: Props) {
                 <span>{doc.category}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 font-mono">
-                <Clock className="w-3.5 h-3.5 text-content-muted" aria-hidden="true" />
+                <Clock className="w-3.5 h-3.5 text-content-tertiary" aria-hidden="true" />
                 <span>{doc.readingTime}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 font-mono">
-                <Calendar className="w-3.5 h-3.5 text-content-muted" aria-hidden="true" />
+                <Calendar className="w-3.5 h-3.5 text-content-tertiary" aria-hidden="true" />
                 <span>Updated {doc.lastUpdated}</span>
               </span>
             </div>
@@ -258,9 +258,9 @@ export default async function DocDetailPage({ params }: Props) {
                   href={`/docs/${prevDoc.slug}`}
                   className="rounded-xl border border-line bg-surface-elevated/40 hover:border-line-hover p-4 flex items-center gap-3 group transition-colors"
                 >
-                  <ChevronLeft className="w-4 h-4 text-content-muted group-hover:text-brand shrink-0 transition-colors" aria-hidden="true" />
+                  <ChevronLeft className="w-4 h-4 text-content-tertiary group-hover:text-brand shrink-0 transition-colors" aria-hidden="true" />
                   <div className="min-w-0">
-                    <div className="text-xs text-content-muted">Previous guide</div>
+                    <div className="text-xs text-content-tertiary">Previous guide</div>
                     <div className="text-sm font-semibold text-content group-hover:text-brand transition-colors truncate">
                       {prevDoc.title}
                     </div>
@@ -276,12 +276,12 @@ export default async function DocDetailPage({ params }: Props) {
                   className="rounded-xl border border-line bg-surface-elevated/40 hover:border-line-hover p-4 flex items-center justify-between gap-3 text-right group transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs text-content-muted">Next guide</div>
+                    <div className="text-xs text-content-tertiary">Next guide</div>
                     <div className="text-sm font-semibold text-content group-hover:text-brand transition-colors truncate">
                       {nextDoc.title}
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-content-muted group-hover:text-brand shrink-0 transition-colors" aria-hidden="true" />
+                  <ChevronRight className="w-4 h-4 text-content-tertiary group-hover:text-brand shrink-0 transition-colors" aria-hidden="true" />
                 </Link>
               ) : (
                 <div />

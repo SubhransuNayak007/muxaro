@@ -688,7 +688,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
   // Nuanced AI questions/reviews/rewrites should go straight to the active generative AI + Context Compiler + RAG
   const hasNuancedAiAsk = Boolean(
     ctx.preferGenerativeAi &&
-      /\b(review|critique|improve|tailor|suggest|rewrite|rephrase|feedback|recommend|evaluate|explain|why|how|compare|ats|score|fix|edit|update|add|change|tell\s+me|what\s+is)\b/i.test(
+      /\b(analy[sz]e|analysis|review|critique|improve|tailor|suggest|rewrite|rephrase|feedback|recommend|evaluate|explain|why|how|compare|ats|score|fix|edit|update|add|change|tell\s+me|what\s+is)\b/i.test(
         text
       )
   );
@@ -702,6 +702,9 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
   const isCompoundRecipe = plannedSteps.length >= 2;
   const needsOcrFirst = Boolean(domain === 'pdf' && scannedPages > 0);
   const canQuickDocAction = Boolean(primary && (domain === 'pdf' || (domain === 'document' && !hasNuancedAiAsk)));
+  const asksForDocumentOverview =
+    /\b(analy[sz]e|analysis|summari[sz]e|summary|overview|main\s+takeaways|key\s+points|tell\s+me\s+about)\b/i.test(text) &&
+    !/\b(whether|which|who|when|where|compare|page\s+\d+|section|specific|exactly|how\s+many)\b/i.test(text);
 
   if (!isCompoundRecipe && !hasNuancedAiAsk && /\b(hide\s*personal|black\s*out|redact|sensitive\s*info|pii|(?:hide|remove)\s+(?:my\s+)?(?:phone|aadhaar|card|email))\b/i.test(text) && (domain !== 'image' && domain !== 'video' && domain !== 'audio')) {
     return {
@@ -771,7 +774,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
   if (
     !isCompoundRecipe &&
     !hasNuancedAiAsk &&
-    /\b(summarize|summary|tldr|tl;dr|key\s*points|overview|main\s*takeaways|highlights)\b/i.test(text) &&
+    (/\b(summarize|summary|tldr|tl;dr|key\s*points|overview|main\s*takeaways|highlights)\b/i.test(text) || asksForDocumentOverview) &&
     canQuickDocAction &&
     primary
   ) {

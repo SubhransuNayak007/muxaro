@@ -29,9 +29,11 @@ export class OutputVerifier {
    */
   public async verify(
     filePath: string,
-    options: VerificationOptions = {}
+    options: VerificationOptions = {},
+    allowedRoot?: string
   ): Promise<OutputVerificationResult> {
-    const validatedPath = ProcessSanitizer.validatePath(filePath);
+    const effectiveRoot = allowedRoot || process.env.WORKER_WORKSPACE_ROOT?.trim() || undefined;
+    const validatedPath = ProcessSanitizer.validatePath(filePath, effectiveRoot);
     const errors: string[] = [];
     const warnings: string[] = [];
 
@@ -82,7 +84,7 @@ export class OutputVerifier {
 
     // 2. FFprobe header inspection
     try {
-      const metadata = await this.prober.probe(validatedPath);
+      const metadata = await this.prober.probe(validatedPath, 30000, effectiveRoot);
 
       const actualDuration =
         metadata.container.durationSeconds ||

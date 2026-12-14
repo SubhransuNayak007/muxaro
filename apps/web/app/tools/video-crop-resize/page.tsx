@@ -30,9 +30,9 @@ export default function VideoCropResizePage() {
 
   return (
     <StudioToolShell
-      title="Video Crop, Rotate & Resize"
-      description="Crop frame bounds, rotate 90°/180°/270°, flip orientation, and rescale video resolution or frame rate locally in your browser."
-      badgeText="FFmpeg Local + Cloud"
+      title="Crop & Rotate Video"
+      description="Crop, rotate, or resize resolution cleanly."
+      badgeText="Crop & Resize"
       executionMode="hybrid"
       accept="video/*"
       submitLabel="Render Transformed Video"

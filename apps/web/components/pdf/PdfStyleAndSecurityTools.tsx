@@ -832,7 +832,7 @@ export function PdfCompressTool() {
   return (
     <PdfToolShell
       title="Compress PDF"
-      description="Light, Lossless QPDF, Balanced image downsampling, Grayscale, Strip Images, and High-Compression Rasterize tiers."
+      description="Make large PDFs smaller for email and portals while keeping text crisp and readable."
       currentHref="/tools/pdf/compress"
       selectedFiles={file ? [file] : []}
       onFilesSelected={(files) => setFile(files[0] || null)}
@@ -841,45 +841,45 @@ export function PdfCompressTool() {
         compressPdfSmart(file!, { mode, quality, targetDpi, invertColors }, onProgress, signal)
       }
     >
-      <div className="p-5 rounded-2xl border border-line bg-surface space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <div className="pdf-compress-panel p-5 rounded-2xl border border-line bg-surface space-y-4">
+        <div className="pdf-compress-modes grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {[
             {
-              id: 'less' as const,
-              title: 'Light Compression',
-              note: 'Minimum loss, preserves razor-sharp images with high-DPI light downscale',
-            },
-            {
-              id: 'lossless' as const,
-              title: 'Lossless QPDF',
-              note: 'Flate + object streams (100% original image quality)',
-            },
-            {
               id: 'balanced' as const,
-              title: 'Recommended (Balanced)',
-              note: 'Downsamples heavy photos while keeping text selectable',
+              title: 'Best balance (Recommended)',
+              note: 'Shrinks heavy photos while keeping text razor-sharp',
             },
             {
-              id: 'grayscale' as const,
-              title: 'Grayscale Document',
-              note: 'Luminance grayscale re-encoding (~35–55% smaller)',
-            },
-            {
-              id: 'strip-images' as const,
-              title: 'Strip Images (Text/Vector)',
-              note: 'Removes raster /Image XObjects, keeps text & vectors crisp',
+              id: 'less' as const,
+              title: 'Light compression',
+              note: 'Barely touches image quality — best for printing',
             },
             {
               id: 'rasterize' as const,
-              title: 'Strong (Extreme)',
-              note: 'Maximum size drop via adaptive DPI page rasterization',
+              title: 'Smallest file size',
+              note: 'Maximum shrink for strict email or upload portals',
+            },
+            {
+              id: 'lossless' as const,
+              title: 'Exact quality',
+              note: 'Re-packs the file with zero change to photos',
+            },
+            {
+              id: 'grayscale' as const,
+              title: 'Black & white',
+              note: 'Converts pages to grayscale for smaller scans',
+            },
+            {
+              id: 'strip-images' as const,
+              title: 'Text only',
+              note: 'Removes embedded photos and keeps only text',
             },
           ].map((m) => (
             <button
               key={m.id}
               type="button"
               onClick={() => setMode(m.id)}
-              className={`p-3.5 rounded-xl border text-left transition-colors ${
+              className={`pdf-compress-mode p-3.5 rounded-xl border text-left transition-colors ${
                 mode === m.id
                   ? 'border-brand bg-brand/8 text-content'
                   : 'border-line bg-surface-elevated text-content-secondary'

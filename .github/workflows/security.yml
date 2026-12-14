@@ -79,9 +79,9 @@ jobs:
           scanners: vuln,misconfig,secret
           format: sarif
           output: trivy-results.sarif
-          severity: HIGH,CRITICAL
+          severity: CRITICAL
           ignore-unfixed: true
-          exit-code: "0"
+          exit-code: "1"
 
       - name: Upload Trivy SARIF to GitHub Security
         if: always() && hashFiles('trivy-results.sarif') != ''

@@ -1,6 +1,10 @@
 export { default as VideoStudioShell } from './VideoStudioShell';
 export { default as VideoPreviewStage } from './VideoPreviewStage';
 export { default as MagneticTimeline } from './MagneticTimeline';
+export { default as ProjectMediaBin } from './ProjectMediaBin';
+export { default as WaveformCanvas } from './WaveformCanvas';
 export { default as TranscriptEditPane } from './TranscriptEditPane';
 export { default as VideoBottomToolbar } from './VideoBottomToolbar';
+export { default as VideoStudioPanelDeck } from './VideoStudioPanelDeck';
+export { default as StudioRecorderModal } from './StudioRecorderModal';
 export type * from './types';

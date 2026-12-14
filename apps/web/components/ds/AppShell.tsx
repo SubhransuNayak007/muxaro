@@ -149,7 +149,7 @@ export default function AppShell<T extends string>({
             className="md:hidden fixed left-3 right-3 z-[var(--v2-z-nav)] max-w-md mx-auto pointer-events-none flex items-center justify-center gap-2.5"
             style={{ bottom: 'calc(0.6rem + env(safe-area-inset-bottom, 0px))' }}
           >
-            <div className="pointer-events-auto shadow-[0_14px_34px_-12px_rgba(18,16,12,0.28)] rounded-full">
+            <div className="pointer-events-auto shadow-md rounded-full">
               <AdaptiveGlassTabs<T>
                 aria-label="Mobile studio destinations"
                 size="lg"
@@ -158,8 +158,8 @@ export default function AppShell<T extends string>({
                   void triggerHapticTap();
                   onSelectDestination(nextId);
                 }}
-                className="bg-white/78 dark:bg-[#131620]/84 border border-black/[0.08] dark:border-white/[0.14]"
-                highlightClassName="bg-white dark:bg-zinc-800 shadow-sm ring-1 ring-black/[0.08] dark:ring-white/[0.14]"
+                className="bg-surface/85 border border-line"
+                highlightClassName="bg-surface shadow-sm ring-1 ring-line"
                 options={destinations.map((dest) => {
                   const Icon = dest.icon;
                   return {
@@ -185,7 +185,7 @@ export default function AppShell<T extends string>({
             </div>
 
             {onOpenCommandPalette && (
-              <div className="pointer-events-auto shrink-0 shadow-[0_14px_34px_-12px_rgba(18,16,12,0.28)] rounded-full">
+              <div className="pointer-events-auto shrink-0 shadow-md rounded-full">
                 <AdaptiveGlassButton
                   size="lg"
                   material="clear"
@@ -194,7 +194,7 @@ export default function AppShell<T extends string>({
                     onOpenCommandPalette();
                   }}
                   aria-label="Search tools"
-                  className="w-12 !px-0 bg-white/78 dark:bg-[#131620]/84 border border-black/[0.08] dark:border-white/[0.14]"
+                  className="w-12 !px-0 bg-surface/85 border border-line"
                 >
                   <Search aria-hidden="true" />
                 </AdaptiveGlassButton>

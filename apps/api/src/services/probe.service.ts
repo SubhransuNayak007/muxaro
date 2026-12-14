@@ -297,7 +297,6 @@ export class ProbeService {
         '--no-playlist',
         '--socket-timeout', '6',
         '--extractor-retries', '1',
-        '--no-check-certificates',
         '--js-runtimes', 'deno',
         '--js-runtimes', 'node',
         ...baseArgs,

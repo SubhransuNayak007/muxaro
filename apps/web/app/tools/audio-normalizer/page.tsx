@@ -35,9 +35,9 @@ export default function AudioNormalizerPage() {
 
   return (
     <StudioToolShell
-      title="Audio loudness normalizer"
-      description="Fix uneven clip volume in 1 click using true 2-pass EBU R128 linear loudnorm while copying your original video frames untouched."
-      badgeText="2-Pass EBU R128"
+      title="Audio Normalizer"
+      description="Balance clip volume evenly in one click."
+      badgeText="Volume"
       executionMode="hybrid"
       submitLabel={`Normalize to ${active.lufs} LUFS`}
       previewCommand={previewCommand}

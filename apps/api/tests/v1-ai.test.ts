@@ -47,10 +47,12 @@ test('Fastify /api/v1/ai routes enforce BYOK/SSRF security and research job pers
   });
   assert.equal(mcpRes.statusCode, 400);
 
-  // 4. Background /ai/research-jobs validates & persists row in SQLite
+  // 4. Background /ai/research-jobs validates & persists row in SQLite with owner isolation
+  const ownerCookie = 'muxaro_guest=guest_0123456789abcdef0123456789abcdef';
   const jobRes = await app.inject({
     method: 'POST',
     url: '/api/v1/ai/research-jobs',
+    headers: { cookie: ownerCookie },
     payload: { query: 'hybrid rag rrf benchmark' },
   });
   assert.equal(jobRes.statusCode, 202);
@@ -60,11 +62,19 @@ test('Fastify /api/v1/ai routes enforce BYOK/SSRF security and research job pers
   const pollRes = await app.inject({
     method: 'GET',
     url: `/api/v1/ai/research-jobs/${jobJson.id}`,
+    headers: { cookie: ownerCookie },
   });
   assert.equal(pollRes.statusCode, 200);
   const pollJson = pollRes.json();
   assert.equal(pollJson.ok, true);
   assert.equal(pollJson.job.query, 'hybrid rag rrf benchmark');
+
+  const otherGuestRes = await app.inject({
+    method: 'GET',
+    url: `/api/v1/ai/research-jobs/${jobJson.id}`,
+    headers: { cookie: 'muxaro_guest=guest_fedcba9876543210fedcba9876543210' },
+  });
+  assert.equal(otherGuestRes.statusCode, 404);
 
   await app.close();
 });

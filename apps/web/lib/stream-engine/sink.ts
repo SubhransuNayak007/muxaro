@@ -132,10 +132,11 @@ export class ServiceWorkerStreamSink implements StreamSink {
       throw new Error('Service Worker not supported in this browser');
     }
 
-    // Register or ensure sw-stream.js is active
-    let reg = await navigator.serviceWorker.getRegistration('/sw-stream.js');
-    if (!reg || !reg.active) {
-      reg = await navigator.serviceWorker.register('/sw-stream.js', { scope: '/' });
+    // Register sw-stream.js on isolated download scope so it never evicts root /sw.js
+    const STREAM_SW_SCOPE = '/sw-stream-download/';
+    let reg = await navigator.serviceWorker.getRegistration(STREAM_SW_SCOPE);
+    if (!reg || !reg.active || !reg.active.scriptURL.endsWith('/sw-stream.js')) {
+      reg = await navigator.serviceWorker.register('/sw-stream.js', { scope: STREAM_SW_SCOPE });
     }
 
     if (!navigator.serviceWorker.controller) {

@@ -36,7 +36,11 @@ export async function resolveQuotaActor(
 
   // Backwards compatibility for legacy Bearer `usr_*` / `session_*` integration tests
   const authHeader = request.headers.authorization;
-  if (typeof authHeader === 'string' && /^Bearer\s+(usr_|session_)/i.test(authHeader.trim())) {
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    typeof authHeader === 'string' &&
+    /^Bearer\s+(usr_|session_)/i.test(authHeader.trim())
+  ) {
     const { session } = await entitlementsService.resolveSession(
       authHeader,
       request.ip || '127.0.0.1',

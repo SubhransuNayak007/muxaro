@@ -440,12 +440,12 @@ export default function PlaylistProcessingPage() {
                     if (inspectError) setInspectError(null);
                   }}
                   placeholder="Paste playlist link or album URL…"
-                  className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-surface border border-line text-content placeholder:text-content-muted placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet transition-colors"
+                  className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-surface border border-line text-content placeholder:text-content-tertiary placeholder:truncate truncate text-xs sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus transition-colors"
                 />
                 <button
                   type="submit"
                   disabled={isInspecting || !playlistUrl.trim()}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-brand-violet text-white text-sm font-semibold hover:bg-brand-violet/90 active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover active:scale-[0.98] transition-transform shadow-xs disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus whitespace-nowrap"
                 >
                   <Search className="w-4 h-4" aria-hidden="true" />
                   <span>{isInspecting ? 'Inspecting…' : 'Inspect playlist'}</span>

@@ -1,0 +1,55 @@
+1
+00:00:00,550 --> 00:00:03,289
+For everyday digital tasks,
+
+2
+00:00:03,289 --> 00:00:06,178
+how many separate tools do we end up opening?
+
+3
+00:00:07,950 --> 00:00:12,032
+Video, audio, PDF, images, or data —
+
+4
+00:00:12,032 --> 00:00:16,263
+now one thoughtfully organized workspace. MUXARO.
+
+5
+00:00:18,000 --> 00:00:22,280
+Trim video, convert formats, compress size, or extract audio —
+
+6
+00:00:22,280 --> 00:00:26,460
+effortlessly, right in your control.
+
+7
+00:00:28,000 --> 00:00:31,587
+From documents to audio, and images to developer utilities —
+
+8
+00:00:31,587 --> 00:00:35,024
+every essential studio connected in one place.
+
+9
+00:00:38,000 --> 00:00:41,438
+And for complex workflows, there is MUXARO Copilot —
+
+10
+00:00:41,438 --> 00:00:45,075
+making multi-step tasks effortless.
+
+11
+00:00:46,700 --> 00:00:51,265
+Most tools run directly in your browser via WebAssembly —
+
+12
+00:00:51,265 --> 00:00:55,680
+prioritizing both speed and your privacy.
+
+13
+00:00:56,700 --> 00:01:00,482
+Less friction. More creativity.
+
+14
+00:01:00,482 --> 00:01:04,762
+All your work, in one place. MUXARO.

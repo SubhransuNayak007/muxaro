@@ -11,17 +11,15 @@ import { constructMetadata, buildBreadcrumbsJsonLd } from '@/lib/seo';
 import DocsCatalogClient from '@/components/DocsCatalogClient';
 
 export const metadata = constructMetadata({
-  title: 'Documentation & Studio Engineering Guides — MUXARO',
+  title: 'Help & Guides — Muxaro',
   description:
-    'Complete guides to Video Studio (14 tools), browser-local PDF Studio (38 tools), Audio Studio roadmap, containers vs. codecs, and zero-upload privacy.',
+    'Step-by-step guides for PDFs, video compression, audio cleanup, image cutouts, and on-device privacy.',
   path: '/docs',
   keywords: [
-    'muxaro documentation',
-    'video studio guide',
-    'pdf studio wasm guide',
-    'audio studio roadmap',
-    'video containers vs codecs',
-    'ffmpeg troubleshooting',
+    'muxaro help',
+    'pdf tools guide',
+    'video compressor guide',
+    'privacy guide',
   ],
 });
 
@@ -44,13 +42,13 @@ export default function DocsIndexPage() {
           <div className="max-w-2xl space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-line text-xs font-medium text-content-secondary">
               <BookOpen className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-              <span>Documentation</span>
+              <span>Help &amp; Guides</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-display font-semibold text-content tracking-[-0.03em]">
-              Studio guides &amp; architecture
+            <h1 className="text-4xl font-serif font-normal leading-[1.08] tracking-[-0.035em] text-content text-balance sm:text-5xl">
+              How everything works
             </h1>
             <p className="text-sm text-content-secondary">
-              Technical manuals for Video, PDF, Audio, Image, and local AI.
+              Clear, step-by-step guides for PDFs, videos, photos, audio, and privacy.
             </p>
           </div>
         </div>
@@ -72,7 +70,7 @@ export default function DocsIndexPage() {
                   Settings &amp; Preferences
                 </h2>
                 <p className="text-sm text-content-secondary mt-1">
-                  Configure custom media worker endpoints, appearance themes, Eco Mode, and audio/video defaults.
+                  Customize theme colors, reduced motion, privacy defaults, and optional AI settings.
                 </p>
               </div>
             </div>
@@ -95,7 +93,7 @@ export default function DocsIndexPage() {
                   Privacy and legal policies
                 </h2>
                 <p className="text-sm text-content-secondary mt-1">
-                  Review our browser-local guarantees, 60-minute ephemeral deletion, terms, and DMCA procedure.
+                  Read how on-device processing keeps your files private, plus our terms and copyright policy.
                 </p>
               </div>
             </div>

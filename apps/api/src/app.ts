@@ -12,7 +12,7 @@ import swaggerUi from '@fastify/swagger-ui';
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { getDb } from './db/database.js';
-import { resolveRequestAuth } from './middleware/auth.middleware.js';
+import { resolveRequestAuth, verifyCsrf } from './middleware/auth.middleware.js';
 import {
   extractClientIp,
   hashBucketDimension,
@@ -45,13 +45,15 @@ import { tunnelRoutes } from './routes/tunnel.js';
 function resolveCorsOriginConfig(): boolean | string | string[] {
   const raw = config.corsOrigin;
   if (raw === true || raw === '*') {
-    // Reflect exact request Origin header so browser cookies (`credentials: 'include'`) work seamlessly
-    return true;
+    // Wildcard reflection with credentials is unsafe in production. Restrict to known app origins.
+    if (config.env !== 'production') return true;
+    return [...new Set([new URL(config.siteUrl).origin, 'https://muxaro.app', 'https://muxaro.vercel.app'])];
   }
   if (Array.isArray(raw)) {
     const cleaned = raw.map((o) => o.trim()).filter(Boolean);
     if (cleaned.length === 0 || cleaned.includes('*')) {
-      return true;
+      if (config.env !== 'production') return true;
+      return [...new Set([new URL(config.siteUrl).origin, 'https://muxaro.app', 'https://muxaro.vercel.app'])];
     }
     return cleaned;
   }
@@ -192,12 +194,37 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // 4. Multi-Layer Rate Limiting & Duplicate Flood Guard (separate from daily quotas; polling exempt)
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
+    const method = (request.method || 'GET').toUpperCase();
+    const pathWithoutQuery = (request.url || '/').split('?')[0];
+
+    const CSRF_EXEMPT_PATHS = new Set([
+      '/api/v1/auth/login',
+      '/api/v1/auth/register',
+      '/api/v1/auth/google',
+      '/api/v1/auth/forgot-password',
+      '/api/v1/auth/reset-password',
+      '/api/v1/rewards/provider-callback',
+      '/api/v1/jobs/progress',
+    ]);
+    if (
+      (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') &&
+      !CSRF_EXEMPT_PATHS.has(pathWithoutQuery) &&
+      !verifyCsrf(request)
+    ) {
+      return reply.code(403).send({
+        success: false,
+        error: {
+          code: 'ERR_CSRF_INVALID',
+          message: 'Invalid or missing CSRF verification token.',
+          details: null,
+        },
+        requestId: (request.id as string) || `req_${Date.now()}`,
+      });
+    }
+
     if (process.env.RATE_LIMIT_ENABLED === 'false' || process.env.NODE_ENV === 'test') {
       return;
     }
-
-    const method = (request.method || 'GET').toUpperCase();
-    const pathWithoutQuery = (request.url || '/').split('?')[0];
 
     // Job/batch polling, SSE streams, health, and downloads are NEVER tightly throttled
     if (rateLimitService.isExemptPollingRoute(method, pathWithoutQuery)) {

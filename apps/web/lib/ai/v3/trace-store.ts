@@ -17,6 +17,14 @@ export interface AgentTraceRecord {
   citationsCount: number;
   webSourcesCount: number;
   verificationPassed: boolean;
+  harnessMetrics?: {
+    elapsedMs: number;
+    modelTurns: number;
+    modelTurnMs: number;
+    toolCalls: number;
+    toolExecutionMs: number;
+    timeoutCount: number;
+  };
   rating: 'up' | 'down' | null;
   note?: string;
 }

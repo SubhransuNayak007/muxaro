@@ -9,12 +9,14 @@ export interface ThemeToggleProps {
   className?: string;
   showLabel?: boolean;
   minimal?: boolean;
+  darkSurface?: boolean;
 }
 
 export function ThemeToggle({
   className = '',
   showLabel = false,
   minimal = false,
+  darkSurface = false,
 }: ThemeToggleProps) {
   const [isDark, setIsDark] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
@@ -83,14 +85,18 @@ export function ThemeToggle({
           title={label}
           aria-label={label}
           aria-pressed={isDark}
-          className={`inline-flex items-center justify-center gap-2 rounded-full border border-line bg-main hover:bg-surface-elevated hover:border-line-hover text-xs font-medium text-content transition-[border-color,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-            showLabel ? 'h-8 px-3.5' : 'h-8 w-8'
+          className={`inline-flex items-center justify-center gap-2 rounded-full border text-xs font-medium transition-[border-color,background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+            darkSurface
+              ? 'border-cinema-border bg-cinema-elevated hover:border-line-hover text-cinema-ink rounded-lg'
+              : 'border-line bg-main hover:bg-surface-elevated hover:border-line-hover text-content'
+          } ${
+            showLabel ? (darkSurface ? 'h-9 px-3.5' : 'h-8 px-3.5') : 'h-8 w-8'
           } ${className}`}
         >
           {mounted && isDark ? (
             <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
           ) : (
-            <Moon className="w-3.5 h-3.5 text-content-secondary shrink-0" aria-hidden="true" />
+            <Moon className={`w-3.5 h-3.5 shrink-0 ${darkSurface ? 'text-cinema-muted' : 'text-content-secondary'}`} aria-hidden="true" />
           )}
           {showLabel && <span>{modeText}</span>}
         </button>

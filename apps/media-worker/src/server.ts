@@ -4,11 +4,26 @@
  */
 
 import Fastify, { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import { MediaWorkerService } from './service.js';
 
 const PORT = parseInt(process.env.PORT || '3002', 10);
 const HOST = process.env.HOST || '0.0.0.0';
+
+function verifyWorkerAuth(req: FastifyRequest): boolean {
+  const configuredToken = process.env.MEDIA_WORKER_TOKEN?.trim() || process.env.WORKER_INTERNAL_SECRET?.trim();
+  if (!configuredToken) {
+    // Require explicit shared secret in production; allow local unauthenticated tests unless token set
+    return process.env.NODE_ENV !== 'production';
+  }
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) return false;
+  const supplied = authHeader.slice(7).trim();
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(configuredToken);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 export function createServer(service?: MediaWorkerService): FastifyInstance {
   const server = Fastify({
@@ -17,6 +32,20 @@ export function createServer(service?: MediaWorkerService): FastifyInstance {
   });
 
   const workerService = service || new MediaWorkerService();
+
+  // Internal service authentication hook on all /api/* mutation/probe routes
+  server.addHook('onRequest', async (req, reply) => {
+    if (req.url === '/health' || req.url === '/healthz' || req.url === '/ready' || req.url === '/readyz') {
+      return;
+    }
+    if (!verifyWorkerAuth(req)) {
+      return reply.status(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Valid internal worker Bearer token required' },
+        requestId: req.id,
+      });
+    }
+  });
 
   // Helper envelopes
   const sendSuccess = (reply: FastifyReply, data: unknown, req: FastifyRequest) => {
@@ -38,8 +67,8 @@ export function createServer(service?: MediaWorkerService): FastifyInstance {
     });
   };
 
-  // Health check
-  server.get('/health', async (req, reply) => {
+  // Health & readiness probes (/health, /healthz, /ready, /readyz)
+  const healthHandler = async (_req: FastifyRequest, reply: FastifyReply) => {
     try {
       const health = await workerService.getHealth();
       const statusCode = health.status === 'healthy' ? 200 : health.status === 'degraded' ? 200 : 503;
@@ -51,7 +80,11 @@ export function createServer(service?: MediaWorkerService): FastifyInstance {
         timestamp: new Date().toISOString()
       });
     }
-  });
+  };
+  server.get('/health', healthHandler);
+  server.get('/healthz', healthHandler);
+  server.get('/ready', healthHandler);
+  server.get('/readyz', healthHandler);
 
   // Probe media
   const probeSchema = z.object({
@@ -222,11 +255,23 @@ export function createServer(service?: MediaWorkerService): FastifyInstance {
 // Start standalone server if invoked directly
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}`) {
   const server = createServer();
+  const shutdown = async (signal: string) => {
+    server.log.info(`[MUXARO Media Worker] Received ${signal}, shutting down gracefully...`);
+    try {
+      await server.close();
+      process.exit(0);
+    } catch {
+      process.exit(1);
+    }
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+
   server.listen({ port: PORT, host: HOST }, (err, address) => {
     if (err) {
       console.error('Failed to start MUXARO Media Worker:', err);
       process.exit(1);
     }
-    console.log(`🚀 MUXARO Media Worker running at ${address}`);
+    console.log(`MUXARO Media Worker running at ${address}`);
   });
 }

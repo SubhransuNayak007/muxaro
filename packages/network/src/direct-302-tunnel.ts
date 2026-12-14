@@ -284,9 +284,8 @@ export const directTunnelFastifyPlugin: FastifyPluginAsync<FastifyTunnelPluginOp
    */
   fastify.get(`${routePrefix}/redirect/:token`, async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = request.params as { token: string };
-    const clientIp = (request.headers['cf-connecting-ip'] as string) ||
-      (request.headers['x-forwarded-for'] as string)?.split(',')[0].trim() ||
-      request.ip;
+    // Rely on Fastify request.ip (populated safely when trustProxy is configured) rather than spoofable X-Forwarded-For headers
+    const clientIp = request.ip;
 
     let payload: CdnRedirectPayload;
     try {

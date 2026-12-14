@@ -2898,10 +2898,12 @@ export default function MuxaroCopilotPanel({
           {messages.map((msg, msgIdx) => (
             <div
               key={msg.id}
-              className={`rounded-2xl p-3.5 text-xs sm:text-sm space-y-2.5 shrink-0 ${
+              className={`muxaro-panel-swap rounded-2xl p-3.5 text-xs sm:text-sm space-y-2.5 shrink-0 border motion-safe:transition-[background-color,border-color,box-shadow] motion-safe:duration-200 ${
                 msg.role === 'user'
-                  ? 'bg-surface-elevated border border-line text-content ml-auto max-w-[85%]'
-                  : 'bg-surface border border-line text-content max-w-[96%]'
+                  ? 'bg-surface-elevated border-line text-content ml-auto max-w-[85%]'
+                  : msg.status === 'streaming'
+                    ? 'bg-brand/[0.035] border-brand/30 text-content max-w-[96%]'
+                    : 'bg-surface border-line text-content max-w-[96%]'
               }`}
             >
               {msg.attachments && msg.attachments.length > 0 && (
@@ -2927,7 +2929,13 @@ export default function MuxaroCopilotPanel({
                     onClick={() =>
                       setExpandedTraceIds((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
                     }
-                    className="inline-flex items-center gap-1.5 text-[11px] font-medium text-content-tertiary hover:text-content"
+                    aria-expanded={Boolean(expandedTraceIds[msg.id])}
+                    aria-controls={`copilot-trace-${msg.id}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 -ml-1.5 text-[11px] font-medium motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      expandedTraceIds[msg.id]
+                        ? 'bg-surface-elevated text-content'
+                        : 'text-content-tertiary hover:text-content hover:bg-surface-elevated/70'
+                    }`}
                   >
                     <ChevronDown
                       className={`w-3 h-3 motion-safe:transition-transform ${
@@ -2938,16 +2946,25 @@ export default function MuxaroCopilotPanel({
                       How I understood this ({msg.trace.length} step{msg.trace.length === 1 ? '' : 's'})
                     </span>
                   </button>
-                  {expandedTraceIds[msg.id] && (
-                    <div className="mt-1.5 pl-2.5 border-l border-line space-y-1">
-                      {msg.trace.map((step, sIdx) => (
-                        <div key={sIdx} className="text-[11px] text-content-secondary flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
-                          <span>{step.label}</span>
-                        </div>
-                      ))}
+                  <div
+                    id={`copilot-trace-${msg.id}`}
+                    aria-hidden={!expandedTraceIds[msg.id]}
+                    inert={!expandedTraceIds[msg.id]}
+                    className={`grid overflow-hidden motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none ${
+                      expandedTraceIds[msg.id] ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                    }`}
+                  >
+                    <div className="min-h-0 overflow-hidden">
+                      <div className="mt-1.5 pl-2.5 border-l border-line space-y-1">
+                        {msg.trace.map((step, sIdx) => (
+                          <div key={sIdx} className="text-[11px] text-content-secondary flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                            <span>{step.label}</span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
 
@@ -2964,6 +2981,10 @@ export default function MuxaroCopilotPanel({
                         if (opt.entityId) {
                           const targetEnt = workspaceEntities.find((e) => e.id === opt.entityId);
                           if (targetEnt) setThreadWorkingFile(targetEnt.file);
+                        }
+                        if (opt.href?.startsWith('/')) {
+                          router.push(opt.href);
+                          return;
                         }
                         void handleSend(opt.promptText);
                       }}
@@ -3256,42 +3277,69 @@ export default function MuxaroCopilotPanel({
               {/* Action Pipeline Confirmation Card */}
               {msg.recipeSteps && msg.recipeSteps.length > 0 && (
                 <div className="rounded-xl border border-line bg-surface-elevated p-3 space-y-2.5">
-                  {msg.recipeSteps.map((st, idx) => (
-                    <div key={st.id} className="space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-content">
-                          {idx + 1}. {st.title}
-                        </span>
-                        <span className="text-[11px] text-content-secondary">
-                          {st.detail || st.status || 'Ready'}
-                        </span>
-                      </div>
-                      {st.requiresInput === 'password' && (
-                        <input
-                          type="password"
-                          value={String(st.params.password || '')}
-                          onChange={(e) =>
-                            setMessages((prev) =>
-                              prev.map((m) =>
-                                m.id === msg.id
-                                  ? {
-                                      ...m,
-                                      recipeSteps: m.recipeSteps?.map((step) =>
-                                        step.id === st.id
-                                          ? { ...step, params: { ...step.params, password: e.target.value } }
-                                          : step
-                                      ),
-                                    }
-                                  : m
+                  {msg.recipeSteps.map((st, idx) => {
+                    const stepRunning = st.status === 'running';
+                    const stepDone = st.status === 'done';
+                    const stepError = st.status === 'error';
+                    return (
+                      <div
+                        key={st.id}
+                        aria-current={stepRunning ? 'step' : undefined}
+                        className={`space-y-1 rounded-lg border px-2.5 py-2 text-xs motion-safe:transition-[background-color,border-color,box-shadow] motion-safe:duration-200 ${
+                          stepRunning
+                            ? 'border-brand/25 bg-brand/[0.045]'
+                            : stepDone
+                              ? 'border-emerald-500/15 bg-emerald-500/[0.035]'
+                              : stepError
+                                ? 'border-error/25 bg-error/[0.035]'
+                                : 'border-transparent bg-surface/55'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-medium text-content">
+                            {idx + 1}. {st.title}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
+                              stepRunning
+                                ? 'bg-brand/10 text-brand'
+                                : stepDone
+                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                  : stepError
+                                    ? 'bg-error/10 text-error'
+                                    : 'bg-surface text-content-secondary'
+                            }`}
+                          >
+                            {st.detail || st.status || 'Ready'}
+                          </span>
+                        </div>
+                        {st.requiresInput === 'password' && (
+                          <input
+                            type="password"
+                            value={String(st.params.password || '')}
+                            onChange={(e) =>
+                              setMessages((prev) =>
+                                prev.map((m) =>
+                                  m.id === msg.id
+                                    ? {
+                                        ...m,
+                                        recipeSteps: m.recipeSteps?.map((step) =>
+                                          step.id === st.id
+                                            ? { ...step, params: { ...step.params, password: e.target.value } }
+                                            : step
+                                        ),
+                                      }
+                                    : m
+                                )
                               )
-                            )
-                          }
-                          placeholder="Enter lock password (min 4 characters)"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-line bg-surface text-xs text-content"
-                        />
-                      )}
-                    </div>
-                  ))}
+                            }
+                            placeholder="Enter lock password (min 4 characters)"
+                            className="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                   <button
                     type="button"
                     disabled={busy}
@@ -3530,48 +3578,53 @@ export default function MuxaroCopilotPanel({
             </div>
           ))}
 
-          {(busy || indexing) && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-2xl border border-brand/25 bg-surface overflow-hidden shadow-sm shrink-0 max-w-[96%]"
-            >
-              <div className="h-[2px] w-full overflow-hidden bg-surface-elevated">
-                <div className="h-full muxaro-gemini-beam-bar" />
-              </div>
-              <div className="p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-2 text-xs font-semibold text-content">
-                    <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-                    <span>Running on MUXARO Studio</span>
-                  </div>
-                  <span className="text-[11px] font-mono text-content-tertiary tabular-nums">
-                    {liveSteps.length || 1} step{(liveSteps.length || 1) === 1 ? '' : 's'}
-                  </span>
+          <div
+            aria-hidden={!(busy || indexing)}
+            inert={!(busy || indexing)}
+            className={`grid shrink-0 max-w-[96%] overflow-hidden motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none ${
+              busy || indexing ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+            }`}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <div role="status" aria-live={busy || indexing ? 'polite' : 'off'} className="rounded-2xl border border-brand/25 bg-surface overflow-hidden shadow-sm">
+                <div className="h-[2px] w-full overflow-hidden bg-surface-elevated">
+                  <div className="h-full muxaro-gemini-beam-bar" />
                 </div>
-                <div className="space-y-1.5 pl-0.5">
-                  {(liveSteps.length > 0
-                    ? liveSteps
-                    : [{ id: 'init', label: busyLabel || indexNotice || 'Analyzing request…', done: false }]
-                  ).map((st) => (
-                    <div
-                      key={st.id}
-                      className={`flex items-start gap-2 text-xs leading-snug ${
-                        st.done ? 'text-content-tertiary' : 'text-content font-medium'
-                      }`}
-                    >
-                      {st.done ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" aria-hidden="true" />
-                      ) : (
-                        <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin text-brand shrink-0 mt-0.5" aria-hidden="true" />
-                      )}
-                      <span>{st.label}</span>
+                <div className="p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2 text-xs font-semibold text-content">
+                      <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                      <span>Running on MUXARO Studio</span>
                     </div>
-                  ))}
+                    <span className="text-[11px] font-mono text-content-tertiary tabular-nums">
+                      {liveSteps.length || 1} step{(liveSteps.length || 1) === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 pl-0.5">
+                    {(liveSteps.length > 0
+                      ? liveSteps
+                      : [{ id: 'init', label: busyLabel || indexNotice || 'Analyzing request…', done: false }]
+                    ).map((st) => (
+                      <div
+                        key={st.id}
+                        aria-current={!st.done ? 'step' : undefined}
+                        className={`flex items-start gap-2 rounded-lg px-2 py-1 text-xs leading-snug motion-safe:transition-[background-color,color] motion-safe:duration-150 ${
+                          st.done ? 'text-content-tertiary' : '-ml-2 bg-brand/[0.045] text-content font-medium'
+                        }`}
+                      >
+                        {st.done ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" aria-hidden="true" />
+                        ) : (
+                          <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin text-brand shrink-0 mt-0.5" aria-hidden="true" />
+                        )}
+                        <span>{st.label}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
-          )}
+          </div>
 
           <div ref={scrollEndRef} />
         </div>
@@ -3669,7 +3722,7 @@ export default function MuxaroCopilotPanel({
               e.preventDefault();
               void handleSend();
             }}
-            className="relative rounded-2xl border border-line bg-surface p-2.5 sm:p-3 shadow-sm focus-within:border-brand transition-colors space-y-2"
+            className="relative rounded-2xl border border-line bg-surface p-2.5 sm:p-3 shadow-sm focus-within:border-brand/55 focus-within:ring-2 focus-within:ring-brand/10 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 space-y-2"
           >
             {/* Multi-File Removable & Toggleable Chips */}
             {composerFiles.length > 0 && (

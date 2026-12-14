@@ -286,12 +286,122 @@ html[data-lightweight="true"] .motion-reveal-item,
 html[data-lightweight="true"] .motion-reveal-block,
 html[data-lightweight="true"] .motion-fade-up,
 html[data-lightweight="true"] .motion-hairline,
-html[data-lightweight="true"] .tactile-segmented-indicator {
+html[data-lightweight="true"] .tactile-segmented-indicator,
+html[data-lightweight="true"] .muxaro-scroll-reveal,
+html[data-lightweight="true"] .muxaro-specular-sheen,
+html[data-lightweight="true"] .muxaro-accordion-content,
+html[data-lightweight="true"] .muxaro-tab-panel-enter {
   animation: none !important;
   transition: none !important;
   transform: none !important;
   opacity: 1 !important;
   will-change: auto !important;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 6. IntersectionObserver Scroll Choreography (GPU transform + opacity only) */
+/* -------------------------------------------------------------------------- */
+
+.muxaro-scroll-reveal {
+  opacity: 1;
+  transform: none;
+}
+
+.muxaro-scroll-reveal[data-revealed='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+@media (scripting: none) {
+  .muxaro-scroll-reveal,
+  .motion-reveal-item,
+  .motion-reveal-block,
+  .motion-fade-up,
+  .motion-hairline {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 7. Pointer-Reactive Optical Specular Rim (Zero React re-renders)           */
+/* -------------------------------------------------------------------------- */
+
+.muxaro-specular-host {
+  position: relative;
+}
+
+.muxaro-specular-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 0%),
+    color-mix(in srgb, var(--muxaro-accent) 12%, var(--muxaro-specular)),
+    transparent 65%
+  );
+  transition: opacity 220ms ease;
+}
+
+.dark .muxaro-specular-sheen {
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 0%),
+    color-mix(in srgb, var(--dark-accent) 18%, var(--dark-specular)),
+    transparent 65%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .muxaro-specular-host:hover > .muxaro-specular-sheen {
+    opacity: 1;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8. Focus Optical Beam & Accordion Reveal                                   */
+/* -------------------------------------------------------------------------- */
+
+.muxaro-focus-beam {
+  transform: scaleX(0);
+  transform-origin: center center;
+  transition: transform 240ms var(--ease-editorial);
+}
+
+.group\/omnibox:focus-within .muxaro-focus-beam {
+  transform: scaleX(1);
+}
+
+@keyframes muxaroAccordionReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+details[open] > .muxaro-accordion-content {
+  animation: muxaroAccordionReveal 220ms var(--ease-editorial) both;
+}
+
+@keyframes muxaroTabPanelEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.muxaro-tab-panel-enter {
+  animation: muxaroTabPanelEnter 180ms var(--ease-editorial) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -308,7 +418,11 @@ html[data-lightweight="true"] .tactile-segmented-indicator {
   .motion-reveal-block,
   .motion-fade-up,
   .motion-hairline,
-  .tactile-segmented-indicator {
+  .tactile-segmented-indicator,
+  .muxaro-scroll-reveal,
+  .muxaro-focus-beam,
+  .muxaro-accordion-content,
+  .muxaro-tab-panel-enter {
     animation: none !important;
     transition: none !important;
     transform: none !important;

@@ -5,11 +5,16 @@ import { detectAiRuntimeStatus } from '@/lib/ai/model-router';
 import type { AiRuntimeStatus } from '@/lib/ai/types';
 import { isCapacitorApp, isDesktopApp } from '@/lib/native-bridge';
 import { getNativeRuntimeModeSync } from '@/lib/native-navigation';
+import {
+  detectMediaProcessingCapabilities,
+  type MediaProcessingCapabilities,
+} from '@/lib/media/processing-capabilities';
 
 export interface DeviceMediaCapabilities {
   platform: 'apk' | 'exe' | 'web';
   online: boolean;
   runtime: AiRuntimeStatus | null;
+  media: MediaProcessingCapabilities | null;
   engineLabel: string;
   refreshRuntime: () => Promise<void>;
 }
@@ -21,6 +26,7 @@ export function useDeviceMediaCapabilities(): DeviceMediaCapabilities {
   const [platform, setPlatform] = useState<'apk' | 'exe' | 'web'>('web');
   const [online, setOnline] = useState<boolean>(true);
   const [runtime, setRuntime] = useState<AiRuntimeStatus | null>(null);
+  const [media, setMedia] = useState<MediaProcessingCapabilities | null>(null);
 
   const refreshRuntime = useCallback(async () => {
     try {
@@ -42,6 +48,7 @@ export function useDeviceMediaCapabilities(): DeviceMediaCapabilities {
     if (typeof navigator !== 'undefined') {
       setOnline(navigator.onLine !== false);
     }
+    setMedia(detectMediaProcessingCapabilities());
 
     const onOnline = () => {
       setOnline(true);
@@ -75,6 +82,7 @@ export function useDeviceMediaCapabilities(): DeviceMediaCapabilities {
     platform,
     online,
     runtime,
+    media,
     engineLabel,
     refreshRuntime,
   };

@@ -186,8 +186,8 @@ export function ShotreelStudioPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl overflow-hidden border border-line bg-[#0b0e17]">
-        <canvas ref={canvasRef} width={960} height={540} className="w-full h-auto block" />
+      <div className="rounded-2xl overflow-hidden border border-line bg-cinema">
+        <canvas ref={canvasRef} width={960} height={540} aria-label="Kinetic motion preview canvas" className="w-full h-auto block" />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -378,7 +378,7 @@ export function BentoBuilderPanel() {
       </div>
 
       <div
-        className="p-4 rounded-2xl border border-line bg-[#080a10] grid"
+        className="p-4 rounded-2xl border border-line bg-cinema grid"
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gap: `${gapPx}px`,

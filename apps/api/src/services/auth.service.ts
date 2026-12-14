@@ -13,6 +13,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(crypto.scrypt) as (
+  password: string | Buffer,
+  salt: string | Buffer,
+  keylen: number,
+  options: crypto.ScryptOptions
+) => Promise<Buffer>;
 import {
   DEFAULT_DB_PATH,
   getDb,
@@ -319,11 +327,11 @@ export async function hashPassword(password: string): Promise<string> {
     return `$argon2id$v=19$m=${memory},t=${passes},p=${parallelism}$${salt.toString('base64url')}$${derived.toString('base64url')}`;
   }
 
-  // Fallback: hardened scrypt (N=16384, r=8, p=1)
+  // Fallback: hardened async scrypt (N=16384, r=8, p=1) without blocking event loop
   const N = 16384;
   const r = 8;
   const p = 1;
-  const derived = crypto.scryptSync(password, salt, 64, { N, r, p });
+  const derived = await scryptAsync(password, salt, 64, { N, r, p });
   return `$scrypt$N=${N},r=${r},p=${p}$${salt.toString('base64url')}$${derived.toString('base64url')}`;
 }
 
@@ -387,7 +395,7 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     const p = paramMap.get('p') || 1;
     const salt = Buffer.from(parts[3], 'base64url');
     const expected = Buffer.from(parts[4], 'base64url');
-    const derived = crypto.scryptSync(password, salt, expected.length, { N, r, p });
+    const derived = await scryptAsync(password, salt, expected.length, { N, r, p });
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
   }

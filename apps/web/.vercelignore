@@ -24,3 +24,7 @@ public/vendor/tesseract/core
 public/vendor/tesseract/lang
 public/brand/muxaro-brand-master.png
 public/brand/social-preview.png
+
+# Ship only the public product walkthrough videos; keep user media excluded.
+!public/film/muxaro-film-en-web.mp4
+!public/film/muxaro-film-web.mp4

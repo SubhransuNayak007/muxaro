@@ -22,10 +22,11 @@ export class AudioExtractor {
   /**
    * Extracts and converts audio from a media file.
    */
-  public async extract(options: AudioExtractionOptions): Promise<ProcessingResult> {
+  public async extract(options: AudioExtractionOptions, allowedRoot?: string): Promise<ProcessingResult> {
     const startTime = Date.now();
-    const validatedInput = ProcessSanitizer.validatePath(options.inputPath);
-    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath);
+    const effectiveRoot = allowedRoot || process.env.WORKER_WORKSPACE_ROOT?.trim() || undefined;
+    const validatedInput = ProcessSanitizer.validatePath(options.inputPath, effectiveRoot);
+    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath, effectiveRoot);
 
     // 1. Probe input
     options.onProgress?.({
@@ -36,7 +37,7 @@ export class AudioExtractor {
       message: 'Analyzing source audio stream...'
     });
 
-    const metadata = await this.prober.probe(validatedInput);
+    const metadata = await this.prober.probe(validatedInput, 30000, effectiveRoot);
     const primaryAudio = metadata.primaryAudioStream;
     if (!primaryAudio) {
       throw new Error(`Cannot extract audio: No audio stream found in "${options.inputPath}"`);
@@ -148,7 +149,7 @@ export class AudioExtractor {
       requireVideo: false,
       requireAudio: true,
       maxDurationDeviationSeconds: 2.0
-    });
+    }, effectiveRoot);
 
     if (!verification.valid) {
       throw new Error(`Audio verification failed: ${verification.errors.join('; ')}`);

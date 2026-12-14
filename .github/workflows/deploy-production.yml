@@ -80,7 +80,7 @@ jobs:
             echo "gcp=true" >> "$GITHUB_OUTPUT"
           else
             echo "gcp=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::GCP Cloud Run secrets not configured. See container deploy instructions for Fly.io / Railway / Docker Compose (infra/docker-compose.yml)."
+            echo "::notice::GCP Cloud Run secrets not configured. Build and deploy API container from root Dockerfile."
           fi
 
           if [ "$LEGACY_CF" = "true" ] && [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
@@ -124,11 +124,17 @@ jobs:
           API_IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/muxaro/muxaro-api:${IMAGE_TAG}"
           WORKER_IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/muxaro/muxaro-worker:${IMAGE_TAG}"
 
-          docker build -f infra/Dockerfile.api -t "${API_IMAGE}" .
+          API_DOCKERFILE="Dockerfile"
+          if [ -f "infra/Dockerfile.api" ]; then
+            API_DOCKERFILE="infra/Dockerfile.api"
+          fi
+          docker build -f "${API_DOCKERFILE}" -t "${API_IMAGE}" .
           docker push "${API_IMAGE}"
 
-          docker build -f infra/Dockerfile.worker -t "${WORKER_IMAGE}" .
-          docker push "${WORKER_IMAGE}"
+          if [ -f "infra/Dockerfile.worker" ]; then
+            docker build -f infra/Dockerfile.worker -t "${WORKER_IMAGE}" .
+            docker push "${WORKER_IMAGE}"
+          fi
 
           sed -e "s|REGION|${GCP_REGION}|g" \
               -e "s|PROJECT_ID|${GCP_PROJECT_ID}|g" \
@@ -150,13 +156,13 @@ jobs:
             --project="${GCP_PROJECT_ID}" \
             --region="${GCP_REGION}"
 
-      - name: Backend Container Deployment Reference (Fly.io / Railway / Docker Compose)
+      - name: Backend Container Deployment Reference (Fly.io / Railway / Docker)
         if: steps.creds.outputs.gcp != 'true'
         run: |
-          echo "GCP Cloud Run deploy was skipped (no GCP secrets). To host apps/api + apps/worker-media + bgutil-pot-provider:"
-          echo "  1. Docker Compose (VPS/VM): docker compose -f infra/docker-compose.yml up -d --build"
-          echo "  2. Fly.io / Railway: deploy infra/Dockerfile.api (PORT=4000), infra/Dockerfile.worker-media (PORT=5000), and brainicism/bgutil-ytdlp-pot-provider:latest (PORT=4416) with POT_PROVIDER_URL & YTDLP_PO_TOKEN_BASE_URL wired."
-          docker compose -f infra/docker-compose.yml config -q
+          echo "GCP Cloud Run deploy was skipped (no GCP secrets). To host apps/api cleanly: docker build -f Dockerfile -t muxaro-api ."
+          if [ -f "infra/docker-compose.yml" ]; then
+            docker compose -f infra/docker-compose.yml config -q
+          fi
 
       - name: Deploy Production Frontend to Vercel (apps/web)
         if: steps.creds.outputs.vercel == 'true'

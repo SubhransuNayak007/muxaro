@@ -1,147 +1,77 @@
 ---
-title: "Enterprise Security, Privacy Compliance & Verifiable Trust Architecture"
+title: "Privacy, Security & How Your Files Stay Safe"
 slug: "security"
-description: "Independent technical audit, GDPR & CCPA zero-retention verification, verified developer provenance, and defense-in-depth security engineering controls across MUXARO."
-author: "MUXARO Security & Governance Board"
+description: "How MUXARO keeps PDFs, images, audio, and data on your device, automatically deletes temporary media transfers within 60 minutes, and operates with zero ad trackers."
+author: "MUXARO Team"
 publishedAt: "2026-11-19"
-updatedAt: "2026-11-26"
+updatedAt: "2026-12-14"
 category: "Trust & Security"
-keywords: ["Muxaro security audit", "GDPR compliance media tool", "zero log ephemeral processing", "ssrf defense", "ffmpeg sandbox", "verified developer identity"]
+keywords: ["Muxaro security", "private PDF tools", "zero upload privacy", "60-minute auto delete", "GDPR CCPA privacy"]
 ---
 
-# Enterprise Security, Privacy Compliance & Verifiable Trust Architecture
+# How MUXARO Keeps Your Files Private
 
-**MUXARO** is engineered from the ground up as an **Enterprise-Grade Creator Media Workspace and Secure Processing Engine**. 
+Most online file tools upload everything you pick to an unknown server, keep a copy, and show cluttered ads around fake download buttons.
 
-Unlike legacy web converters that rely on intrusive advertisements, unverified third-party ad networks, opaque background trackers, or anonymous ownership, MUXARO operates under a strict, verifiable contract of **data privacy, ephemeral storage, and open engineering transparency**.
-
-This document outlines our technical security architecture, data governance policies, regulatory compliance postures (GDPR and CCPA), and verified software provenance.
-
----
-
-## 1. Verifiable Developer Identity & Software Provenance
-
-Trust begins with accountability. MUXARO does not operate as an anonymous or opaque web proxy.
-
-- **Project Creator & Governance:** Founded and led by human engineering lead **Subhransu Nayak** ([@SubhransuNayak007](https://github.com/SubhransuNayak007)).
-- **Transparent Source Code:** The entire application core—including input sanitization, source adapters, queue state machines, and authentication modules—is openly verifiable.
-- **Cryptographic Release Hashes:** Every production export and release build is tagged with SHA-256 verification checksums to prevent binary tampering or supply-chain injection.
-- **Public Security Advisories:** Vulnerabilities are coordinated through formal [GitHub Security Advisories](https://github.com/SubhransuNayak007/muxaro/security/advisories/new) under responsible disclosure timelines.
+**MUXARO works differently.** Every everyday file tool—PDF compression, merging, signing, image background removal, audio trimming, and spreadsheet extraction—runs directly inside your own browser tab. Your files stay on your computer or phone.
 
 ---
 
-## 2. Zero-Retention Ephemeral Architecture
+## 1. What stays on your device vs. what uses the network
 
-The foundational privacy principle of MUXARO is **data minimization and ephemeral execution**:
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Ephemeral Data Lifecycle                        │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ 1. User submits media link or file
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│               Isolated Scratch Processing Volume                       │
-│  - Stream demuxing & remuxing executed in sandboxed container          │
-│  - Zero raw media payloads written to persistent databases             │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ 2. Processing completes (<60s)
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│               Cryptographically Signed Output Object                   │
-│  - Issued time-limited HMAC-SHA256 download token                      │
-│  - Enforced 60-Minute Hard TTL (Automatic Shredding)                   │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ 3. User downloads or 60 min expires
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                     Permanent Cryptographic Erasure                    │
-│  - Media files shredded from scratch disks and storage buckets         │
-│  - Quota ledger records only non-PII token hashes                      │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-### Core Privacy Guarantees:
-1. **100% Offline WebAssembly Suites (PDF, Image, Audio DAW, Dev & Data):** Client-side WASM engines (QPDF, PDF.js, Tesseract, Image canvas, Web Crypto, Pyodide) execute strictly inside your browser tab memory.
-2. **Transparent Network Actions (Stream Extractors & BYO API Keys):** Remote media URL probing and optional bring-your-own API keys in Copilot connect externally ONLY when you invoke them. Worker artifacts carry a hard **60-minute TTL** and purge automatically.
-3. **Zero Persistent Media Storage:** Neither incoming video URLs nor source binaries are archived or indexed permanently.
-4. **No Training on User Content:** User files are **never** used to train models or datasets.
-5. **Automated URL & PII Redaction:** Operational worker logs strip query strings and authentication headers.
+- **Stays 100% on your device:** PDFs, photos, audio files, spreadsheets, developer formatters, and local AI notes never leave your device when using our local suites. Even if you disconnect from Wi-Fi after loading the page, they keep working.
+- **Uses the network only when you ask:** Inspecting an online video link or chatting with a cloud AI model using your own API key sends only that specific request over an encrypted HTTPS connection.
+- **No accounts, no ads, no tracking scripts:** MUXARO loads zero third-party ad networks, analytics pixels, or behavioral trackers.
+- **No AI training on your files:** Your documents, photos, and prompts are never used to train models.
 
 ---
 
-## 3. Regulatory Compliance: GDPR & CCPA / CPRA
+## 2. Automatic 60-minute cleanup for online links
 
-MUXARO complies with the European General Data Protection Regulation (GDPR) and the California Consumer Privacy Act (CCPA/CPRA).
+When you inspect or process an online media link using a temporary server task:
 
-### GDPR Compliance Posture
-- **Article 5 (Data Minimization):** We collect only the bare minimum technical telemetry required to fulfill your active media processing request.
-- **Article 17 (Right to Erasure / "Right to be Forgotten"):** Fulfilled automatically by our ephemeral deletion engine. Users can also clear local browser history anytime in [Settings](/settings).
-- **Article 25 (Data Protection by Design & by Default):** Privacy controls are active by default. Zero third-party marketing cookies are placed on user devices.
-- **Article 32 (Security of Processing):** All transport is encrypted via modern TLS 1.3 with strict HTTP Strict Transport Security (HSTS).
+1. Your request runs in an isolated, temporary folder with no permanent database storage.
+2. You receive a private, time-limited download link.
+3. Temporary files are automatically and permanently erased within **60 minutes**—or immediately once your session cleanup runs.
 
-### CCPA / CPRA Compliance Posture
-- **Zero Sale or Sharing of Personal Information:** MUXARO does not sell, rent, or trade personal data or media assets to data brokers or third parties.
-- **Zero Ad-Tracking & Zero Credit Walls:** MUXARO serves zero display ads, zero rewarded-ad scripts, and requires no accounts or credit ledgers.
+You can also clear your local browser history and saved preferences at any time in [Settings](/settings).
 
 ---
 
-## 4. Defense-in-Depth Technical Security Controls
+## 3. Clear human accountability
 
-Our media pipeline operates within a multi-tiered security perimeter designed to defend against automated exploits, server-side request forgery (SSRF), and resource exhaustion:
+MUXARO is created and maintained by **Subhransu Nayak** ([@SubhransuNayak007](https://github.com/SubhransuNayak007)).
 
-### 4.1. Server-Side Request Forgery (SSRF) Defense
-- **Private Network Blocking:** All media URL inspections pass through strict network validators.
-- **Forbidden Ranges:** Outbound requests to private subnets and cloud metadata addresses are blocked.
-
-### 4.2. Process Sandboxing & Command Hardening
-- **Subprocess Isolation:** Media commands (FFmpeg/FFprobe) are invoked with `{ shell: false }`, completely immunizing the system against shell argument injection.
-- **Protocol Allowlisting:** FFmpeg execution is restricted strictly to safe protocols (`-protocol_whitelist file,crypto,data`). All external network access during processing is disabled.
-- **Filesystem Jailing:** All disk writes are bounded by `fs.realpathSync()` directory jail checks to prevent directory traversal (`../`) attacks.
-- **Non-Root Execution:** Containerized worker workloads run under an unprivileged user UID `10001` with read-only root filesystems.
-
-### 4.3. Authentication & Session Cryptography
-- **Password Protection:** User credentials are encrypted using native Node.js **Argon2id** (memory-hard, resistant to GPU brute-force attacks) with salt-strengthened parameters.
-- **Session Integrity:** Sessions are stored as cryptographic SHA-256 hashes transmitted solely over `HttpOnly`, `SameSite=Lax`, and `Secure` cookies.
-- **Multi-Factor Authentication (MFA):** Mandatory RFC 6238 TOTP authentication encrypted with AES-256-GCM for administrative routes.
+- **Transparent Code & Releases:** You can review public release builds and SHA-256 verification checksums via [GitHub Releases](https://github.com/SubhransuNayak007/muxaro/releases) or check downloaded installers on [Downloads](/downloads).
+- **Responsible Security Reporting:** Report any concern privately through [GitHub Security Advisories](https://github.com/SubhransuNayak007/muxaro/security/advisories/new) (`24h` critical ack / `48h` standard ack / `5-day` triage SLA).
 
 ---
 
-## 5. Comparative Evaluation: MUXARO vs. Alternatives
+## 4. Honest browser limits & desktop apps
 
-When evaluating media processing options, creators and teams must weigh security, setup friction, and system trust:
+- **Very large videos (>500 MB):** Web browser tabs have strict memory limits on raw 4K/8K timelines. For massive files or long batch queues, use our native [Windows Desktop or Android app](/downloads).
+- **First-time offline pack download:** Tools like studio audio editing or on-device voice transcription cache a compact processing pack (~12–55 MB) once in your browser storage so they can run offline afterward.
 
-| Dimension | Legacy Web Converters | Command-Line Binaries (e.g. yt-dlp) | MUXARO Creator Workspace |
+---
+
+## 5. MUXARO compared to other options
+
+| What matters | Typical web converters | Command-line tools | MUXARO |
 | :--- | :--- | :--- | :--- |
-| **User Interface** | Cluttered with aggressive ads & pop-ups | Terminal-only / Requires command syntax | Clean, calm, handcrafted web workspace |
-| **System Security** | High risk of adware, redirects & fake buttons | Secure, but requires local terminal dependencies | Hardened cloud sandbox; zero local installation |
-| **Privacy & Logging** | Unregulated; frequent third-party tracking | Local execution (private to machine) | Zero-log ephemeral processing; 60-min auto-delete |
-| **Stream Management** | Basic re-encoding; lossy conversions | High technical control; steep learning curve | Automatic stream-copy remuxing; millisecond sync |
-| **Verification & Trust**| Anonymous operators; no accountability | Open-source community | Verified human leadership & open audit documentation |
+| **Interface** | Pop-up ads and fake buttons | Terminal commands only | Calm, uncluttered workspace |
+| **Where files run** | Uploaded to third-party servers | On your computer (manual setup) | Directly on your device by default |
+| **Privacy & tracking** | Ad networks & tracking scripts | Private, requires terminal skill | Zero trackers, zero accounts required |
+| **Verification** | Anonymous operators | Community maintained | Named creator & verifiable releases |
 
 ---
 
-## 6. Content Security Policy (CSP), Network Behavior & Honest Limitations
+## Technical Appendix (For Security Reviewers)
 
-### 6.1 CSP & Zero-Tracker Network Posture
-- **Zero Ad or Telemetry Trackers:** Muxaro loads zero third-party ad networks, behavioral pixels, or profiling SDKs.
-- **Explicit External Endpoints Only:** When using offline WASM tools, zero document payloads leave the browser. External requests occur solely when fetching remote media URLs, loading optional client-cached WebGPU/WASM assets, connecting to `localhost` Ollama/LM Studio, or calling your explicitly configured BYO API provider (`generativelanguage.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `openrouter.ai`, `api.groq.com`).
-- **Hardened Frame & Object Policy:** Disallows legacy `<object>` embeds (`object-src 'none'`), enforces strict HTTPS transport, and sandboxes untrusted URL inspection behind SSRF CIDR guards.
+For engineering teams and compliance reviewers verifying MUXARO's architecture:
 
-### 6.2 Honest Engineering Limitations & Trade-offs
-- **Browser Heap Ceiling (~2 GB RAM):** WebAssembly tabs cannot safely process huge raw 4K/8K timelines (>500 MB) without exhausting tab memory. Use the companion Windows x64 or Android builds for oversized workloads.
-- **Cold-Start WASM & Model Downloads:** Heavy client engines (FFmpeg.wasm ~28 MB, Pyodide Python ~12 MB, OCR language packs, WebGPU quantized weights) download once into browser cache before running offline.
-- **Browser WebGPU Availability:** Local WebGPU LLMs require a modern GPU-enabled browser context (`navigator.gpu`). Unsupported browsers automatically fall back cleanly to offline structured planning, local Ollama/LM Studio, or BYO API keys.
+- **Transport & Cross-Origin Isolation:** Strict HTTPS with HSTS, `object-src 'none'`, `COOP: same-origin` paired with `COEP: credentialless` for `SharedArrayBuffer` WASM acceleration, zero third-party telemetry SDKs, and explicit allowlisted external connections (remote URL inspection, `localhost` Ollama/LM Studio, or user-configured API keys: Google Gemini, OpenAI, Anthropic, OpenRouter, Groq).
+- **SSRF, Upload & Subprocess Isolation:** `ssrfSafeFetch` pins resolved public IPv4/IPv6 addresses at connect time, validates redirect hops, and blocks private subnets, CGNAT, loopback ranges, and cloud metadata IPs. Upload sessions enforce `validateSafePath`, bounded parts (`10,000` max), and guest/user UUID separation. Server media subprocesses execute with `{ shell: false }`, `-protocol_whitelist file,crypto,data`, `fs.realpathSync()` directory containment, and non-root UID `10001` read-only worker containers.
+- **Compliance & Cryptography:** GDPR (Articles 5, 17, 25, 32) and CCPA/CPRA aligned; signed temporary download tokens (HMAC-SHA256, 60-minute hard TTL); Argon2id password hashing and SHA-256 session tokens over `HttpOnly`, `SameSite=Lax`, `Secure` cookies for administrative routes.
 
 ---
-
-## 7. Responsible Disclosure & Release Verification
-
-We welcome responsible security research and open binary verification:
-
-- **Private Security Portal:** Submit details via [GitHub Security Advisories](https://github.com/SubhransuNayak007/muxaro/security/advisories/new).
-- **Public Releases & Checksums:** Inspect release tags and SHA-256 checksums via [GitHub Releases](https://github.com/SubhransuNayak007/muxaro/releases) or verify downloaded installers locally on [Downloads](/downloads).
-- **Target Response Window:** Acknowledgement within **72 hours**; high-priority triage for authentication, SSRF, or data integrity concerns.
-
----
-*Published by the MUXARO Engineering & Governance Board. For legal inquiries, consult our [Terms of Service](/terms) and [Privacy Policy](/privacy).*
+*Published by the MUXARO Team. Also see our [Privacy Policy](/privacy) and [Terms of Service](/terms).*

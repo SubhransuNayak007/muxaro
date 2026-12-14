@@ -53,7 +53,7 @@ export default function WorkspaceResultCard({
   onReset,
   resetLabel = 'Clear',
   chainHeading = 'Continue in another tool',
-  chainSublabel = 'Passes directly in browser memory',
+  chainSublabel = 'Your file stays right here — no re-upload needed',
   chainTargets = [],
   onChainTo,
   extraContent,
@@ -72,7 +72,7 @@ export default function WorkspaceResultCard({
     <div
       role="status"
       aria-live="polite"
-      className="ios-glass-card mt-6 p-5 sm:p-6 rounded-[22px] border-emerald-500/30 space-y-4 shadow-[0_14px_34px_-14px_rgba(16,185,129,0.16)]"
+      className="mt-6 p-5 sm:p-6 rounded-[22px] border border-success/30 bg-surface space-y-4 shadow-md"
     >
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="flex items-start gap-3 w-full sm:w-auto min-w-0 sm:flex-1">
@@ -129,7 +129,7 @@ export default function WorkspaceResultCard({
               </span>
               {typeof elapsedMs === 'number' && (
                 <span className="px-2 py-0.5 rounded-md bg-surface-elevated border border-line font-mono tabular-nums text-[11px]">
-                  {elapsedMs} ms
+                  {elapsedMs < 1000 ? `${elapsedMs} ms` : `${(elapsedMs / 1000).toFixed(1)}s`}
                 </span>
               )}
               <span className="px-2 py-0.5 rounded-md bg-success-bg border border-success/25 text-success font-mono text-[11px]">

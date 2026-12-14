@@ -4,60 +4,64 @@ import React from 'react';
 import dynamic from 'next/dynamic';
 import { DEV_TOOL_SPEC_MAP, DEV_TOOL_SPECS } from '@/lib/dev/dev-catalog';
 import StudioToolFrame from '@/components/shared/StudioToolFrame';
+import ClientModuleBoundary, { ClientModuleLoading } from '@/components/shared/ClientModuleBoundary';
 
-const HttpClientPanel = dynamic(() => import('./HttpClientPanel'), { ssr: false });
+const panelLoading = () => <ClientModuleLoading moduleName="Developer tool" />;
+
+const HttpClientPanel = dynamic(() => import('./HttpClientPanel'), { ssr: false, loading: panelLoading });
 const CryptoWorkspacePanel = dynamic(
   () => import('./CryptoSecurityPanel').then((m) => m.CryptoWorkspacePanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const JwtWorkspacePanel = dynamic(
   () => import('./CryptoSecurityPanel').then((m) => m.JwtWorkspacePanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const TotpWorkspacePanel = dynamic(
   () => import('./CryptoSecurityPanel').then((m) => m.TotpWorkspacePanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const KeyAndTokenGeneratorPanel = dynamic(
   () => import('./CryptoSecurityPanel').then((m) => m.KeyAndTokenGeneratorPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const NetworkWorkspacePanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.NetworkWorkspacePanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const ChmodCalculatorPanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.ChmodCalculatorPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const HexViewerPanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.HexViewerPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const EncodingSuitePanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.EncodingSuitePanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const CodeFormatterPanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.CodeFormatterPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const SandboxPlaygroundPanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.SandboxPlaygroundPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const RegexAndGitReferencePanel = dynamic(
   () => import('./NetworkAndCodePanel').then((m) => m.RegexAndGitReferencePanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const SecuritySchemaDevPanel = dynamic(
   () => import('./SecuritySchemaDevPanel').then((m) => m.SecuritySchemaDevPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
 const HardwareAndDevExtPanel = dynamic(
   () => import('./HardwareAndDevExtPanel').then((m) => m.HardwareAndDevExtPanel),
-  { ssr: false }
+  { ssr: false, loading: panelLoading }
 );
+const FileInspectorPanel = dynamic(() => import('./FileInspectorPanel'), { ssr: false, loading: panelLoading });
 
 export default function DevToolRenderer({ slug }: { slug: string }) {
   const spec = DEV_TOOL_SPEC_MAP[slug] ?? DEV_TOOL_SPECS[0];
@@ -75,6 +79,7 @@ export default function DevToolRenderer({ slug }: { slug: string }) {
       : 'curl';
 
   return (
+    <ClientModuleBoundary key={slug} moduleName={spec.title}>
     <StudioToolFrame
       categoryLabel="Developer & Security"
       categoryHref="/tools?section=dev"
@@ -99,6 +104,7 @@ export default function DevToolRenderer({ slug }: { slug: string }) {
       {spec.panel === 'network' && <NetworkWorkspacePanel mode={spec.mode} />}
       {spec.panel === 'chmod' && <ChmodCalculatorPanel />}
       {spec.panel === 'hexviewer' && <HexViewerPanel />}
+      {spec.panel === 'file-inspector' && <FileInspectorPanel />}
       {spec.panel === 'encoding' && <EncodingSuitePanel mode={spec.mode} />}
       {spec.panel === 'codefmt' && <CodeFormatterPanel mode={spec.mode} />}
       {spec.panel === 'sandbox' && <SandboxPlaygroundPanel mode={spec.mode} />}
@@ -108,5 +114,6 @@ export default function DevToolRenderer({ slug }: { slug: string }) {
         <RegexAndGitReferencePanel panel={spec.panel} mode={spec.mode} />
       )}
     </StudioToolFrame>
+    </ClientModuleBoundary>
   );
 }

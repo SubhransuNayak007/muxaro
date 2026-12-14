@@ -74,6 +74,15 @@ export default function SignalSynthWorkspace({ slug }: { slug: string }) {
   );
 
   useEffect(() => {
+    return () => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!metroActive || spec.mode !== 'metronome') return;
     const ms = Math.round(60000 / Math.max(30, Math.min(260, bpm)));
     let beat = 0;
@@ -132,7 +141,12 @@ export default function SignalSynthWorkspace({ slug }: { slug: string }) {
 
   const handleAudioInspectionOrStereo = async (file: File) => {
     const ctx = new AudioContext();
-    const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+    let decoded: AudioBuffer;
+    try {
+      decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+    } finally {
+      await ctx.close().catch(() => {});
+    }
     if (spec.mode === 'stereo') {
       const l = decoded.getChannelData(0);
       const r = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : l;

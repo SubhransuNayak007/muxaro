@@ -6,6 +6,7 @@
 
 import JSZip from 'jszip';
 import { FFmpegWorkerClient } from './ffmpeg/ffmpeg-client';
+import { scrubIsobmffMetadataFast } from './stream-engine/isom-scrub';
 import type { ContainerFormat, AudioFormat } from './ffmpeg/types';
 
 export const TIER1_MAX_BYTES = 350 * 1024 * 1024; // 350 MB browser RAM safety ceiling
@@ -354,7 +355,10 @@ export async function burnSubtitlesLocal(
         sizeBytes: res.sizeBytes,
         command: `canvas-burn-in(${cues.length} cues) + ffmpeg -i ${inName} -c:v libx264 -c:a aac ${outName}`,
       };
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || (err as Error)?.name === 'AbortError') {
+        throw err instanceof Error ? err : new DOMException('Aborted', 'AbortError');
+      }
       onProgress?.(100);
       return {
         blob: rawBlob,
@@ -445,9 +449,25 @@ export async function runLocalScrubMetadata(
   onProgress?: (pct: number) => void,
   signal?: AbortSignal
 ): Promise<LocalProcessResult> {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
+  const stem = file.name.replace(/\.[^.]+$/, '') || 'media';
+
+  // Fast path: zero-WASM ISO-BMFF atom scrub via File.slice() (< 15 ms, zero video re-copy)
+  const fastScrub = await scrubIsobmffMetadataFast(file, file.name, onProgress).catch(() => null);
+  if (fastScrub) {
+    return {
+      blob: fastScrub.blob,
+      url: URL.createObjectURL(fastScrub.blob),
+      filename: `${stem}-clean.${ext}`,
+      mimeType: fastScrub.blob.type || file.type || 'video/mp4',
+      sizeBytes: fastScrub.blob.size,
+      command: `isobmff-fast-scrub(${fastScrub.scrubbedBoxes} metadata atom(s) zeroed via File.slice)`,
+    };
+  }
+
   const client = FFmpegWorkerClient.getInstance();
   const inName = `input_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-  const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
   const outName = `clean_${Date.now()}.${ext}`;
   const args = [
     '-i', inName,
@@ -470,7 +490,6 @@ export async function runLocalScrubMetadata(
     signal,
     onProgress: (p) => onProgress?.(p.percent),
   });
-  const stem = file.name.replace(/\.[^.]+$/, '') || 'media';
   return {
     blob: res.blob,
     url: res.url,
@@ -651,6 +670,56 @@ export async function runLocalVideoConcat(
     const scaleFilters = inputFiles
       .map((_, i) => `[${i}:v]scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30[v${i}]`)
       .join(';');
+    const audioNormFilters = inputFiles
+      .map((_, i) => `[${i}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1[a${i}]`)
+      .join(';');
+    const interleavedPads = inputFiles.map((_, i) => `[v${i}][a${i}]`).join('');
+    const audioComplex = `${scaleFilters};${audioNormFilters};${interleavedPads}concat=n=${inputFiles.length}:v=1:a=1[vout][aout]`;
+    const audioReArgs = [
+      '-y',
+      ...filterInputs,
+      '-filter_complex',
+      audioComplex,
+      '-map',
+      '[vout]',
+      '-map',
+      '[aout]',
+      '-c:v',
+      targetFormat === 'webm' ? 'libvpx' : 'libx264',
+      '-preset',
+      'veryfast',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      targetFormat === 'webm' ? 'libvorbis' : 'aac',
+      ...(targetFormat === 'mp4' ? ['-movflags', '+faststart'] : []),
+      outName,
+    ];
+    try {
+      const resWithAudio = await client.runTask({
+        action: 'exec',
+        inputFiles,
+        args: audioReArgs,
+        outputFileName: outName,
+        outputMimeType: mimeMap[targetFormat] || 'video/mp4',
+        signal,
+        onProgress: (p) => onProgress?.(Math.max(25, p.percent), 'Re-encoding video & audio clips…'),
+      });
+      return {
+        blob: resWithAudio.blob,
+        url: resWithAudio.url,
+        filename: `joined-${files.length}-clips.${targetFormat}`,
+        mimeType: resWithAudio.mimeType,
+        sizeBytes: resWithAudio.sizeBytes,
+        command: `ffmpeg ${audioReArgs.join(' ')}`,
+      };
+    } catch (audioErr) {
+      if (signal?.aborted || (audioErr as Error)?.name === 'AbortError') {
+        throw audioErr instanceof Error ? audioErr : new DOMException('Aborted', 'AbortError');
+      }
+    }
+
+    // Fallback when one or more clips contain no audio track
     const concatPads = inputFiles.map((_, i) => `[v${i}]`).join('');
     const filterComplex = `${scaleFilters};${concatPads}concat=n=${inputFiles.length}:v=1:a=0[vout]`;
     const reArgs = [
@@ -894,6 +963,48 @@ export async function runLocalStudioJobFallback(
     else if (aFilters.length) args.push('-af', aFilters.join(','), '-c:a', 'aac');
     else args.push('-c:a', 'copy');
     args.push(outName);
+  } else if (tool.includes('extract_audio')) {
+    const audioFmt = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus'].includes(targetExt)
+      ? targetExt
+      : 'mp3';
+    const audioOut = `audio_${Date.now()}.${audioFmt}`;
+    const bitrate = Math.max(64, Math.min(320, Number(params.bitrateKbps) || 192));
+    mimeType =
+      audioFmt === 'mp3'
+        ? 'audio/mpeg'
+        : audioFmt === 'wav'
+        ? 'audio/wav'
+        : audioFmt === 'm4a' || audioFmt === 'aac'
+        ? 'audio/mp4'
+        : `audio/${audioFmt}`;
+    const codecArgs =
+      audioFmt === 'wav'
+        ? ['-c:a', 'pcm_s16le']
+        : audioFmt === 'mp3'
+        ? ['-c:a', 'libmp3lame', '-b:a', `${bitrate}k`]
+        : audioFmt === 'm4a' || audioFmt === 'aac'
+        ? ['-c:a', 'aac', '-b:a', `${bitrate}k`]
+        : audioFmt === 'flac'
+        ? ['-c:a', 'flac']
+        : ['-c:a', 'libopus', '-b:a', `${bitrate}k`];
+    const extractArgs = ['-y', '-i', inName, '-vn', ...codecArgs, audioOut];
+    const res = await client.runTask({
+      action: 'exec',
+      inputFiles: [{ name: inName, data: file }],
+      args: extractArgs,
+      outputFileName: audioOut,
+      outputMimeType: mimeType,
+      signal,
+      onProgress: (p) => onProgress?.(p.percent),
+    });
+    return {
+      blob: res.blob,
+      url: res.url,
+      filename: `${stem}.${audioFmt}`,
+      mimeType: res.mimeType,
+      sizeBytes: res.sizeBytes,
+      command: `ffmpeg ${extractArgs.join(' ')}`,
+    };
   } else if (tool.includes('subtitle')) {
     return burnSubtitlesLocal(
       file,

@@ -104,9 +104,9 @@ export const DOCS_REGISTRY: Record<string, DocItem> = {
   },
   security: {
     slug: 'security',
-    title: 'Security, Browser-Local Privacy & Zero-Retention Architecture',
+    title: 'Privacy, Security & How Your Files Stay Safe',
     description:
-      'Technical audit of MUXARO’s zero-upload client execution, GDPR & CCPA compliance, 60-minute ephemeral worker purging, and defense-in-depth controls.',
+      'How MUXARO keeps PDFs, photos, audio, and spreadsheets on your device, deletes temporary transfers within 60 minutes, and runs without trackers.',
     category: 'Trust & Security',
     readingTime: '8 min read',
     filePath: 'apps/web/content/docs/security.md',

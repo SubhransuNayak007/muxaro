@@ -42,9 +42,9 @@ export default function AspectRatioPadPage() {
 
   return (
     <StudioToolShell
-      title="Aspect ratio and 9:16 smart pad"
-      description="Turn widescreen landscape clips into 9:16 Reels, Shorts, or 4:5 portrait videos with blurred fill, center crop, or letterbox padding."
-      badgeText="Smart Vertical Reframe"
+      title="Aspect Ratio"
+      description="Resize video to 9:16, 4:5, or 16:9."
+      badgeText="Reframe"
       executionMode="hybrid"
       submitLabel={`Export ${aspectRatio} (${fillMode})`}
       previewCommand={previewCommand}

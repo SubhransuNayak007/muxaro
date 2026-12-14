@@ -38,6 +38,7 @@ import { sanitizeDocumentTextForPrompt } from '@/lib/ai/prompt-guard';
 import { scoreSemanticRoutes } from '@/lib/ai/semantic-router';
 import { saveVerifiedSkill, searchRelevantSkills } from '@/lib/ai/v3/skill-library';
 import { selectActiveToolDefinitions } from '@/lib/ai/v3/tool-dispatcher';
+import { getLocalWorkspaceActorId } from '@/lib/ai/workspace-identity';
 import type { OfflineMultiPhasePlan } from '@/lib/ai/multiphase-planner';
 import type { HarnessTelemetrySummary } from '@/lib/ai/v3/agent-harness';
 import type {
@@ -1679,7 +1680,7 @@ export function useChatEngine({
     ) {
       const orch = await getCopilotOrchestrator();
       const convId = sessionId || 'default-copilot-session';
-      const userId = 'local-workspace-user';
+          const userId = getLocalWorkspaceActorId();
       const v3Now = loadAiV3Settings();
       const hasExistingDocIr = (await orch.store.listConversationArtifacts(userId, convId).catch(() => [])).some(
         (a) => a.artifact.kind === 'document_ir'
@@ -2257,11 +2258,28 @@ export function useChatEngine({
         return;
       }
 
-      const lower = raw.toLowerCase();
-      const quickReply = /\b(hi|hello|hey|namaste|help)\b/i.test(lower)
-        ? 'Ready locally on your device. Attach a PDF, image, video, or audio file to summarize, compress, redact PII, merge, or convert — or open **Engine Settings** above to enable WebGPU, Ollama, or a cloud API key for open-ended chat.'
-        : 'Local Tier-0 Studio is active for instant PDF, Image, Audio, Video, Python, and calculation workflows with zero waiting. To chat freely with a generative LLM, enable **WebGPU**, **PC AI Mesh / Ollama**, or add an API key in **Engine Settings** above.';
-      appendMessage({ role: 'assistant', status: 'completed', text: quickReply, sublabel: 'Instant On-Device Response', trace: intent.trace });
+      const offlineOptions = generateDynamicFileSuggestions({
+        file: chatTarget,
+        isPdf: isPdfChat,
+        layout: readyLayoutIr,
+        mediaMeta,
+      });
+      const quickReply = chatTarget
+        ? `I couldn't carry out “${raw}” with the current offline assistant, so I haven't changed **${chatTarget.name}**. I can run one of these local actions now, or you can enable WebGPU, Ollama / PC AI Mesh, or a Cloud API in Engine Settings for open-ended tasks.`
+        : 'I can’t interpret open-ended requests until a generative model is active. Enable WebGPU, Ollama / PC AI Mesh, or a Cloud API in Engine Settings. Local studio tools remain available below.';
+      appendMessage({
+        role: 'assistant',
+        status: 'completed',
+        text: quickReply,
+        sublabel: 'No file changes made',
+        clarificationOptions: offlineOptions.slice(0, 4).map((option) => ({
+          id: `offline-${option.id}`,
+          label: option.label,
+          promptText: option.promptText || option.label,
+          href: option.href,
+        })),
+        trace: intent.trace,
+      });
       speakBackIfVoice(quickReply, fromVoice);
       return;
     }
@@ -2273,21 +2291,24 @@ export function useChatEngine({
 
     try {
       let researchPromptBlock = '';
-      if (shouldRunWebResearch) {
-        const { runDeepResearchGather } = await import('@/lib/ai/v3/deep-research');
-        const pack = await runDeepResearchGather({
-          topic: raw,
-          depth: deepResearchMode ? 'deep' : 'quick',
-          onProgress: (p) => setBusyLabel(p.message),
-        }).catch(() => null);
-        if (pack) {
-          collectedWebSources.push(...pack.hits.slice(0, 8));
-          researchPromptBlock = `\n\n${pack.groundedContextPrompt}`;
-        }
-      }
+      // Research and local persistence initialization are independent. Start both
+      // before awaiting either so the first model turn does not pay their startup
+      // costs back-to-back.
+      const researchPromise = shouldRunWebResearch
+        ? import('@/lib/ai/v3/deep-research')
+            .then(({ runDeepResearchGather }) =>
+              runDeepResearchGather({
+                topic: raw,
+                depth: deepResearchMode ? 'deep' : 'quick',
+                onProgress: (p) => setBusyLabel(p.message),
+              })
+            )
+            .catch(() => null)
+        : Promise.resolve(null);
+      const copilotPromise = getCopilotOrchestrator();
 
       const workspaceFilesAll = Array.from(new Set([...activeAttachments.map((a) => a.file), ...currentEntities.map((e) => e.file), ...(chatTarget ? [chatTarget] : [])]));
-      const { tools } = selectActiveToolDefinitions({
+      const { tools, matchedCatalogHints } = selectActiveToolDefinitions({
         userGoal: raw,
         hasPdfAttached: isPdfChat,
         hasDocumentAttached: isOfficeDocChat,
@@ -2297,9 +2318,13 @@ export function useChatEngine({
       });
 
       // Compile canonical Layer A-D context + attach parsed document content (PDF or .docx/.pptx/.xlsx/.txt)
-      const orch = await getCopilotOrchestrator();
+      const [pack, orch] = await Promise.all([researchPromise, copilotPromise]);
+      if (pack) {
+        collectedWebSources.push(...pack.hits.slice(0, 8));
+        researchPromptBlock = `\n\n${pack.groundedContextPrompt}`;
+      }
       const convId = sessionId || 'default-copilot-session';
-      const userId = 'local-workspace-user';
+      const userId = getLocalWorkspaceActorId();
       const conv = await orch
         .ensureConversation({
           userId,
@@ -2317,24 +2342,28 @@ export function useChatEngine({
       if (conv) {
         const existingCanonical = await orch.store.listMessages(userId, convId).catch(() => []);
         if (existingCanonical.length === 0 && messages.length > 0) {
-          for (const prevMsg of messages.slice(-40)) {
-            if (!prevMsg.text || prevMsg.text === '…') continue;
-            await orch.store
-              .appendMessage({
-                id: prevMsg.id,
-                conversationId: convId,
-                userId,
-                role: prevMsg.role,
-                content: prevMsg.text,
-                contentParts: [{ type: 'text', text: prevMsg.text }],
-                createdAt: prevMsg.createdAt ?? Date.now(),
-                attachmentIds: [],
-                artifactIds: [],
-                messageStatus: 'completed',
-                redactionStatus: 'none',
-                metadata: {},
-              })
-              .catch(() => {});
+          const historyBackfill = messages
+            .slice(-40)
+            .filter((prevMsg) => prevMsg.text && prevMsg.text !== '…')
+            .map((prevMsg) => ({
+              id: prevMsg.id,
+              conversationId: convId,
+              userId,
+              role: prevMsg.role,
+              content: prevMsg.text,
+              contentParts: [{ type: 'text' as const, text: prevMsg.text }],
+              createdAt: prevMsg.createdAt ?? Date.now(),
+              attachmentIds: [],
+              artifactIds: [],
+              messageStatus: 'completed' as const,
+              redactionStatus: 'none' as const,
+              metadata: {},
+            }));
+          if (historyBackfill.length > 0) {
+            if (orch.store.appendMessagesBatch) await orch.store.appendMessagesBatch(historyBackfill).catch(() => {});
+            else {
+              for (const prevMsg of historyBackfill) await orch.store.appendMessage(prevMsg).catch(() => {});
+            }
           }
         }
         const canonicalUserRec = await orch.store
@@ -2388,14 +2417,38 @@ export function useChatEngine({
       let attachedDocContext = '';
       if (chatTarget && (isPdfChat || isOfficeDocChat) && readyLayoutIr) {
         const overview = buildDocumentOverviewSnippet(readyLayoutIr, 1600);
+        const chunks = readyRagIndex?.chunks || [];
+        const passageCount = Math.min(12, chunks.length);
+        const sampledPassages = Array.from({ length: passageCount }, (_, i) =>
+          chunks[Math.floor((i * Math.max(0, chunks.length - 1)) / Math.max(1, passageCount - 1))]
+        );
+        let remainingChars = 10_000;
+        const evidencePassages = sampledPassages
+          .map((chunk) => {
+            if (remainingChars <= 0) return '';
+            const body = sanitizeDocumentTextForPrompt(chunk.text).slice(0, Math.min(900, remainingChars));
+            remainingChars -= body.length;
+            return `[${chunk.sectionTitle} · Page ${chunk.pageNumber}]\n${body}`;
+          })
+          .filter(Boolean)
+          .join('\n\n');
         attachedDocContext = `<attached_document name="${chatTarget.name}" type="${chatDomain}" words="${countLayoutWords(
           readyLayoutIr
-        )}" sections="${readyLayoutIr.pageCount}">\n${sanitizeDocumentTextForPrompt(overview)}\n</attached_document>`;
+        )}" pages="${readyLayoutIr.pageCount}">\nOVERVIEW:\n${sanitizeDocumentTextForPrompt(overview)}\n\nREPRESENTATIVE PAGE EVIDENCE:\n${evidencePassages}\n</attached_document>`;
       }
 
       const systemPrompt = [
         'You are MUXARO AI, an expert local-first AI workspace copilot for PDFs, Word (.docx) documents, spreadsheets, video/audio tools, Python analytics, and document drafting.',
-        'Use attached document context when answering questions. Only claim a file export or tool action succeeded after the tool returns ok.',
+        'Use attached document context when answering questions. Only claim a file export, tool action, citation, or numeric result after the harness has returned evidence for it.',
+        chatTarget && (isPdfChat || isOfficeDocChat)
+          ? 'For questions about the attached file, ground the answer in the supplied page evidence. For a specific fact, use query_workspace_docs to retrieve matching passages before answering. Do not treat a broad request such as “analyze this PDF” as a web search query.'
+          : '',
+        'Never invent a completed step, file, benchmark, source, or capability. If a tool is unavailable, say so and offer the next concrete action. Keep the final answer concise and separate verified results from suggestions.',
+        matchedCatalogHints.length > 0
+          ? `RELEVANT INSTALLED STUDIO ROUTES (use exact paths; opening a route is not the same as running it):\n${matchedCatalogHints
+              .map((tool) => `- ${tool.plainTitle}: ${tool.href} — ${tool.description}`)
+              .join('\n')}`
+          : '',
         compiledMemoryLines || buildMemoryContextBlock(),
         attachedDocContext,
         searchRelevantSkills(raw, 2).map((s) => `Verified pattern: ${s.intentSummary}`).join('\n'),
@@ -2416,6 +2469,8 @@ export function useChatEngine({
         tools,
         priorMessages: compiledHistoryMsgs,
         signal: abortCtrl.signal,
+        maxRuntimeMs: compactMobile ? 90_000 : 120_000,
+        modelTimeoutMs: compactMobile ? 30_000 : 45_000,
         maxTurns: deepResearchMode || deepVerifyMode ? Math.max(10, v3Settings.autonomyMaxTurns) : v3Settings.autonomyMaxTurns,
         checkApprovalRequired: (tn, a, t) => isDestructiveOrExternalToolCall(tn, a, t),
         onToken: (partial) => setMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: partial } : m))),
@@ -2431,7 +2486,7 @@ export function useChatEngine({
             maskPii: effectiveMode === 'byok-cloud',
             onToken: turnArgs.onToken,
             onWebGpuProgress: (pct, txt) => setBusyLabel(`WebGPU ${pct}%: ${txt}`),
-            signal: abortCtrl.signal,
+            signal: turnArgs.signal || abortCtrl.signal,
           }),
         executeTool: async (toolName, args) => {
           executedToolsList.push({ toolName, argsTemplate: args });
@@ -2472,6 +2527,7 @@ export function useChatEngine({
         steps: reactResult.events.filter((e) => e.kind === 'tool_result').map((e: any) => ({ toolName: e.toolName, ok: e.ok, summary: String(e.summary).slice(0, 120), ts: e.ts })),
         citationsCount: collectedCitations.length,
         webSourcesCount: collectedWebSources.length,
+        harnessMetrics: reactResult.harnessState.metrics,
         verificationPassed:
           !reactResult.haltedForApproval &&
           reactResult.harnessState.verifications.every((v) => v.passed),

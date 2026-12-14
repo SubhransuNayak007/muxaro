@@ -829,6 +829,14 @@ export function normalizeManifest(
     rightsNote: raw?.rightsCheck?.reason || raw?.rightsNote || '',
     isCarousel: Boolean(raw?.isCarousel),
     clientUserAgent: typeof raw?.clientUserAgent === 'string' ? raw.clientUserAgent : undefined,
+    capabilities:
+      raw?.capabilities && typeof raw.capabilities === 'object'
+        ? {
+            nativeMux: Boolean(raw.capabilities.nativeMux),
+            isServerless: Boolean(raw.capabilities.isServerless),
+            cobalt: Boolean(raw.capabilities.cobalt),
+          }
+        : undefined,
     items: Array.isArray(raw?.items) ? raw.items : undefined,
     subtitles: Array.isArray(raw?.subtitles) ? raw.subtitles : undefined,
     videoStreams,
@@ -1142,7 +1150,7 @@ class ApiClient {
       const raw: any = await this.requestStrict<any>('/media/inspect', {
         method: 'POST',
         signal,
-        timeoutMs: 4500,
+        timeoutMs: 16_000,
         body: JSON.stringify({ url: normalizedUrl, rightsDeclared: true }),
       } as RequestInit);
 
@@ -1251,7 +1259,7 @@ class ApiClient {
             return await this.requestStrict<any>('/probe', {
               method: 'POST',
               signal,
-              timeoutMs: 8500,
+              timeoutMs: 20_000,
               body: JSON.stringify({ url: normalizedUrl }),
             } as RequestInit);
           } catch (attemptErr: any) {

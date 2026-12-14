@@ -274,6 +274,32 @@ test('routes nuanced AI resume review requests to active LLM + Context Compiler 
   assert.equal(res.targetFile?.name, 'Subhransu_Nayak_Resume.docx');
 });
 
+test('routes broad PDF analysis to grounded local overview offline and generative document chat when enabled', () => {
+  const pdf = fakeFile('muxaro-sample-brief.pdf', 'application/pdf', 1009);
+  const memory = {
+    entities: [{ id: 'pdf-1', file: pdf, domain: 'pdf', attachedAt: 1 }],
+    activeEntityId: 'pdf-1',
+  };
+  const offline = resolveAgentIntent({
+    rawText: 'Analyze this PDF',
+    composerAttachments: [pdf],
+    preferGenerativeAi: false,
+    memory,
+  });
+  assert.equal(offline.kind, 'pdf_quick_action');
+  assert.equal(offline.action, 'summarize');
+  assert.equal(offline.targetFile.name, pdf.name);
+
+  const generative = resolveAgentIntent({
+    rawText: 'Analyze this PDF',
+    composerAttachments: [pdf],
+    preferGenerativeAi: true,
+    memory,
+  });
+  assert.equal(generative.kind, 'qa_or_chat');
+  assert.equal(generative.targetFile.name, pdf.name);
+});
+
 test('routes image compression to image compressor and bare compress with no file to format clarification', () => {
   const img = fakeFile('diagram.png', 'image/png', 240_000);
   const imgRes = resolveAgentIntent({

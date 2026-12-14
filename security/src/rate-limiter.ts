@@ -213,10 +213,8 @@ export class RateLimiter {
    */
   createFastifyHook(tierName: keyof typeof RATE_LIMIT_TIERS) {
     return async (request: any, reply: any) => {
-      // Determine client IP or user id
-      const clientIp = request.headers['x-forwarded-for']
-        ? String(request.headers['x-forwarded-for']).split(',')[0].trim()
-        : (request.ip || request.socket.remoteAddress || 'unknown');
+      // Use framework-verified request.ip (trustProxy-aware) to prevent X-Forwarded-For spoofing
+      const clientIp = request.ip || request.socket?.remoteAddress || 'unknown';
 
       const userId = request.user?.id || clientIp;
       const result = await this.check(userId, tierName);

@@ -71,6 +71,37 @@ export interface PlatformExtractOptions {
   skipHeadProbe?: boolean;
 }
 
+async function readBoundedText(res: Response, maxBytes = 1_500_000): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          chunks.push(value.subarray(0, value.byteLength - (total - maxBytes)));
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(Math.min(total, maxBytes));
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
@@ -89,10 +120,35 @@ async function fetchWithTimeout(
     }
   }
   try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
+    let currentUrl = url;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const isNonProdLoopbackTest =
+        process.env.NODE_ENV !== 'production' &&
+        hop === 0 &&
+        /^https?:\/\/127\.0\.0\.1:\d+\//i.test(currentUrl);
+      if (!isNonProdLoopbackTest) {
+        const urlCheck = validateMediaUrl(currentUrl);
+        if (!urlCheck.valid) {
+          throw new Error(urlCheck.error || 'Blocked unsafe URL');
+        }
+      }
+      const res = await fetch(currentUrl, {
+        ...init,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel().catch(() => {});
+        const loc = res.headers.get('location');
+        if (!loc || hop >= 3) {
+          throw new Error('Redirect limit exceeded or missing Location header');
+        }
+        currentUrl = new URL(loc, currentUrl).toString();
+        continue;
+      }
+      return res;
+    }
+    throw new Error('Redirect limit exceeded');
   } finally {
     clearTimeout(timer);
     if (parentSignal) {
@@ -153,7 +209,9 @@ export function isHtmlPageUrl(url: string): boolean {
       host.includes('fbcdn.net') ||
       host.includes('cdninstagram.com') ||
       host.includes('sc-cdn.net') ||
-      host.includes('dmcdn.net')
+      host.includes('dmcdn.net') ||
+      host.includes('piped.private.coffee') ||
+      host.includes('odycdn.com')
     ) {
       return false;
     }
@@ -199,35 +257,37 @@ export async function probeStreamDetails(
     return result;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
   try {
-    // 1. Try HEAD request first
-    let res = await fetch(streamUrl, {
-      method: 'HEAD',
-      headers: {
-        'User-Agent': DEFAULT_USER_AGENT,
-        Accept: '*/*',
+    // 1. Try HEAD request first (manual SSRF-validated redirects)
+    let res = await fetchWithTimeout(
+      streamUrl,
+      {
+        method: 'HEAD',
+        headers: {
+          'User-Agent': DEFAULT_USER_AGENT,
+          Accept: '*/*',
+        },
       },
-      redirect: 'follow',
-      signal: controller.signal,
-    });
+      timeoutMs
+    );
 
     result.statusCode = res.status;
 
     // Some CDNs reject HEAD with 403 or 405; fallback to GET with Range: bytes=0-1024
     if (!res.ok || res.status === 405 || res.status === 403) {
-      res = await fetch(streamUrl, {
-        method: 'GET',
-        headers: {
-          'User-Agent': DEFAULT_USER_AGENT,
-          Range: 'bytes=0-1024',
-          Accept: '*/*',
+      await res.body?.cancel().catch(() => {});
+      res = await fetchWithTimeout(
+        streamUrl,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent': DEFAULT_USER_AGENT,
+            Range: 'bytes=0-1024',
+            Accept: '*/*',
+          },
         },
-        redirect: 'follow',
-        signal: controller.signal,
-      });
+        timeoutMs
+      );
       result.statusCode = res.status;
     }
 
@@ -263,10 +323,8 @@ export async function probeStreamDetails(
     if ((res.ok || res.status === 206) && !isHtml && (isMediaMime || (result.contentLength && result.contentLength > 1000))) {
       result.isPlayable = true;
     }
-  } catch (err: any) {
+  } catch {
     // Network / abort error
-  } finally {
-    clearTimeout(timer);
   }
 
   return result;
@@ -294,29 +352,21 @@ export async function extractPinterest(
   options?: { signal?: AbortSignal }
 ): Promise<ExtractedPlatformMedia | null> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const abortHandler = () => controller.abort();
-    if (options?.signal) {
-      options.signal.addEventListener('abort', abortHandler, { once: true });
-    }
-
-    const res = await fetch(rawUrl, {
-      headers: {
-        'User-Agent': DEFAULT_USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
+    const res = await fetchWithTimeout(
+      rawUrl,
+      {
+        headers: {
+          'User-Agent': DEFAULT_USER_AGENT,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
       },
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
+      8000,
+      options?.signal
+    );
 
     if (!res.ok) return null;
-    const html = await res.text();
+    const html = await readBoundedText(res);
 
     let streamUrl = '';
     const candidateUrls: string[] = [];
@@ -856,7 +906,7 @@ export async function extractTikTok(
         options?.signal
       );
       if (!pageRes.ok) throw new Error(`TikTok HTML ${pageRes.status}`);
-      const html = await pageRes.text();
+      const html = await readBoundedText(pageRes);
       const playAddrMatch =
         html.match(/"playAddr":\s*"([^"]+)"/i) ||
         html.match(/"downloadAddr":\s*"([^"]+)"/i);
@@ -1106,7 +1156,7 @@ export async function extractFacebookAndInstagram(
           options?.signal
         );
         if (!pageRes.ok) throw new Error(`${platform} HTML ${pageRes.status}`);
-        const html = await pageRes.text();
+        const html = await readBoundedText(pageRes);
         let streamUrl = '';
 
         const ogVideo =
@@ -1262,7 +1312,7 @@ export async function extractSnapchat(
         options?.signal
       );
       if (!res.ok) throw new Error(`Snapchat HTTP ${res.status}`);
-      const html = await res.text();
+      const html = await readBoundedText(res);
       const parsed = parseHtml(html);
       if (!parsed) throw new Error('Snapchat stream not found in HTML');
       return parsed;
@@ -1362,7 +1412,7 @@ export async function extractGenericWebVideo(
       options?.signal
     );
     if (!res.ok) return null;
-    const html = await res.text();
+    const html = await readBoundedText(res);
     const candidates = [
       html.match(/<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']/i)?.[1],
       html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video(?::secure_url|:url)?["']/i)?.[1],
@@ -1401,7 +1451,154 @@ export async function extractGenericWebVideo(
 }
 
 /**
- * 9. YOUTUBE PARALLEL INNERTUBE EXTRACTOR (Edge/Serverless, up to 8K 4320p, <4.5s)
+ * Free zero-cost Piped public stream fallback (returns direct muxed MP4 & audio streams when InnerTube fails on datacenter IPs)
+ */
+async function extractYouTubeViaPiped(
+  videoId: string,
+  timeoutMs = 3500,
+  signal?: AbortSignal
+): Promise<ExtractedPlatformMedia | null> {
+  const pipedHosts = ['https://api.piped.private.coffee'];
+  for (const base of pipedHosts) {
+    try {
+      const res = await fetchWithTimeout(
+        `${base}/streams/${encodeURIComponent(videoId)}`,
+        { headers: { Accept: 'application/json', 'User-Agent': DEFAULT_USER_AGENT } },
+        timeoutMs,
+        signal
+      );
+      if (!res.ok) continue;
+      const data: any = await res.json();
+      const rawVideos = Array.isArray(data?.videoStreams) ? data.videoStreams : [];
+      const rawAudios = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
+      const videoStreams: MediaStream[] = [];
+      const videoFormats: VideoFormatOption[] = [];
+      const audioStreams: MediaStream[] = [];
+      const audioFormats: AudioFormatOption[] = [];
+
+      for (const a of rawAudios) {
+        if (!a?.url || !/^https?:\/\//i.test(String(a.url))) continue;
+        const mime = String(a.mimeType || '').toLowerCase();
+        const codec = mime.includes('opus') ? 'opus' : 'aac';
+        const ext = codec === 'opus' ? 'webm' : 'm4a';
+        const format: AudioFormatOption['format'] = codec === 'opus' ? 'opus' : 'm4a';
+        const abr = Math.max(64, Math.round(Number(a.bitrate || 128000) / 1000));
+        const est = Number(a.contentLength || 0) > 0 ? Number(a.contentLength) : 0;
+        audioStreams.push({
+          streamIndex: audioStreams.length,
+          streamType: 'audio',
+          codec,
+          bitrateKbps: abr,
+          formatId: String(a.itag || 140),
+          sampleRateHz: 48000,
+          channels: 2,
+          channelLayout: 'stereo',
+          estimatedSizeBytes: est,
+          sizeIsEstimate: est <= 0,
+          recommended: codec === 'aac',
+          isNativeLossless: false,
+          isStreamCopyCandidate: true,
+          transcodeRequired: false,
+          notes: ext,
+          url: String(a.url),
+        });
+        audioFormats.push({
+          id: `yt_pa_${a.itag || audioFormats.length}`,
+          sourceAudioFormatId: String(a.itag || 140),
+          label: `${format.toUpperCase()} ${abr} kbps`,
+          format,
+          bitrateLabel: `${abr} kbps`,
+          estimatedBytes: est,
+        });
+      }
+
+      for (const v of rawVideos) {
+        if (!v?.url || !/^https?:\/\//i.test(String(v.url))) continue;
+        const mime = String(v.mimeType || 'video/mp4').toLowerCase();
+        const height = Number(v.height || 0) || parseInt(String(v.quality || ''), 10) || 360;
+        const width = Number(v.width || 0) || Math.round((height * 16) / 9);
+        const fps = Number(v.fps || 30) || 30;
+        const kbps = Math.round(Number(v.bitrate || 900000) / 1000) || 900;
+        const est = Number(v.contentLength || 0) > 0 ? Number(v.contentLength) : 0;
+        const container = mime.includes('webm') ? 'webm' : 'mp4';
+        const vcodec = String(v.codec || (container === 'webm' ? 'vp9' : 'h264')).toLowerCase();
+        const isAdaptive = Boolean(v.videoOnly);
+        if (isAdaptive && audioStreams.length === 0) continue;
+
+        const idx = videoStreams.length;
+        const resLabel = height >= 2160 ? '4K Ultra HD' : `${height}p`;
+        videoStreams.push({
+          streamIndex: idx,
+          streamType: 'video',
+          codec: vcodec,
+          bitrateKbps: kbps,
+          formatId: String(v.itag && Number(v.itag) > 0 ? v.itag : 18),
+          width,
+          height,
+          resolutionLabel: resLabel,
+          fps,
+          frameRate: fps,
+          hdr: false,
+          estimatedSizeBytes: est,
+          sizeIsEstimate: est <= 0,
+          recommended: idx === 0,
+          isStreamCopyCandidate: true,
+          transcodeRequired: false,
+          notes: isAdaptive ? 'adaptive' : 'muxed',
+          url: String(v.url),
+        });
+        videoFormats.push({
+          id: `yt_pv_${idx}_${height}`,
+          videoFormatId: String(v.itag && Number(v.itag) > 0 ? v.itag : 18),
+          label: resLabel,
+          resolutionHeight: height,
+          width,
+          fps,
+          vcodec,
+          acodec: container === 'webm' ? 'opus' : 'aac',
+          container,
+          targetContainer: container === 'webm' ? 'webm' : 'mp4',
+          isHdr: false,
+          requiresMerge: isAdaptive,
+          estimatedBytes: est,
+          bitrateKbps: kbps,
+          badge: height >= 1080 ? 'Full HD' : 'HD',
+        });
+      }
+
+      if (videoStreams.length === 0 && audioStreams.length === 0) continue;
+      videoStreams.sort((a, b) => (b.height || 0) - (a.height || 0));
+      videoFormats.sort((a, b) => (b.resolutionHeight || 0) - (a.resolutionHeight || 0));
+      const top = videoStreams[0];
+      return {
+        platform: 'youtube',
+        title: String(data?.title || 'YouTube Video'),
+        streamUrl: top?.url || audioStreams[0]?.url || '',
+        mediaUrl: top?.url || audioStreams[0]?.url || '',
+        url: top?.url || audioStreams[0]?.url || '',
+        deliveryMode: 'zero-hop',
+        thumbnailUrl: String(data?.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`),
+        durationSeconds: Number(data?.duration || 0),
+        width: top?.width || 640,
+        height: top?.height || 360,
+        contentLength: top?.estimatedSizeBytes || 0,
+        mimeType: 'video/mp4',
+        author: String(data?.uploader || 'YouTube Creator'),
+        container: 'mp4',
+        videoFormats,
+        audioFormats,
+        videoStreams,
+        audioStreams,
+      };
+    } catch {
+      // Try next fallback
+    }
+  }
+  return null;
+}
+
+/**
+ * 9. YOUTUBE PARALLEL INNERTUBE EXTRACTOR (Edge/Serverless, up to 8K 4320p, <3.6s + free Piped fallback)
  */
 export async function extractYouTubeEdge(
   rawUrl: string,
@@ -1411,7 +1608,7 @@ export async function extractYouTubeEdge(
   const videoId = m?.[1];
   if (!videoId) return null;
 
-  const timeoutMs = Math.min(options?.timeoutMs ?? 4500, 5500);
+  const timeoutMs = Math.min(options?.timeoutMs ?? 3200, 3800);
   const hdClients = [
     {
       name: 'ANDROID_VR',
@@ -1484,10 +1681,15 @@ export async function extractYouTubeEdge(
     const formats = [...(sd?.formats || []), ...(sd?.adaptiveFormats || [])];
     const directCount = formats.filter((f: any) => f?.url).length;
     if (directCount === 0) throw new Error(`InnerTube ${c.name} no direct URLs`);
-    // Prevent a 360p-only client response from hijacking HD 1080p/4K adaptive streams
+    // Prevent a 360p-only or video-only client response from hijacking HD 1080p/4K adaptive streams
     const hasHd = formats.some((f: any) => f?.url && Number(f?.height || 0) >= 720);
-    if (requireHd && !hasHd) {
-      throw new Error(`InnerTube ${c.name} returned only SD (<720p) formats`);
+    const hasAudio = formats.some(
+      (f: any) =>
+        f?.url &&
+        (/audio\//i.test(String(f?.mimeType || '')) || Number(f?.audioChannels || 0) > 0)
+    );
+    if (requireHd && (!hasHd || !hasAudio)) {
+      throw new Error(`InnerTube ${c.name} incomplete (${hasHd ? 'hd' : 'sd'}, ${hasAudio ? 'audio' : 'no-audio'})`);
     }
     return data;
   };
@@ -1496,11 +1698,20 @@ export async function extractYouTubeEdge(
   try {
     player = await Promise.any(hdClients.map((c) => queryClient(c, true)));
   } catch {
+    const pipedPromise = extractYouTubeViaPiped(videoId, Math.max(timeoutMs, 3500), options?.signal).then((res) => {
+      if (!res) throw new Error('Piped returned empty');
+      return { __pipedMedia: res };
+    });
     try {
-      player = await Promise.any([
+      const winner: any = await Promise.any([
         ...hdClients.map((c) => queryClient(c, false)),
         queryClient(fallbackClient, false),
+        pipedPromise,
       ]);
+      if (winner?.__pipedMedia) {
+        return winner.__pipedMedia as ExtractedPlatformMedia;
+      }
+      player = winner;
     } catch {
       return null;
     }
@@ -1723,10 +1934,8 @@ export async function extractPlatformMedia(
 ): Promise<ExtractedPlatformMedia | null> {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
-  if (process.env.NODE_ENV === 'production') {
-    const check = validateMediaUrl(trimmed);
-    if (!check.valid) return null;
-  }
+  const check = validateMediaUrl(trimmed);
+  if (!check.valid) return null;
 
   try {
     const parsed = new URL(trimmed);

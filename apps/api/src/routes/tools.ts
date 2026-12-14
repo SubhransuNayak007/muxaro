@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import {
   assertSafeMediaUrl,
+  ssrfSafeFetch,
   MuxaroError,
   RETENTION_SECONDS,
   type RetentionTier,
@@ -399,11 +400,32 @@ export const toolsRoutes: FastifyPluginAsync = async (fastify) => {
       if (!sec.isSafe) {
         return (reply as any).code(403).send({ success: false, error: { message: sec.error || 'Blocked URL' } });
       }
-      const upstream = await fetch(rawUrl, { signal: AbortSignal.timeout(12000) });
+      const upstream = await ssrfSafeFetch(rawUrl, { timeoutMs: 12000, maxRedirects: 3 });
       if (!upstream.ok) {
         return (reply as any).code(upstream.status).send({ success: false, error: { message: 'Upstream image failed' } });
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
+      const MAX_THUMB_BYTES = 15 * 1024 * 1024;
+      const declaredLen = Number(upstream.headers.get('content-length') || '0');
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_THUMB_BYTES) {
+        await upstream.body?.cancel().catch(() => {});
+        return (reply as any).code(413).send({ success: false, error: { message: 'Thumbnail exceeds 15 MB limit' } });
+      }
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_THUMB_BYTES) {
+            await reader.cancel().catch(() => {});
+            return (reply as any).code(413).send({ success: false, error: { message: 'Thumbnail exceeds 15 MB limit' } });
+          }
+          chunks.push(Buffer.from(value));
+        }
+      }
+      const buf = Buffer.concat(chunks);
       reply.header('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
       reply.header('Content-Disposition', `attachment; filename="${filename}"`);
       return reply.send(buf);

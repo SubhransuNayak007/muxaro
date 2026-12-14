@@ -1,7 +1,10 @@
 import React, { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { Aleo, Geist, Geist_Mono } from 'next/font/google';
+import '@fontsource/merriweather/latin-400.css';
+import '@fontsource/merriweather/latin-400-italic.css';
+import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 import './motion.css';
 import '../styles/tokens.css';
@@ -16,7 +19,39 @@ import GlobalSmartCommandLazy from '@/components/GlobalSmartCommandLazy';
 import NavigationProgress from '@/components/NavigationProgress';
 import NativeBackHandler from '@/components/native/NativeBackHandler';
 import { buildRootWebAppContextJsonLd, getSiteUrl } from '@/lib/seo';
-import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
+import {
+  ALL_STUDIO_TOOLS,
+  AUDIO_SIGNALS_CATALOG,
+  AUDIO_TOOLS_CATALOG,
+  CALC_TOOLS_CATALOG,
+  CREATOR_TOOLS_CATALOG,
+  DATA_TOOLS_CATALOG,
+  DESIGN_TOOLS_CATALOG,
+  DEV_TOOLS_CATALOG,
+  IMAGE_EXTRA_CATALOG,
+  IMAGE_TOOLS_CATALOG,
+  PDF_EXTRA_CATALOG,
+  PDF_TOOLS_CATALOG,
+  SOCIAL_TOOLS_CATALOG,
+  TEXT_TOOLS_CATALOG,
+  UTILITIES_TOOLS_CATALOG,
+  UTILITY_EXTRA_CATALOG,
+} from '@/lib/tools-catalog';
+
+const SERVER_CATEGORY_COUNTS: Record<string, number> = {
+  video: CREATOR_TOOLS_CATALOG.length,
+  pdf: PDF_TOOLS_CATALOG.length + PDF_EXTRA_CATALOG.length,
+  audio: AUDIO_TOOLS_CATALOG.length + AUDIO_SIGNALS_CATALOG.length,
+  image: IMAGE_TOOLS_CATALOG.length + IMAGE_EXTRA_CATALOG.length,
+  resume: 2,
+  dev: DEV_TOOLS_CATALOG.length,
+  data: DATA_TOOLS_CATALOG.length,
+  design: DESIGN_TOOLS_CATALOG.length,
+  text: TEXT_TOOLS_CATALOG.length,
+  calc: CALC_TOOLS_CATALOG.length,
+  social: SOCIAL_TOOLS_CATALOG.length,
+  utilities: Math.max(1, UTILITIES_TOOLS_CATALOG.length + UTILITY_EXTRA_CATALOG.length - 2),
+};
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -24,18 +59,25 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
+const aleoSerif = Aleo({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  style: ['normal', 'italic'],
+  display: 'swap',
+  variable: '--font-aleo',
+});
+
 const geistSans = Geist({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
-  display: 'swap',
+  display: 'optional',
   variable: '--font-sans',
 });
 
 const geistMono = Geist_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
-  display: 'swap',
-  preload: false,
+  display: 'optional',
   variable: '--font-mono',
 });
 
@@ -111,7 +153,7 @@ export default function RootLayout({
       lang="en"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable}`}
+      className={`${geistSans.variable} ${geistMono.variable} ${aleoSerif.variable}`}
     >
       <head>
         <meta name="application-name" content="Muxaro Tools" />
@@ -126,8 +168,8 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-[100dvh] flex flex-col justify-between font-sans bg-base text-primary">
-        <Script id="muxaro-theme-init" src="/theme-init.js" strategy="afterInteractive" />
+      <body className="min-h-[100dvh] w-full max-w-full min-w-0 flex flex-col justify-between font-sans bg-base text-primary">
+        <Script id="muxaro-theme-init" src="/theme-init.js" strategy="beforeInteractive" />
         <Suspense fallback={null}>
           <NavigationProgress />
           <NativeBackHandler />
@@ -143,9 +185,10 @@ export default function RootLayout({
             <OpenedArtifactProvider>
               <AnalyticsProvider>
                 <PwaRegistrar />
-                <WebWorkbenchShell toolCount={ALL_STUDIO_TOOLS.length}>{children}</WebWorkbenchShell>
+                <WebWorkbenchShell toolCount={ALL_STUDIO_TOOLS.length} categoryCounts={SERVER_CATEGORY_COUNTS}>{children}</WebWorkbenchShell>
                 <ConsentBanner />
                 <GlobalSmartCommandLazy />
+                {(process.env.NEXT_PUBLIC_VERCEL_ENV || process.env.VERCEL) ? <Analytics /> : null}
               </AnalyticsProvider>
             </OpenedArtifactProvider>
           </LocaleProvider>

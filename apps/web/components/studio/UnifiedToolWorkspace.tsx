@@ -152,7 +152,9 @@ export default function UnifiedToolWorkspace({
   const groupedRailTools = useMemo(() => {
     const map = new Map<string, StudioToolMeta[]>();
     for (const tool of railTools) {
-      const key = railQuery.trim() ? `${tool.domain === 'pdf' ? 'PDF' : 'Video'}: ${tool.category}` : tool.category;
+      const key = railQuery.trim()
+        ? `${tool.domain === 'pdf' ? 'PDF' : tool.domain === 'audio' ? 'Audio' : 'Video'}: ${tool.category}`
+        : tool.category;
       const list = map.get(key) ?? [];
       list.push(tool);
       map.set(key, list);
@@ -195,7 +197,7 @@ export default function UnifiedToolWorkspace({
     nativePlatform === 'exe' ? 'Workstation' : isApk ? 'Mobile Studio' : backLabel;
 
   return (
-    <div className={isApk ? 'w-full min-h-0 pb-24' : 'w-full min-h-[calc(100dvh-140px)] scroll-mt-20'}>
+    <div className={isApk ? 'w-full min-h-0 pb-24' : 'w-full min-h-[calc(100dvh-140px)] pb-28 lg:pb-10 scroll-mt-20'}>
       <div className={containerClass}>
         {/* Top Unified Breadcrumb & Workbench Controls (collapsed into a single compact strip on APK) */}
         {isApk ? (
@@ -228,15 +230,15 @@ export default function UnifiedToolWorkspace({
             </span>
           </div>
         ) : (
-          <div className="ios-glass-bar rounded-2xl border border-black/[0.06] dark:border-white/[0.09] px-3 py-2 mb-5 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.06)] flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="unified-workspace-toolbar rounded-xl sm:rounded-2xl border border-line bg-surface/90 px-2.5 sm:px-3 py-1.5 sm:py-2 mb-3.5 sm:mb-5 shadow-sm flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => updatePrefs((prev) => ({ ...prev, toolRailOpen: !prev.toolRailOpen }))}
                 aria-expanded={prefs.toolRailOpen}
                 aria-label={prefs.toolRailOpen ? 'Hide tools sidebar' : 'Show tools sidebar'}
                 title="Toggle tool switcher (Alt+B)"
-                className="ios-glass-pill inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="hidden lg:inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-line bg-surface-elevated/80 hover:border-line-hover text-xs font-medium text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 {prefs.toolRailOpen ? (
                   <PanelLeftClose className="w-3.5 h-3.5 text-content-secondary" aria-hidden="true" />
@@ -248,7 +250,7 @@ export default function UnifiedToolWorkspace({
 
               <Link
                 href={resolvedBackHref}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="inline-flex items-center gap-1.5 h-8 px-2 rounded-full text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{resolvedBackLabel}</span>
@@ -257,7 +259,7 @@ export default function UnifiedToolWorkspace({
               {historyHref && (
                 <Link
                   href={historyHref}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <History className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{historyLabel}</span>
@@ -265,9 +267,9 @@ export default function UnifiedToolWorkspace({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {badgeText && (
-                <span className="h-7 px-2.5 inline-flex items-center rounded-full bg-surface-elevated text-[11px] font-mono text-content-secondary whitespace-nowrap">
+                <span className="hidden sm:inline-flex h-7 px-2.5 items-center rounded-full bg-surface-elevated text-[11px] font-medium text-content-secondary whitespace-nowrap">
                   {badgeText}
                 </span>
               )}
@@ -277,23 +279,22 @@ export default function UnifiedToolWorkspace({
                 onClick={() => updatePrefs((prev) => ({ ...prev, fullWidth: !prev.fullWidth }))}
                 aria-pressed={prefs.fullWidth}
                 title="Toggle full-width canvas (Alt+W)"
-                className="ios-glass-pill inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="hidden lg:inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-line bg-surface-elevated/80 hover:border-line-hover text-xs font-medium text-content whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 {prefs.fullWidth ? (
                   <Minimize2 className="w-3 h-3" aria-hidden="true" />
                 ) : (
                   <Maximize2 className="w-3 h-3" aria-hidden="true" />
                 )}
-                <span className="hidden sm:inline">{prefs.fullWidth ? 'Centered' : 'Full canvas'}</span>
+                <span>{prefs.fullWidth ? 'Centered' : 'Full canvas'}</span>
               </button>
 
-              <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface-elevated text-xs font-medium text-content-secondary whitespace-nowrap">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    statusTone === 'cloud' ? 'bg-brand' : 'bg-emerald-500'
-                  }`}
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center gap-1.5 h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-surface-elevated text-[11px] sm:text-xs font-medium text-content-secondary whitespace-nowrap">
+                {statusTone === 'cloud' ? (
+                  <Cloud className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
+                )}
                 <span>{statusLabel}</span>
               </span>
             </div>
@@ -311,10 +312,10 @@ export default function UnifiedToolWorkspace({
           {hasSidebar && (
             <aside
               aria-label="Workspace tool switcher"
-              className="mac-glass-box rounded-[22px] p-3 space-y-3 lg:sticky lg:top-20"
+              className="unified-workspace-rail order-2 lg:order-1 rounded-[22px] border border-line bg-surface p-3 space-y-3 shadow-sm lg:sticky lg:top-20"
             >
               {/* Suite Tabs inside Left Rail */}
-              <div className="flex items-center gap-1 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08]">
+              <div className="flex items-center gap-1 p-1 rounded-full bg-surface-elevated/70 border border-line">
                 <button
                   type="button"
                   onClick={() => setRailSuite('pdf')}
@@ -450,31 +451,31 @@ export default function UnifiedToolWorkspace({
             </aside>
           )}
 
-          {/* Main Active Tool Canvas Viewport */}
+          {/* Main Active Tool Canvas Viewport (renders first above tool switcher on mobile) */}
           <div
             className={
               isApk
-                ? 'min-w-0 space-y-5'
-                : 'ios-canvas-grid min-w-0 rounded-[26px] border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.02] p-3 sm:p-5'
+                ? 'order-1 lg:order-2 min-w-0 space-y-5'
+                : 'unified-workspace-stage order-1 lg:order-2 min-w-0 rounded-[20px] sm:rounded-[26px] border border-line bg-surface-elevated/35 p-1.5 sm:p-3'
             }
           >
             <div
               className={
                 isApk
                   ? 'space-y-5'
-                  : 'mac-glass-box rounded-[20px] p-4 sm:p-6 space-y-6'
+                  : 'unified-workspace-canvas rounded-[16px] sm:rounded-[22px] border border-line bg-surface p-3.5 sm:p-7 space-y-4 sm:space-y-6 shadow-sm'
               }
             >
               {/* Persistent Session File Shelf */}
               {domainSessionFiles.length > 0 && (
                 <div
-                  aria-label="Session files"
-                  className="px-3.5 py-2.5 rounded-2xl border border-black/[0.05] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.04] flex flex-wrap items-center justify-between gap-2.5"
+                  aria-label="Open files"
+                  className="px-2.5 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl border border-line bg-surface-elevated/55 flex flex-wrap items-center gap-2"
                 >
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="text-xs font-medium text-content-secondary whitespace-nowrap">
-                      Session files:
-                    </span>
+                  <span className="text-[11px] font-medium text-content-tertiary whitespace-nowrap">
+                    Open:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     {domainSessionFiles.slice(0, 4).map((item) => {
                       const isLoadedHere = activeLoadedNames.includes(item.file.name);
                       const isActive = artifact?.id === item.id;
@@ -527,26 +528,25 @@ export default function UnifiedToolWorkspace({
                       );
                     })}
                   </div>
-                  <span className="text-[11px] font-mono text-content-tertiary whitespace-nowrap">
-                    In memory across tools
-                  </span>
                 </div>
               )}
 
               {/* Tool Canvas Heading */}
-              <header className={isApk ? 'space-y-1' : 'max-w-3xl space-y-1.5'}>
+              <header className={isApk ? 'space-y-1' : 'max-w-2xl space-y-1.5'}>
                 <h1
                   className={
                     isApk
                       ? 'text-lg font-semibold font-sans text-content tracking-[-0.01em]'
-                      : 'text-2xl sm:text-[1.75rem] font-display font-semibold text-content tracking-[-0.025em]'
+                      : 'text-[clamp(1.5rem,3.2vw,2.25rem)] font-serif font-normal leading-[1.12] text-content tracking-[-0.025em] text-balance'
                   }
                 >
                   {title}
                 </h1>
-                <p className={isApk ? 'text-xs text-content-secondary leading-snug' : 'text-sm text-content-secondary leading-relaxed'}>
-                  {description}
-                </p>
+                {description && (
+                  <p className={isApk ? 'text-xs text-content-secondary leading-snug' : 'text-xs sm:text-sm text-content-secondary leading-relaxed'}>
+                    {description}
+                  </p>
+                )}
               </header>
 
               {children}

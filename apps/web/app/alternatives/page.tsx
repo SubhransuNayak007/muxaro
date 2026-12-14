@@ -97,11 +97,11 @@ export default function AlternativesIndexPage() {
             <span>Zero uploads, zero ads, zero daily credit walls</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-display font-medium text-content tracking-[-0.025em] max-w-3xl">
-            Free Browser-Local Alternatives to Cloud Suites
+          <h1 className="max-w-4xl text-4xl font-serif font-normal leading-[1.08] tracking-[-0.035em] text-content text-balance sm:text-5xl lg:text-6xl">
+            Free Private Alternatives to Online Suites
           </h1>
           <p className="text-sm sm:text-base text-content-secondary max-w-2xl leading-relaxed">
-            Compare Muxaro Tools directly against popular cloud converters, PDF paywalls, and ad-heavy web utilities across {ALTERNATIVE_LIST.length} detailed breakdowns.
+            Compare Muxaro directly against popular online converters, PDF paywalls, and ad-heavy web utilities across {ALTERNATIVE_LIST.length} clear breakdowns.
           </p>
         </div>
       </section>

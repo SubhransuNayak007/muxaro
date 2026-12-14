@@ -13,9 +13,10 @@ export class BatchPackager {
   /**
    * Packages multiple media files into a compressed ZIP archive.
    */
-  public async packageZip(options: BatchPackagingOptions): Promise<ProcessingResult> {
+  public async packageZip(options: BatchPackagingOptions, allowedRoot?: string): Promise<ProcessingResult> {
     const startTime = Date.now();
-    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath);
+    const effectiveRoot = allowedRoot || process.env.WORKER_WORKSPACE_ROOT?.trim() || undefined;
+    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath, effectiveRoot);
 
     // Ensure output directory exists
     const outputDir = path.dirname(validatedOutput);
@@ -33,7 +34,7 @@ export class BatchPackager {
     let totalInputBytes = 0;
 
     for (const item of items) {
-      const validatedInput = ProcessSanitizer.validatePath(item.filePath);
+      const validatedInput = ProcessSanitizer.validatePath(item.filePath, effectiveRoot);
       if (!fs.existsSync(validatedInput)) {
         throw new Error(`Batch item file not found: "${item.filePath}"`);
       }

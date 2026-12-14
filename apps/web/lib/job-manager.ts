@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { sanitizeFilename, validateMediaUrl } from './security-validator.ts';
+import { assertSafePublicUrl, safePublicFetch } from './ai/server/ssrf-guard.ts';
 import { muxMedia, extractAudio, transcodeVideo } from './ffmpeg-muxer.ts';
 import { parseResolutionHeight } from './format-normalizer.ts';
 import { isBotBlockMessage } from './extractor-ytdlp.ts';
@@ -39,10 +40,12 @@ export interface CreateJobParams {
   directStreamUrl?: string;
   directMimeType?: string;
   fileSizeBytes?: number;
+  ownerId?: string;
 }
 
 export interface JobRecord {
   id: string;
+  ownerId?: string;
   status: JobStatus;
   progress: number;
   stage: string;
@@ -98,7 +101,9 @@ function resolveOutputsDir(): string {
   }
 
   try {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'muxaro-outputs-'));
+    const fixedTmpDir = path.join(os.tmpdir(), 'muxaro-outputs');
+    fs.mkdirSync(fixedTmpDir, { recursive: true, mode: 0o700 });
+    return fixedTmpDir;
   } catch {
     return localProjectDir;
   }
@@ -172,23 +177,29 @@ async function resolveCobaltStream(
   }
 
   const cleanQuality = (options.quality || 'max').toString().toLowerCase().replace(/p$/i, '');
-  const quality = ['2160', '1440', '1080', '720', '480', '360', '240', '144'].includes(cleanQuality)
+  const quality = ['4320', '2160', '1440', '1080', '720', '480', '360', '240', '144'].includes(cleanQuality)
     ? cleanQuality
     : 'max';
 
   try {
-    const endpoint = customInstance.endsWith('/api/json')
+    const endpoint = /\/api\/json$/i.test(customInstance)
       ? customInstance
-      : `${customInstance.replace(/\/+$/, '')}/api/json`;
+      : `${customInstance.replace(/\/+$/, '')}/`;
     const headers: Record<string, string> = {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
     };
-    if (process.env.COBALT_API_KEY) {
-      headers['Authorization'] = `Bearer ${process.env.COBALT_API_KEY.trim()}`;
+    if (process.env.COBALT_API_AUTHORIZATION?.trim()) {
+      headers['Authorization'] = process.env.COBALT_API_AUTHORIZATION.trim();
+    } else if (process.env.COBALT_API_KEY?.trim()) {
+      const scheme = process.env.COBALT_API_AUTH_SCHEME?.trim() || 'Api-Key';
+      headers['Authorization'] = `${scheme} ${process.env.COBALT_API_KEY.trim()}`;
     }
+
+    const requestedFormat = options.format === 'webm' ? 'webm' : options.format === 'mkv' ? 'mkv' : 'mp4';
+    const highQuality = quality === 'max' || Number(quality) >= 2160;
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -196,9 +207,12 @@ async function resolveCobaltStream(
       body: JSON.stringify({
         url,
         videoQuality: quality,
-        youtubeVideoCodec: 'h264',
+        youtubeVideoCodec: process.env.COBALT_VIDEO_CODEC?.trim() || (highQuality ? 'vp9' : 'h264'),
+        youtubeVideoContainer: requestedFormat === 'mp4' ? 'auto' : requestedFormat,
         audioFormat: options.format === 'mp3' ? 'mp3' : 'best',
         downloadMode: options.format === 'mp3' ? 'audio' : 'auto',
+        localProcessing: 'disabled',
+        alwaysProxy: true,
       }),
       signal: AbortSignal.timeout(6000),
     });
@@ -393,10 +407,11 @@ class JobManager {
   /**
    * Lists all current jobs
    */
-  public listJobs(): JobRecord[] {
-    return Array.from(this.jobs.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+  public listJobs(ownerId?: string | null): JobRecord[] {
+    if (!ownerId) return [];
+    return Array.from(this.jobs.values())
+      .filter((job) => job.ownerId === ownerId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   /**
@@ -490,6 +505,7 @@ class JobManager {
 
     const job: JobRecord = {
       id: jobId,
+      ownerId: params.ownerId,
       status: 'queued',
       progress: 0,
       stage: 'QUEUED',
@@ -510,7 +526,8 @@ class JobManager {
     const is8k = reqHeight >= 4320 || String(params.targetResolution || '').toLowerCase().includes('8k');
     const isServerlessEnv = isServerless() || params.executionMode === 'cloud';
 
-    if (is8k && isServerlessEnv) {
+    const cobaltConfigured = Boolean(process.env.COBALT_API_URL?.trim());
+    if (is8k && isServerlessEnv && !cobaltConfigured) {
       if (params.allowCloudFallback) {
         job.targetResolution = '1440p';
         job.cloudNotice = {
@@ -548,13 +565,14 @@ class JobManager {
     // Persist immediately so any other serverless instance can find this job
     persistJob(job);
 
-    // Direct Stream Delivery: if directStreamUrl is provided, validate SSRF and immediately mark job ready (zero-hop)
+    // Direct Stream Delivery: strictly validate directStreamUrl before marking job ready
     const directUrl = params.directStreamUrl;
     if (
       directUrl &&
       (directUrl.startsWith('http://') || directUrl.startsWith('https://')) &&
-      (process.env.NODE_ENV !== 'production' || validateMediaUrl(directUrl).valid)
+      validateMediaUrl(directUrl).valid
     ) {
+      await assertSafePublicUrl(directUrl);
       job.status = 'ready';
       job.progress = 100;
       job.stage = 'READY';
@@ -580,31 +598,6 @@ class JobManager {
 
     const abortController = new AbortController();
     this.abortControllers.set(jobId, abortController);
-
-    // Direct stream fast-path: If client or caller already provided an authorized media stream URL
-    if (params.directStreamUrl && (params.directStreamUrl.startsWith('http://') || params.directStreamUrl.startsWith('https://'))) {
-      job.status = 'ready';
-      job.progress = 100;
-      job.stage = 'READY';
-      job.stageMessage = 'Direct media stream ready for instant download';
-      job.deliveryMode = 'zero-hop';
-      job.directStreamUrl = params.directStreamUrl;
-      job.directMimeType = params.directMimeType || 'video/mp4';
-      job.downloadUrl = params.directStreamUrl;
-      if (params.fileSizeBytes) {
-        job.fileSizeBytes = params.fileSizeBytes;
-      }
-      job.completedAt = new Date().toISOString();
-      job.artifact = {
-        filename: job.filename,
-        downloadUrl: params.directStreamUrl,
-        sizeBytes: job.fileSizeBytes || 0,
-        format: job.targetFormat,
-      };
-      persistJob(job);
-      this.notify(job);
-      return job;
-    }
 
     // PHASE 1.1: ZERO-HOP CLIENT HANDOVER & CLOUD TUNNEL MODE
     // For Pinterest, TikTok, Twitter/X, Instagram, Vimeo progressive streams, and direct media,
@@ -662,7 +655,6 @@ class JobManager {
           }
           const dlParams = new URLSearchParams();
           dlParams.set('filename', job.filename);
-          dlParams.set('stream', streamInfo.mediaUrl);
           job.downloadUrl = `/api/v1/jobs/${encodeURIComponent(job.id)}/download?${dlParams.toString()}`;
           job.completedAt = new Date().toISOString();
           job.artifact = {
@@ -1125,24 +1117,25 @@ class JobManager {
       }
     } catch {}
 
-    // 2. Direct embedded open-graph / video tag scraping heuristic fallback
+    // 2. Direct embedded open-graph / video tag scraping heuristic fallback (SSRF-safe + bounded body)
     try {
-      const res = await fetch(url, {
+      const safeResp = await safePublicFetch(url, {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         },
-        signal,
+        timeoutMs: 10000,
+        maxBytes: 1_500_000,
+        maxRedirects: 3,
       });
 
-      const contentType = res.headers.get('content-type') || '';
-      // If the URL is ALREADY a direct binary media stream (video/mp4, audio/mpeg, etc.)
+      const contentType = safeResp.contentType || '';
       if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
-        return { mediaUrl: url, mimeType: contentType };
+        return { mediaUrl: safeResp.finalUrl, mimeType: contentType };
       }
 
-      const html = await res.text();
+      const html = safeResp.text;
 
       // Look for og:video, og:video:secure_url, or twitter:player:stream
       const ogVideoMatch =
@@ -1245,9 +1238,6 @@ class JobManager {
             job.deliveryMode = 'tunnel';
             const dlParams = new URLSearchParams();
             dlParams.set('filename', job.filename);
-            if (job.directStreamUrl) {
-              dlParams.set('stream', job.directStreamUrl);
-            }
             job.downloadUrl = `/api/v1/jobs/${encodeURIComponent(job.id)}/download?${dlParams.toString()}`;
             job.artifact = {
               filename: job.filename,
@@ -1403,7 +1393,6 @@ class JobManager {
             }
             const dlParams = new URLSearchParams();
             dlParams.set('filename', job.filename);
-            dlParams.set('stream', directUrl);
             job.downloadUrl = `/api/v1/jobs/${encodeURIComponent(job.id)}/download?${dlParams.toString()}`;
             job.completedAt = new Date().toISOString();
             job.artifact = {
@@ -1417,11 +1406,13 @@ class JobManager {
             return;
           }
 
-          const resp = await fetch(directUrl, {
+          const safeDirect = (await assertSafePublicUrl(directUrl)).toString();
+          const resp = await fetch(safeDirect, {
             headers: {
               'User-Agent':
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             },
+            redirect: 'manual',
             signal,
           });
 

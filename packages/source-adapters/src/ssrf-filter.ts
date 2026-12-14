@@ -26,26 +26,55 @@ export interface SsrfCheckResult {
  * Convert dotted IPv4 string or integer to 32-bit unsigned number
  */
 export function ipv4ToNumber(ip: string): number | null {
-  const parts = ip.split('.');
+  const trimmed = ip.trim();
+  if (!trimmed) return null;
+
+  const parsePart = (part: string): number | null => {
+    if (/^0x[0-9a-f]+$/i.test(part)) {
+      const v = Number.parseInt(part, 16);
+      return Number.isNaN(v) ? null : v;
+    }
+    if (/^0[0-7]+$/.test(part) && part.length > 1) {
+      const v = Number.parseInt(part, 8);
+      return Number.isNaN(v) ? null : v;
+    }
+    if (/^\d+$/.test(part)) {
+      const v = Number.parseInt(part, 10);
+      return Number.isNaN(v) ? null : v;
+    }
+    return null;
+  };
+
+  const parts = trimmed.split('.');
   if (parts.length === 4) {
     let num = 0;
     for (const part of parts) {
-      if (!/^\d+$/.test(part)) return null;
-      const n = Number.parseInt(part, 10);
-      if (n < 0 || n > 255) return null;
+      const n = parsePart(part);
+      if (n === null || n < 0 || n > 255) return null;
       num = (num << 8) + n;
     }
     return num >>> 0;
   }
-  // Single decimal integer (e.g. 2130706433)
-  if (/^\d+$/.test(ip)) {
-    const val = Number(ip);
-    if (val >= 0 && val <= 0xffffffff) return val >>> 0;
+  if (parts.length === 3) {
+    const a = parsePart(parts[0]);
+    const b = parsePart(parts[1]);
+    const c = parsePart(parts[2]);
+    if (a !== null && a >= 0 && a <= 255 && b !== null && b >= 0 && b <= 255 && c !== null && c >= 0 && c <= 65535) {
+      return (((a << 8) + b << 16) + c) >>> 0;
+    }
+    return null;
   }
-  // Hex notation (e.g. 0x7f000001)
-  if (/^0x[0-9a-f]+$/i.test(ip)) {
-    const val = Number.parseInt(ip, 16);
-    if (val >= 0 && val <= 0xffffffff) return val >>> 0;
+  if (parts.length === 2) {
+    const a = parsePart(parts[0]);
+    const b = parsePart(parts[1]);
+    if (a !== null && a >= 0 && a <= 255 && b !== null && b >= 0 && b <= 16777215) {
+      return ((a << 24) + b) >>> 0;
+    }
+    return null;
+  }
+  if (parts.length === 1) {
+    const val = parsePart(parts[0]);
+    if (val !== null && val >= 0 && val <= 0xffffffff) return val >>> 0;
   }
   return null;
 }
@@ -131,6 +160,10 @@ export function isForbiddenIpv6(ip: string): { isBlocked: boolean; reason?: stri
   // Unique local fc00::/7 (fc00:: - fdff::)
   if (/^f[cd][0-9a-f]{2}:/i.test(clean)) {
     return { isBlocked: true, reason: 'IPv6 unique local (fc00::/7) is forbidden' };
+  }
+  // Multicast ff00::/8
+  if (/^ff[0-9a-f]{2}:/i.test(clean)) {
+    return { isBlocked: true, reason: 'IPv6 multicast (ff00::/8) is forbidden' };
   }
 
   return { isBlocked: false };
@@ -247,6 +280,14 @@ export async function validateSsrfSafety(
     try {
       const records = await dns.lookup(hostname, { all: true });
       const resolvedIps: string[] = [];
+
+      if (records.length === 0) {
+        return {
+          isSafe: false,
+          hostname,
+          reason: `DNS resolution returned no addresses for '${hostname}'`,
+        };
+      }
 
       for (const record of records) {
         resolvedIps.push(record.address);

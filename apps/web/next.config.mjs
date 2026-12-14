@@ -73,6 +73,14 @@ const nextConfig = {
             value: 'nosniff',
           },
           {
+            key: 'X-Permitted-Cross-Domain-Policies',
+            value: 'none',
+          },
+          {
+            key: 'Cross-Origin-Resource-Policy',
+            value: 'same-site',
+          },
+          {
             key: 'X-Frame-Options',
             value: 'DENY',
           },
@@ -91,7 +99,7 @@ const nextConfig = {
           {
             key: 'Content-Security-Policy',
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.ytimg.com https://*.youtube.com https://*.googlevideo.com https://i.ytimg.com; media-src 'self' blob: data: https://*.googlevideo.com https://*.youtube.com; connect-src 'self' https://*.pages.dev https://*.vercel.app https://*.googlevideo.com https://*.youtube.com https://*.ytimg.com https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.groq.com https://huggingface.co https://*.hf.co https://cdn-lfs.huggingface.co https://cdn.jsdelivr.net https://unpkg.com https://tessdata.projectnaptha.com blob: data: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';",
+              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://static.cloudflareinsights.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.ytimg.com https://*.youtube.com https://*.googlevideo.com https://i.ytimg.com; media-src 'self' blob: data: https://*.googlevideo.com https://*.youtube.com; connect-src 'self' https://*.pages.dev https://*.vercel.app https://*.googlevideo.com https://*.youtube.com https://*.ytimg.com https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.groq.com https://huggingface.co https://*.hf.co https://cdn-lfs.huggingface.co https://cdn.jsdelivr.net https://unpkg.com https://tessdata.projectnaptha.com blob: data: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';",
           },
         ],
       },
@@ -104,7 +112,7 @@ const nextConfig = {
           },
           {
             key: 'Cross-Origin-Embedder-Policy',
-            value: 'require-corp',
+            value: 'credentialless',
           },
         ],
       },
@@ -117,7 +125,7 @@ const nextConfig = {
           },
           {
             key: 'Cross-Origin-Embedder-Policy',
-            value: 'require-corp',
+            value: 'credentialless',
           },
           {
             key: 'Cross-Origin-Resource-Policy',
@@ -132,6 +140,14 @@ const nextConfig = {
       {
         source: '/_next/static/:path*',
         headers: [
+          {
+            key: 'Cross-Origin-Opener-Policy',
+            value: 'same-origin',
+          },
+          {
+            key: 'Cross-Origin-Embedder-Policy',
+            value: 'credentialless',
+          },
           {
             key: 'Cross-Origin-Resource-Policy',
             value: 'cross-origin',
@@ -161,6 +177,32 @@ const nextConfig = {
         ],
       },
       {
+        source: '/visuals/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000',
+          },
+          {
+            key: 'Cross-Origin-Resource-Policy',
+            value: 'cross-origin',
+          },
+        ],
+      },
+      {
+        source: '/film/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000',
+          },
+          {
+            key: 'Accept-Ranges',
+            value: 'bytes',
+          },
+        ],
+      },
+      {
         source: '/vendor/:path*',
         headers: [
           {
@@ -181,20 +223,25 @@ const nextConfig = {
       }
     : {
         async rewrites() {
-          const backendOrigin = process.env.API_INTERNAL_URL?.trim();
-          if (!backendOrigin) {
+          const backendOrigin = process.env.API_INTERNAL_URL?.trim().replace(/\/+$/, '');
+          if (!backendOrigin || backendOrigin.includes('api.muxaro.app')) {
             return [];
           }
-          return [
-            {
-              source: '/api/v1/:path*',
-              destination: `${backendOrigin}/api/v1/:path*`,
-            },
-            {
-              source: '/api/tunnel',
-              destination: `${backendOrigin}/api/tunnel`,
-            },
-          ];
+          return {
+            beforeFiles: [
+              {
+                // Proxy API routes owned by Fastify while preserving Next-only edge endpoints
+                source: '/api/v1/:path((?!social/|media/download|media/mux|security/challenge|openapi$|tools$|mcp$).*)',
+                destination: `${backendOrigin}/api/v1/:path`,
+              },
+              {
+                source: '/api/tunnel',
+                destination: `${backendOrigin}/api/v1/tunnel`,
+              },
+            ],
+            afterFiles: [],
+            fallback: [],
+          };
         },
       }),
 };

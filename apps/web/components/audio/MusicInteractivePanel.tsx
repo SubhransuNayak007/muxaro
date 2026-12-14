@@ -148,6 +148,10 @@ export function MusicInteractivePanel({ mode }: { mode: 'drum-machine' | 'ear-tr
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
     };
   }, []);
 
@@ -223,13 +227,21 @@ export function MusicInteractivePanel({ mode }: { mode: 'drum-machine' | 'ear-tr
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        await audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
       setTunerActive(false);
       setPitchHz(null);
       return;
     }
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     streamRef.current = stream;
-    const ctx = new AudioContext();
+    const ctx = audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+      ? audioCtxRef.current
+      : new AudioContext();
+    audioCtxRef.current = ctx;
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;

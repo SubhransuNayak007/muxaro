@@ -5,6 +5,8 @@ import {
   deriveInitialPlanChecklist,
   evaluateFinalResponseQuality,
   evaluateToolPostcondition,
+  hasVerifiedFileOperationEvidence,
+  requiresVerifiedFileOperation,
   saveHarnessCheckpoint,
   synthesizeReflexionLesson,
   type HarnessPhase,
@@ -43,6 +45,14 @@ export interface ReActLoopResult {
   harnessState: HarnessTelemetrySummary;
 }
 
+interface ReActModelTurnArgs {
+  systemPrompt: string;
+  messages: NormalizedChatMessage[];
+  tools: ChatToolDef[];
+  onToken?: (partial: string) => void;
+  signal?: AbortSignal;
+}
+
 /**
  * Bounded Plan-Execute-Observe-Verify ReAct kernel cleanly decoupled from transport.
  * Works identically across WebGPU, Desktop Ollama/LM Studio, Cloud BYOK SSE, and deterministic tests.
@@ -61,6 +71,7 @@ export async function runBoundedReActLoop(params: {
     messages: NormalizedChatMessage[];
     tools: ChatToolDef[];
     onToken?: (partial: string) => void;
+    signal?: AbortSignal;
   }) => Promise<ReActTurnResponse>;
   executeTool: (
     toolName: string,
@@ -76,9 +87,16 @@ export async function runBoundedReActLoop(params: {
   onStepTrace?: (label: string) => void;
   onHarnessUpdate?: (snapshot: HarnessTelemetrySummary) => void;
   signal?: AbortSignal;
+  /** Hard wall-clock budget for one bounded agent run. */
+  maxRuntimeMs?: number;
+  /** Per-model-turn budget. The parent abort signal still wins immediately. */
+  modelTimeoutMs?: number;
 }): Promise<ReActLoopResult> {
   const maxTurns = Math.min(16, Math.max(1, params.maxTurns || 8));
   const maxErrs = params.maxConsecutiveErrors || 3;
+  const startedAt = Date.now();
+  const maxRuntimeMs = Math.max(10_000, params.maxRuntimeMs ?? 120_000);
+  const modelTimeoutMs = Math.max(2_000, params.modelTimeoutMs ?? 45_000);
   const stream = new AgentEventStream();
   const checkpointId = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -90,6 +108,20 @@ export async function runBoundedReActLoop(params: {
   let phase: HarnessPhase = 'planning';
   let stagnationBlockedCount = 0;
   let refinedOnce = false;
+  let modelTurns = 0;
+  let modelTurnMs = 0;
+  let toolCalls = 0;
+  let toolExecutionMs = 0;
+  let timeoutCount = 0;
+
+  const metrics = () => ({
+    elapsedMs: Math.max(0, Date.now() - startedAt),
+    modelTurns,
+    modelTurnMs,
+    toolCalls,
+    toolExecutionMs,
+    timeoutCount,
+  });
 
   const emitHarness = (nextPhase: HarnessPhase, detail: string) => {
     phase = nextPhase;
@@ -107,6 +139,7 @@ export async function runBoundedReActLoop(params: {
           : 1,
       stagnationBlockedCount,
       checkpointId,
+      metrics: metrics(),
     };
     params.onHarnessUpdate?.(snap);
     return snap;
@@ -132,14 +165,73 @@ export async function runBoundedReActLoop(params: {
       throw new DOMException('Aborted', 'AbortError');
     }
 
+    if (Date.now() - startedAt >= maxRuntimeMs) {
+      const budgetSnap = emitHarness('failed_budget', `Stopped at the ${maxRuntimeMs}ms run budget.`);
+      return {
+        finalText: `Stopped safely after reaching the ${maxRuntimeMs}ms agent-run budget. Review the verified steps and continue when ready.`,
+        reasoningSteps,
+        events: stream.getAll(),
+        tainted: stream.tainted,
+        turnsUsed: turn - 1,
+        engineLabel: lastEngineLabel,
+        harnessState: budgetSnap,
+      };
+    }
+
     emitHarness('executing', `Executing reasoning turn ${turn}/${maxTurns}…`);
     const activeMessages: NormalizedChatMessage[] = [...prior, ...stream.toChatMessages()];
-    const modelRes = await params.modelTurn({
-      systemPrompt: params.systemPrompt,
-      messages: activeMessages,
-      tools: params.tools,
-      onToken: params.onToken,
-    });
+    const turnController = new AbortController();
+    let timedOut = false;
+    const parentAbort = () => turnController.abort(params.signal?.reason);
+    if (params.signal?.aborted) parentAbort();
+    else params.signal?.addEventListener('abort', parentAbort, { once: true });
+    const remainingMs = Math.max(1, maxRuntimeMs - (Date.now() - startedAt));
+    const timeoutMs = Math.min(modelTimeoutMs, remainingMs);
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      turnController.abort();
+    }, timeoutMs);
+    let modelRes: ReActTurnResponse;
+    const modelStartedAt = Date.now();
+    modelTurns += 1;
+    try {
+      modelRes = await params.modelTurn({
+        systemPrompt: params.systemPrompt,
+        messages: activeMessages,
+        tools: params.tools,
+        onToken: params.onToken,
+        signal: turnController.signal,
+      } satisfies ReActModelTurnArgs);
+    } catch (err) {
+      if (params.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (timedOut) timeoutCount += 1;
+      const reason = timedOut
+        ? `Model turn timed out after ${timeoutMs}ms.`
+        : `Model turn failed: ${err instanceof Error ? err.message : String(err)}`;
+      consecutiveErrors += 1;
+      const lesson = `[Harness] ${reason} No completion is claimed; the run remains bounded and retryable.`;
+      reflexionLessons.push(lesson);
+      stream.append({ kind: 'reflexion', toolName: 'model_turn', lesson });
+      stream.append({ kind: 'verification', ok: false, checkName: 'model_turn', detail: reason });
+      params.onStepTrace?.(reason);
+      if (consecutiveErrors >= maxErrs || timedOut) {
+        const failedSnap = emitHarness('failed_budget', reason);
+        return {
+          finalText: `${reason} No unverified result was returned.`,
+          reasoningSteps,
+          events: stream.getAll(),
+          tainted: stream.tainted,
+          turnsUsed: turn,
+          engineLabel: lastEngineLabel,
+          harnessState: failedSnap,
+        };
+      }
+      continue;
+    } finally {
+      clearTimeout(timeoutId);
+      params.signal?.removeEventListener('abort', parentAbort);
+      modelTurnMs += Math.max(0, Date.now() - modelStartedAt);
+    }
 
     if (modelRes.engineLabel) lastEngineLabel = modelRes.engineLabel;
     if (modelRes.reasoning) reasoningSteps.push(modelRes.reasoning);
@@ -153,7 +245,19 @@ export async function runBoundedReActLoop(params: {
         finalText,
         events: stream.getAll(),
         verifications,
+        fileNames: params.fileNames,
       });
+
+      const taskNeedsFileEvidence = requiresVerifiedFileOperation(
+        params.userInput,
+        params.fileNames
+      );
+      const hasSuccessfulToolResult = hasVerifiedFileOperationEvidence({
+        userInput: params.userInput,
+        events: stream.getAll(),
+        verifications,
+      });
+      const taskVerified = !taskNeedsFileEvidence || hasSuccessfulToolResult;
 
       if (!evalGate.passed && !refinedOnce && turn < maxTurns) {
         refinedOnce = true;
@@ -164,18 +268,32 @@ export async function runBoundedReActLoop(params: {
         continue;
       }
 
-      planItems.forEach((p) => {
-        p.done = true;
-      });
+      // A text-only model response is not proof that every planned action ran.
+      // Only close the checklist when the independent final-quality gate passes;
+      // unresolved items remain visible to the user instead of becoming green by
+      // assertion.
+      if (evalGate.passed && taskVerified) {
+        planItems.forEach((p) => {
+          p.done = true;
+        });
+      }
+      const responseText = taskVerified
+        ? finalText
+        : `I couldn't complete this file operation because no tool returned a verified result.\n\n${finalText}`;
       stream.append({ kind: 'plan_update', items: planItems });
-      stream.append({ kind: 'assistant_final', text: finalText });
-      const finalSnap = emitHarness('completed', 'Verification checks completed.');
-      finalSnap.qualityScore = evalGate.score;
+      stream.append({ kind: 'assistant_final', text: responseText });
+      const finalSnap = emitHarness(
+        taskVerified ? 'completed' : 'failed_budget',
+        taskVerified
+          ? 'Verification checks completed.'
+          : 'No successful tool result verified the requested file operation.'
+      );
+      finalSnap.qualityScore = taskVerified ? evalGate.score : 0;
       if (params.sessionId) {
         saveHarnessCheckpoint({
           id: checkpointId,
           sessionId: params.sessionId,
-          phase: 'completed',
+          phase: taskVerified ? 'completed' : 'failed_budget',
           userInput: params.userInput,
           planItems,
           reflexionLessons,
@@ -185,7 +303,7 @@ export async function runBoundedReActLoop(params: {
         });
       }
       return {
-        finalText,
+        finalText: responseText,
         reasoningSteps,
         events: stream.getAll(),
         tainted: stream.tainted,
@@ -196,6 +314,7 @@ export async function runBoundedReActLoop(params: {
     }
 
     for (const call of calls) {
+      toolCalls += 1;
       const approvalReason = params.checkApprovalRequired?.(
         call.name,
         call.arguments || {},
@@ -282,7 +401,9 @@ export async function runBoundedReActLoop(params: {
       stream.append({ kind: 'tool_call', call });
       params.onStepTrace?.(`Running ${call.name}…`);
 
+      const toolStartedAt = Date.now();
       const outcome = await params.executeTool(call.name, call.arguments || {}, stream);
+      toolExecutionMs += Math.max(0, Date.now() - toolStartedAt);
       stream.append({
         kind: 'tool_result',
         callId: call.id,

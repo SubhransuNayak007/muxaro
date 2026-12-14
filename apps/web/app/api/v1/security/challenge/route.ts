@@ -1,20 +1,26 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { proxyToBackend } from '@/lib/backend-proxy';
 
 export const runtime = 'nodejs';
 
 /**
- * Lightweight browser session verification endpoint for web & local dev deployments.
- * Prevents 404 console errors when TurnstileChallenge probes `/api/v1/security/challenge`
- * without an external Fastify backend configured.
+ * Proxies to Fastify backend when API_INTERNAL_URL is set; otherwise serves lightweight session probe
+ * (or requires Turnstile when CLOUDFLARE_TURNSTILE_SECRET_KEY / NEXT_PUBLIC_TURNSTILE_SITE_KEY is configured).
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const proxied = await proxyToBackend(req, 'security/challenge');
+  if (proxied) return proxied;
+  const turnstileEnabled = Boolean(
+    process.env.TURNSTILE_SECRET_KEY?.trim() || process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY?.trim()
+  );
   return NextResponse.json(
     {
       ok: true,
       success: true,
       data: {
-        alreadyVerified: true,
-        captchaToken: 'local-session',
+        alreadyVerified: !turnstileEnabled,
+        turnstileRequired: turnstileEnabled,
+        captchaToken: turnstileEnabled ? undefined : 'local-session',
       },
     },
     { status: 200 }

@@ -35,10 +35,8 @@ export const UNIVERSAL_BATCH_PRESETS: BatchPresetSpec[] = [
     domain: 'image',
     acceptExts: ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp'],
     description: 'Re-encodes cleanly via Canvas (stripping EXIF/GPS) to lightweight WebP.',
-    run: async (file, onProgress) => {
-      onProgress(35);
-      const res = await stripImageExifClean(file, 'webp');
-      onProgress(100);
+    run: async (file, onProgress, signal) => {
+      const res = await stripImageExifClean(file, 'webp', (p) => onProgress(p), signal);
       return new File([res.blob], res.fileName, { type: res.mimeType });
     },
   },
@@ -48,14 +46,17 @@ export const UNIVERSAL_BATCH_PRESETS: BatchPresetSpec[] = [
     domain: 'image',
     acceptExts: ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp'],
     description: 'Scales wide images down to 1600px width while preserving aspect ratio.',
-    run: async (file, onProgress) => {
-      onProgress(35);
-      const res = await resizeAndCropImage(file, {
-        targetWidth: 1600,
-        format: 'jpeg',
-        quality: 0.86,
-      });
-      onProgress(100);
+    run: async (file, onProgress, signal) => {
+      const res = await resizeAndCropImage(
+        file,
+        {
+          targetWidth: 1600,
+          format: 'jpeg',
+          quality: 0.86,
+        },
+        (p) => onProgress(p),
+        signal
+      );
       return new File([res.blob], res.fileName, { type: res.mimeType });
     },
   },
@@ -104,8 +105,10 @@ export const UNIVERSAL_BATCH_PRESETS: BatchPresetSpec[] = [
     domain: 'pdf',
     acceptExts: ['.pdf'],
     description: 'Injects ISO PDF/A-2b XMP conformance metadata cleanly.',
-    run: async (file, onProgress) => {
+    run: async (file, onProgress, signal) => {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       const res = await convertPdfToPdfA(file, '2b', onProgress);
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       return new File([res.blob], res.fileName, { type: res.mimeType });
     },
   },

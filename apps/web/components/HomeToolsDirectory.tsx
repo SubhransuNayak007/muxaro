@@ -14,15 +14,29 @@ import {
 } from 'lucide-react';
 import {
   ALL_STUDIO_TOOLS,
-  CREATOR_TOOLS_CATALOG,
-  PDF_TOOLS_CATALOG,
   type StudioToolMeta,
 } from '@/lib/tools-catalog';
 import { getToolIcon, TOOL_ICON_TONE } from '@/lib/tool-icons';
 import { getRecentToolHrefs, recordRecentTool } from '@/lib/recent-tools';
 import { useWorkspacePrefs } from '@/lib/workspace-prefs';
 
-type DomainTab = 'featured' | 'video' | 'pdf';
+type DomainTab =
+  | 'featured'
+  | 'video'
+  | 'pdf'
+  | 'image'
+  | 'audio'
+  | 'data'
+  | 'dev'
+  | 'design'
+  | 'social'
+  | 'text'
+  | 'calculators'
+  | 'utilities'
+  | 'files'
+  | 'business'
+  | 'security'
+  | 'career';
 
 const FEATURED_HREFS = [
   '/tools/video-compressor',
@@ -36,11 +50,57 @@ const FEATURED_HREFS = [
   '/tools/pdf/verify-signatures',
 ];
 
+const INTENT_TERMS: Partial<Record<DomainTab, string[]>> = {
+  files: ['file', 'archive', 'zip', 'folder', 'duplicate', 'checksum', 'hash', 'metadata', 'rename'],
+  business: ['invoice', 'receipt', 'purchase order', 'quote', 'expense', 'business', 'payroll', 'profit', 'margin', 'tax', 'vat', 'gst', 'loan', 'interest'],
+  security: ['security', 'secure', 'encrypt', 'decrypt', 'password', 'secret', 'crypto', 'redact', 'pii', 'jwt', 'totp', 'hash', 'checksum', 'metadata'],
+  career: ['resume', 'résumé', 'cv', 'career', 'ats', 'cover letter', 'job match'],
+};
+
+const DOMAIN_TABS: Array<{ id: DomainTab; label: string }> = [
+  { id: 'featured', label: 'Featured' },
+  { id: 'video', label: 'Video' },
+  { id: 'pdf', label: 'PDF' },
+  { id: 'image', label: 'Images' },
+  { id: 'audio', label: 'Audio' },
+  { id: 'data', label: 'Data' },
+  { id: 'dev', label: 'Developer' },
+  { id: 'design', label: 'Design' },
+  { id: 'social', label: 'Social' },
+  { id: 'text', label: 'Text' },
+  { id: 'calculators', label: 'Calculators' },
+  { id: 'utilities', label: 'Utilities' },
+  { id: 'files', label: 'Files' },
+  { id: 'business', label: 'Business' },
+  { id: 'security', label: 'Security' },
+  { id: 'career', label: 'Career' },
+];
+
+function toolsForTab(tab: DomainTab): StudioToolMeta[] {
+  if (tab === 'featured') {
+    return FEATURED_HREFS.map((href) => ALL_STUDIO_TOOLS.find((tool) => tool.href === href))
+      .filter((tool): tool is StudioToolMeta => Boolean(tool));
+  }
+  if (tab === 'files' || tab === 'business' || tab === 'security' || tab === 'career') {
+    const terms = INTENT_TERMS[tab] ?? [];
+    return ALL_STUDIO_TOOLS.filter((tool) => {
+      const text = [tool.href, tool.title, tool.description, tool.category, ...tool.keywords].join(' ').toLowerCase();
+      return terms.some((term) => text.includes(term));
+    });
+  }
+  return ALL_STUDIO_TOOLS.filter((tool) => tool.domain === tab);
+}
+
 export default function HomeToolsDirectory() {
   const { prefs, updatePrefs } = useWorkspacePrefs();
   const [tab, setTab] = useState<DomainTab>('featured');
   const [query, setQuery] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(12);
   const [recentHrefs, setRecentHrefs] = useState<string[]>([]);
+  const toolCounts = useMemo(
+    () => new Map(DOMAIN_TABS.map((item) => [item.id, toolsForTab(item.id).length])),
+    []
+  );
 
   useEffect(() => {
     setRecentHrefs(getRecentToolHrefs());
@@ -55,16 +115,7 @@ export default function HomeToolsDirectory() {
 
   const visibleTools = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const basePool =
-      q.length > 0
-        ? ALL_STUDIO_TOOLS
-        : tab === 'video'
-        ? CREATOR_TOOLS_CATALOG
-        : tab === 'pdf'
-        ? PDF_TOOLS_CATALOG.slice(0, 12)
-        : FEATURED_HREFS.map((href) => ALL_STUDIO_TOOLS.find((t) => t.href === href)).filter(
-            (t): t is StudioToolMeta => Boolean(t)
-          );
+    const basePool = q ? ALL_STUDIO_TOOLS : toolsForTab(tab);
 
     if (!q) return basePool;
     return basePool.filter(
@@ -75,6 +126,8 @@ export default function HomeToolsDirectory() {
         t.keywords.some((k) => k.includes(q))
     );
   }, [tab, query]);
+
+  const displayedTools = visibleTools.slice(0, visibleLimit);
 
   return (
     <section
@@ -97,7 +150,7 @@ export default function HomeToolsDirectory() {
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-line bg-surface text-xs text-content-secondary">
             <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
-            <span>Local WASM tools upload 0 bytes</span>
+            <span>Runtime labels shown per tool</span>
           </span>
           <Link
             href="/tools"
@@ -132,29 +185,28 @@ export default function HomeToolsDirectory() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label="Filter homepage tools"
-          className="inline-flex items-center gap-1 p-1 rounded-xl border border-line bg-surface-elevated"
+          aria-label="Browse tools by suite or job"
+          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line bg-surface-elevated p-1 [scrollbar-width:thin]"
         >
-          {[
-            { id: 'featured' as const, label: 'Featured' },
-            { id: 'video' as const, label: `Video (${CREATOR_TOOLS_CATALOG.length})` },
-            { id: 'pdf' as const, label: `PDF (${PDF_TOOLS_CATALOG.length})` },
-          ].map((item) => (
+          {DOMAIN_TABS.map((item) => {
+            const count = item.id === 'featured' ? null : toolCounts.get(item.id);
+            return (
             <button
               key={item.id}
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              onClick={() => { setTab(item.id); setVisibleLimit(12); }}
+              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 tab === item.id
                   ? 'bg-surface text-content font-semibold shadow-sm'
                   : 'text-content-secondary hover:text-content'
               }`}
             >
-              {item.label}
+              {item.label}{count === null ? '' : ` (${count})`}
             </button>
-          ))}
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
@@ -166,7 +218,7 @@ export default function HomeToolsDirectory() {
             <input
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); setVisibleLimit(12); }}
               placeholder={`Search ${ALL_STUDIO_TOOLS.length} tools…`}
               aria-label="Filter tools by keyword"
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-line bg-surface text-xs text-content placeholder:text-content-secondary"
@@ -217,7 +269,7 @@ export default function HomeToolsDirectory() {
         </div>
       ) : prefs.viewMode === 'compact' ? (
         <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-          {visibleTools.map((tool) => {
+          {displayedTools.map((tool) => {
             const Icon = getToolIcon(tool.href);
             const isLocal = tool.tierBadge === 'Local Instant' || tool.domain === 'pdf';
             return (
@@ -257,7 +309,7 @@ export default function HomeToolsDirectory() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {visibleTools.map((tool) => {
+          {displayedTools.map((tool) => {
             const Icon = getToolIcon(tool.href);
             const isLocal = tool.tierBadge === 'Local Instant' || tool.domain === 'pdf';
             return (
@@ -265,7 +317,7 @@ export default function HomeToolsDirectory() {
                 key={tool.href}
                 href={tool.href}
                 onClick={() => recordRecentTool(tool.href)}
-                className="p-5 rounded-2xl liquid-glass spring-bounce flex flex-col justify-between gap-4 group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-line bg-surface/90 p-5 shadow-sm transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -275,7 +327,7 @@ export default function HomeToolsDirectory() {
                       >
                         <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                       </span>
-                      <span className="text-xs font-medium text-content-secondary truncate">
+                      <span className="text-xs font-medium text-content-tertiary truncate">
                         {tool.category}
                       </span>
                     </div>
@@ -308,6 +360,21 @@ export default function HomeToolsDirectory() {
               </Link>
             );
           })}
+        </div>
+      )}
+
+      {visibleTools.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <p className="text-xs text-content-secondary">Showing {Math.min(displayedTools.length, visibleTools.length)} of {visibleTools.length} tools</p>
+          {displayedTools.length < visibleTools.length && (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((limit) => Math.min(limit + 12, visibleTools.length))}
+              className="rounded-xl border border-line bg-surface px-4 py-2 text-xs font-semibold text-content transition-colors hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              Show 12 more tools
+            </button>
+          )}
         </div>
       )}
 

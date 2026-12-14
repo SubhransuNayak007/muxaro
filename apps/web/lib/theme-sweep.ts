@@ -36,9 +36,9 @@ export function applyThemeDom(nextDark: boolean): void {
 }
 
 /**
- * Trigger a locked-120fps GPU-composited radial theme wipe using the native
- * View Transition API (`clip-path: circle()`), completely avoiding heavy DOM
- * snapshots or continuous WebGL shaders during light <-> dark flips.
+ * Trigger a compositor-friendly radial theme wipe using the native View
+ * Transition API (`clip-path: circle()`) where supported. The browser controls
+ * the actual frame rate; reduced-motion and lightweight modes skip the wipe.
  */
 export function applyThemeWithSweep(
   nextDark: boolean,

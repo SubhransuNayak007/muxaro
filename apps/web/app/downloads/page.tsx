@@ -191,8 +191,8 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
         <span
           className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
             expired
-              ? 'bg-slate-100 dark:bg-slate-800 text-slate-400'
-              : 'bg-[var(--muxaro-tag-pill-bg)] text-[var(--muxaro-indigo)]'
+              ? 'bg-surface-elevated text-content-tertiary'
+              : 'bg-brand/10 text-brand'
           }`}
         >
           {item.type === 'video' ? (
@@ -207,14 +207,11 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
           <h3 className="text-sm font-bold text-[var(--muxaro-text-primary)] truncate">
             {item.title}
           </h3>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muxaro-text-secondary)]">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-content-secondary">
             <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-elevated border border-line text-[11px]">
               {item.format.toUpperCase()}
             </span>
-            <span>•</span>
             <span>{formatFileSizeBytes(item.fileSize)}</span>
-            <span>•</span>
-            <span className="font-mono text-slate-400 text-[11px]">{item.jobId}</span>
           </div>
         </div>
       </div>
@@ -224,14 +221,14 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
         <div
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold tabular-nums ${
             expired
-              ? 'bg-red-500/10 text-red-600'
+              ? 'bg-error-bg text-error'
               : countdown.urgency === 'danger'
-              ? 'bg-red-500/15 text-red-600 animate-pulse'
+              ? 'bg-error-bg text-error'
               : countdown.urgency === 'warning'
-              ? 'bg-amber-500/15 text-amber-600'
-              : 'bg-emerald-500/15 text-emerald-600'
+              ? 'bg-warning-bg text-warning'
+              : 'bg-success-bg text-success'
           }`}
-          title="Time remaining before temporary file is securely erased"
+          title="Time remaining before temporary file is deleted"
         >
           <Clock className="w-3.5 h-3.5" />
           <span className="tabular-nums">{countdown.text}</span>
@@ -260,7 +257,7 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
               type="button"
               disabled
               aria-disabled="true"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 text-xs font-bold opacity-50 cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-elevated text-content-tertiary text-xs font-semibold opacity-50 cursor-not-allowed"
               style={{ pointerEvents: 'none' }}
               title="File has expired"
             >
@@ -271,11 +268,11 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
             <button
               type="button"
               onClick={() => onReanalyze(item)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--muxaro-indigo)]/40 text-xs font-semibold text-[var(--muxaro-indigo)] hover:bg-[var(--muxaro-indigo)]/8 transition-colors duration-150"
-              title="Re-analyze the original source URL"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand/40 text-xs font-semibold text-brand hover:bg-brand/10 transition-colors duration-150"
+              title="Try opening the original link again"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Re-analyze</span>
+              <span>Try again</span>
             </button>
           </>
         ) : (
@@ -303,7 +300,7 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
               href={item.downloadUrl}
               download
               onClick={() => onDownloadClick(item.jobId)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--muxaro-indigo)] text-white text-xs font-bold hover:opacity-95 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand text-brand-fg text-xs font-semibold hover:bg-brand-hover transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download</span>
@@ -314,8 +311,8 @@ const DownloadItemRow = React.memo(function DownloadItemRow({
         <button
           type="button"
           onClick={() => onDeleteNow(item.jobId)}
-          className="p-2 rounded-xl border border-red-500/20 text-red-500 hover:bg-red-500/10 transition-colors duration-150"
-          title="Instant Delete Now (Purges cloud storage immediately)"
+          className="p-2 rounded-xl border border-error/25 text-error hover:bg-error-bg transition-colors duration-150"
+          title="Delete file right now"
         >
           <Trash2 className="w-4 h-4" />
         </button>
@@ -618,206 +615,197 @@ export default function DownloadsPage() {
   };
 
   return (
-    <div className="w-full max-w-[1240px] mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
-      {/* Desktop & Android Release Verification Section */}
-      <section
-        aria-labelledby="companion-releases-heading"
-        className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4"
-      >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h2
-              id="companion-releases-heading"
-              className="text-lg sm:text-xl font-display font-semibold text-content tracking-[-0.02em]"
-            >
-              Desktop &amp; Android Companion Apps
-            </h2>
-            <p className="text-xs sm:text-sm text-content-secondary max-w-2xl">
-              Process files over 500 MB without browser 2 GB RAM caps. All public binaries, release tags, and checksums are distributed strictly through GitHub Releases so builds remain inspectable.
+    <div className="w-full min-h-[100dvh] bg-main">
+      {/* Unified Top Editorial Header */}
+      <section className="muxaro-hero-surface border-b border-line">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <h1 className="text-3xl sm:text-4xl font-serif font-normal leading-[1.08] tracking-[-0.035em] text-content">
+              Downloads &amp; Apps
+            </h1>
+            <p className="text-xs sm:text-sm text-content-secondary">
+              Temporary downloads stay available for 60 minutes, or install our free desktop and Android apps.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <a
-              href="https://github.com/SubhransuNayak007/muxaro/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand text-brand-fg text-xs font-semibold hover:bg-brand-hover transition-colors"
-            >
-              <span>GitHub Releases</span>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
-            <Link
-              href="/docs/security"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-line bg-surface-elevated text-xs font-semibold text-content hover:border-line-hover transition-colors"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-              <span>Security &amp; CSP</span>
-            </Link>
-          </div>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="p-3.5 rounded-xl border border-line bg-surface-elevated space-y-1.5">
-            <div className="flex items-center justify-between font-semibold text-content">
-              <span>Windows x64 &amp; Android Builds</span>
-              <span className="font-mono text-[11px] text-content-secondary">GitHub Source &amp; Releases</span>
-            </div>
-            <p className="text-content-secondary leading-relaxed">
-              Release artifacts ship with per-build <code className="font-mono">SHA256SUMS.txt</code> in the release notes. Windows &amp; Android packages are self-signed/unsigned unless otherwise noted in the release tag.
-            </p>
-            <div className="font-mono text-[11px] text-content-secondary pt-1">
-              Verify locally: <code className="text-content">certutil -hashfile muxaro-setup.exe SHA256</code>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl border border-line bg-surface-elevated space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-content">Offline Binary SHA-256 Verifier</span>
-              <label className="px-2.5 py-1 rounded-lg border border-line bg-surface hover:border-brand text-[11px] font-semibold text-content cursor-pointer">
-                <input
-                  type="file"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleComputeLocalSha256(f);
-                    e.target.value = '';
-                  }}
-                />
-                {hashingFile ? 'Hashing…' : 'Check Local File'}
-              </label>
-            </div>
-            {verifiedHash ? (
-              <div className="font-mono text-[11px] space-y-0.5 break-all">
-                <div className="text-content font-medium">{verifiedHash.name} ({formatFileSize(verifiedHash.bytes)})</div>
-                <div className="text-success select-all">{verifiedHash.sha256}</div>
-              </div>
-            ) : (
-              <p className="text-content-secondary leading-relaxed">
-                Drop or select a downloaded <code className="font-mono">.exe</code> or <code className="font-mono">.apk</code> to compute its real SHA-256 digest in browser memory before installing.
-              </p>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={loadHistory}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-line bg-surface text-xs font-semibold text-content hover:border-line-hover transition-colors self-start md:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
         </div>
       </section>
 
-      {/* Header & 60m Retention Notice */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-line pb-5">
-        <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-[-0.03em] text-content">
-            Downloads &amp; Session History
-          </h1>
-          <p className="text-xs sm:text-sm text-content-secondary">
-            60-minute temporary retention. Files purge automatically on expiry.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={loadHistory}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-line bg-surface text-xs font-semibold text-content hover:border-line-hover transition-colors self-start md:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
-          <span>Sync session</span>
-        </button>
-      </div>
-
-      {/* Retention Guarantee Card */}
-      <div className="p-4 rounded-2xl border border-line bg-surface flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3 text-xs text-content-secondary">
-          <ShieldCheck className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-          <span>
-            <strong className="font-semibold text-content">Temporary encrypted retention:</strong> Converted outputs clear automatically after 60 minutes.
-          </span>
-        </div>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline shrink-0"
-        >
-          <span>Open studio</span>
-          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-        </Link>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Type Tabs (Fast iOS Segmented Pill) */}
-        <div
-          role="tablist"
-          aria-label="Filter downloads by type"
-          className="inline-flex items-center gap-1 p-1 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08]"
-        >
-          {(
-            [
-              { id: 'all', label: 'All Files' },
-              { id: 'video', label: 'Videos' },
-              { id: 'audio', label: 'Audio' },
-              { id: 'archive', label: 'ZIP Archives' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={filterType === t.id}
-              onClick={() => setFilterType(t.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors duration-150 ${
-                filterType === t.id
-                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
-                  : 'text-content-secondary hover:text-content'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Search Input */}
-        <div className="relative min-w-[240px]">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--muxaro-text-tertiary)]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search filenames or IDs…"
-            className="w-full pl-9 pr-4 py-2 rounded-xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] text-xs text-[var(--muxaro-text-primary)] focus:border-[var(--muxaro-border-focus)] focus-visible:outline-none"
-          />
-        </div>
-      </div>
-
-      {/* Downloads List */}
-      {filteredItems.length === 0 ? (
-        <div className="muxaro-card p-12 text-center rounded-2xl border border-[var(--muxaro-border)] bg-[var(--muxaro-bg-surface)] space-y-4">
-          <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
-          <div className="space-y-1">
-            <h3 className="text-[1rem] leading-6 font-bold text-[var(--muxaro-text-primary)]">
-              No recent downloads found
-            </h3>
-            <p className="text-xs text-[var(--muxaro-text-secondary)]">
-              Files you convert or extract will appear here with live 60-minute expiration timers.
-            </p>
-          </div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--muxaro-indigo)] text-white text-xs font-semibold hover:opacity-95"
+      <div className="w-full max-w-[1240px] mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* Filter and Search Bar */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Filter downloads by type"
+            className="inline-flex items-center gap-1 p-1 rounded-2xl bg-surface-elevated border border-line"
           >
-            Start a Conversion
-          </Link>
-        </div>
-      ) : (
-        <div className="divide-y divide-[var(--muxaro-border-subtle)] border border-[var(--muxaro-border)] rounded-2xl overflow-hidden bg-[var(--muxaro-bg-surface)] shadow-[var(--muxaro-shadow-card)]">
-          {filteredItems.map((item) => (
-            <DownloadItemRow
-              key={item.id}
-              item={item}
-              isCopied={copiedId === item.id}
-              onCopyLink={handleCopyLink}
-              onDownloadClick={() => {}}
-              onReanalyze={handleReanalyze}
-              onDeleteNow={handleDeleteNow}
+            {(
+              [
+                { id: 'all', label: 'All Files' },
+                { id: 'video', label: 'Videos' },
+                { id: 'audio', label: 'Audio' },
+                { id: 'archive', label: 'ZIP Archives' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={filterType === t.id}
+                onClick={() => setFilterType(t.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors duration-150 ${
+                  filterType === t.id
+                    ? 'bg-surface text-content shadow-sm border border-line'
+                    : 'text-content-secondary hover:text-content'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative min-w-[240px]">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-content-tertiary" aria-hidden="true" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search your files…"
+              aria-label="Search downloaded files"
+              className="w-full pl-9 pr-4 py-2 rounded-xl border border-line bg-surface text-xs text-content focus:border-line-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             />
-          ))}
+          </div>
         </div>
-      )}
+
+        {/* Downloads List */}
+        {filteredItems.length === 0 ? (
+          <div className="p-8 sm:p-10 text-center rounded-2xl border border-line bg-surface space-y-4">
+            <Clock className="w-8 h-8 mx-auto text-content-tertiary" aria-hidden="true" />
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-content">
+                No recent online downloads yet
+              </h2>
+              <p className="text-xs sm:text-sm text-content-secondary max-w-md mx-auto">
+                Files saved right on your device download immediately. Large online conversions appear here for 60 minutes before clearing automatically.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <Link
+                href="/tools/pdf/compress"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"
+              >
+                <span>Compress a PDF</span>
+              </Link>
+              <Link
+                href="/tools/video-compressor"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-line bg-main hover:border-line-hover text-content text-xs font-semibold transition-colors"
+              >
+                <span>Shrink a video</span>
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="divide-y divide-line-subtle border border-line rounded-2xl overflow-hidden bg-surface">
+            {filteredItems.map((item) => (
+              <DownloadItemRow
+                key={item.id}
+                item={item}
+                isCopied={copiedId === item.id}
+                onCopyLink={handleCopyLink}
+                onDownloadClick={() => {}}
+                onReanalyze={handleReanalyze}
+                onDeleteNow={handleDeleteNow}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Free Desktop & Android Apps */}
+        <section
+          aria-labelledby="companion-releases-heading"
+          className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2
+                id="companion-releases-heading"
+                className="text-lg sm:text-xl font-display font-semibold text-content tracking-[-0.02em]"
+              >
+                Free Windows &amp; Android Apps
+              </h2>
+              <p className="text-xs sm:text-sm text-content-secondary max-w-2xl">
+                Working with huge videos over 500 MB or folders of files? Install the free desktop or mobile app for faster native speed.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href="https://github.com/SubhransuNayak007/muxaro/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand text-brand-fg text-xs font-semibold hover:bg-brand-hover transition-colors"
+              >
+                <span>Download Latest Release</span>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+              <Link
+                href="/docs/security"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-line bg-surface-elevated text-xs font-semibold text-content hover:border-line-hover transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                <span>How privacy works</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="p-4 rounded-xl border border-line bg-surface-elevated space-y-1.5">
+              <div className="flex items-center justify-between font-semibold text-content">
+                <span>Windows &amp; Android Installers</span>
+                <span className="text-[11px] text-content-secondary">Open GitHub Releases</span>
+              </div>
+              <p className="text-content-secondary leading-relaxed">
+                Every release includes verification checksums (<code className="font-mono">SHA256SUMS.txt</code>) so you can confirm the installer is authentic.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl border border-line bg-surface-elevated space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-content">Verify Installer Checksum</span>
+                <label className="px-2.5 py-1 rounded-lg border border-line bg-surface hover:border-brand text-[11px] font-semibold text-content cursor-pointer">
+                  <input
+                    type="file"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleComputeLocalSha256(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  {hashingFile ? 'Checking…' : 'Check file'}
+                </label>
+              </div>
+              {verifiedHash ? (
+                <div className="font-mono text-[11px] space-y-0.5 break-all">
+                  <div className="text-content font-medium">{verifiedHash.name} ({formatFileSize(verifiedHash.bytes)})</div>
+                  <div className="text-success select-all">{verifiedHash.sha256}</div>
+                </div>
+              ) : (
+                <p className="text-content-secondary leading-relaxed">
+                  Select a downloaded <code className="font-mono">.exe</code> or <code className="font-mono">.apk</code> to verify its fingerprint right in your browser before installing.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

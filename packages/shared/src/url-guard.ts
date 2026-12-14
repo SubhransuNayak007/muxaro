@@ -155,17 +155,7 @@ const FORBIDDEN_HOST_SUFFIXES = [
 export function isForbiddenHostname(hostname: string): { isForbidden: boolean; reason?: string } {
   const host = hostname.toLowerCase().trim();
 
-  if (FORBIDDEN_EXACT_HOSTNAMES.has(host)) {
-    return { isForbidden: true, reason: `Hostname "${host}" is an internal forbidden name` };
-  }
-
-  for (const suffix of FORBIDDEN_HOST_SUFFIXES) {
-    if (host.endsWith(suffix)) {
-      return { isForbidden: true, reason: `Domain suffix "${suffix}" indicates an internal private network` };
-    }
-  }
-
-  // Check if hostname is an IP string directly
+  // Check if hostname is an IP string directly first so 127.0.0.1 / 0.0.0.0 report semantic CIDR reasons
   const ipv4Num = ipv4ToNumber(host);
   if (ipv4Num !== null) {
     const res = isForbiddenIpv4(ipv4Num);
@@ -175,6 +165,16 @@ export function isForbiddenHostname(hostname: string): { isForbidden: boolean; r
   if (host.includes(':')) {
     const res = isForbiddenIpv6(host);
     if (res.isForbidden) return res;
+  }
+
+  if (FORBIDDEN_EXACT_HOSTNAMES.has(host)) {
+    return { isForbidden: true, reason: `Hostname "${host}" is an internal forbidden name` };
+  }
+
+  for (const suffix of FORBIDDEN_HOST_SUFFIXES) {
+    if (host.endsWith(suffix)) {
+      return { isForbidden: true, reason: `Domain suffix "${suffix}" indicates an internal private network` };
+    }
   }
 
   return { isForbidden: false };
@@ -302,45 +302,91 @@ export async function validateUrlSafety(
     try {
       const resolvedIps: string[] = [];
 
-      // Resolve IPv4 (A)
+      // Prefer OS getaddrinfo lookup (honors OS DNS, IPv6/IPv4, and catches /etc/hosts overrides)
       try {
-        const ipv4Addresses = await dns.resolve4(hostname);
-        for (const ip of ipv4Addresses) {
-          resolvedIps.push(ip);
-          const num = ipv4ToNumber(ip);
-          if (num !== null) {
-            const check = isForbiddenIpv4(num);
+        const records = await dns.lookup(hostname, { all: true });
+        for (const rec of records) {
+          resolvedIps.push(rec.address);
+          if (rec.family === 4) {
+            const num = ipv4ToNumber(rec.address);
+            if (num !== null) {
+              const check = isForbiddenIpv4(num);
+              if (check.isForbidden) {
+                return {
+                  safe: false,
+                  reason: `Hostname "${hostname}" resolved to forbidden IPv4 ${rec.address}: ${check.reason}`,
+                  hostname,
+                  resolvedIps,
+                };
+              }
+            }
+          } else if (rec.family === 6) {
+            const check = isForbiddenIpv6(rec.address);
             if (check.isForbidden) {
               return {
                 safe: false,
-                reason: `Hostname "${hostname}" resolved to forbidden IPv4 ${ip}: ${check.reason}`,
+                reason: `Hostname "${hostname}" resolved to forbidden IPv6 ${rec.address}: ${check.reason}`,
                 hostname,
                 resolvedIps,
               };
             }
           }
         }
-      } catch (err: unknown) {
-        // If no A record, might have AAAA
+      } catch {
+        // Fallback to c-ares resolve4/resolve6 if lookup unavailable
       }
 
-      // Resolve IPv6 (AAAA)
-      try {
-        const ipv6Addresses = await dns.resolve6(hostname);
-        for (const ip of ipv6Addresses) {
-          resolvedIps.push(ip);
-          const check = isForbiddenIpv6(ip);
-          if (check.isForbidden) {
-            return {
-              safe: false,
-              reason: `Hostname "${hostname}" resolved to forbidden IPv6 ${ip}: ${check.reason}`,
-              hostname,
-              resolvedIps,
-            };
+      // Resolve IPv4 (A)
+      if (resolvedIps.length === 0) {
+        try {
+          const ipv4Addresses = await dns.resolve4(hostname);
+          for (const ip of ipv4Addresses) {
+            resolvedIps.push(ip);
+            const num = ipv4ToNumber(ip);
+            if (num !== null) {
+              const check = isForbiddenIpv4(num);
+              if (check.isForbidden) {
+                return {
+                  safe: false,
+                  reason: `Hostname "${hostname}" resolved to forbidden IPv4 ${ip}: ${check.reason}`,
+                  hostname,
+                  resolvedIps,
+                };
+              }
+            }
           }
+        } catch {
+          // If no A record, might have AAAA
         }
-      } catch (err: unknown) {
-        // No AAAA record
+
+        // Resolve IPv6 (AAAA)
+        try {
+          const ipv6Addresses = await dns.resolve6(hostname);
+          for (const ip of ipv6Addresses) {
+            resolvedIps.push(ip);
+            const check = isForbiddenIpv6(ip);
+            if (check.isForbidden) {
+              return {
+                safe: false,
+                reason: `Hostname "${hostname}" resolved to forbidden IPv6 ${ip}: ${check.reason}`,
+                hostname,
+                resolvedIps,
+              };
+            }
+          }
+        } catch {
+          // No AAAA record
+        }
+      }
+
+      // Fail closed if hostname is not an IP literal and DNS resolution yielded no addresses
+      const isDirectIp = ipv4ToNumber(hostname) !== null || hostname.includes(':');
+      if (!isDirectIp && resolvedIps.length === 0) {
+        return {
+          safe: false,
+          reason: `Could not resolve hostname "${hostname}" during SSRF verification`,
+          hostname,
+        };
       }
 
       return {

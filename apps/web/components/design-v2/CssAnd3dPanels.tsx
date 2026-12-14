@@ -191,7 +191,7 @@ export function CssMicroGeneratorPanel({ mode }: { mode: string }) {
           )}
           {mode === 'bezier' && (
             <div className="w-full space-y-3">
-              <svg viewBox="0 0 120 120" className="w-36 h-36 mx-auto rounded-xl border border-line bg-base p-2">
+              <svg aria-hidden="true" viewBox="0 0 120 120" className="w-36 h-36 mx-auto rounded-xl border border-line bg-base p-2">
                 <line x1="10" y1="110" x2="110" y2="10" stroke="currentColor" strokeOpacity="0.2" strokeDasharray="3 3" />
                 <path
                   d={`M 10 110 C ${10 + x1 * 100} ${110 - y1 * 100}, ${10 + x2 * 100} ${110 - y2 * 100}, 110 10`}
@@ -249,8 +249,8 @@ export function CssMicroGeneratorPanel({ mode }: { mode: string }) {
                 className="inline-flex items-center transition-colors"
                 style={
                   mode === 'switch'
-                    ? { width: 48, height: 26, borderRadius: 999, background: checkedDemo ? accent : '#94a3b8', padding: 3 }
-                    : { width: 22, height: 22, borderRadius: 6, border: `2px solid ${accent}`, background: checkedDemo ? accent : 'transparent', color: '#fff', justifyContent: 'center' }
+                    ? { width: 48, height: 26, borderRadius: 999, background: checkedDemo ? accent : 'var(--muxaro-text-tertiary)', padding: 3 }
+                    : { width: 22, height: 22, borderRadius: 6, border: `2px solid ${accent}`, background: checkedDemo ? accent : 'transparent', color: 'var(--muxaro-btn-fg)', justifyContent: 'center' }
                 }
               >
                 {mode === 'switch' ? (
@@ -265,7 +265,7 @@ export function CssMicroGeneratorPanel({ mode }: { mode: string }) {
           {mode === 'glitch' && (
             <span
               className="text-3xl font-black tracking-tight"
-              style={{ color: accent, textShadow: '2px 0 #ef4444, -2px 0 #06b6d4' }}
+              style={{ color: accent, textShadow: '2px 0 var(--muxaro-error), -2px 0 var(--muxaro-cyan)' }}
             >
               {glitchText}
             </span>
@@ -630,7 +630,7 @@ export function ThreeDPrintingPanel({ mode }: { mode: string }) {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-            <div className="rounded-xl overflow-hidden border border-line bg-[#0d1117]">
+            <div className="rounded-xl overflow-hidden border border-line bg-cinema">
               <canvas
                 ref={stlCanvasRef}
                 width={520}

@@ -4,122 +4,450 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Camera,
   CheckCircle2,
   Film,
   Minimize2,
   Monitor,
+  Redo2,
   Scissors,
   Sparkles,
   Subtitles,
+  Undo2,
   UploadCloud,
+  Wand2,
 } from 'lucide-react';
 import { ArtifactResultCard, BottomSheet, ExecutionTimeline, TopBar } from '@/components/ds';
 import { AdaptiveGlassButton } from '@/components/glass/AdaptiveGlass';
-import { createStandaloneAudioBuffer, decodeAudioFile } from '@/lib/audio/audio-engine';
+import {
+  createStandaloneAudioBuffer,
+  decodeAudioFile,
+  detectAudioSilenceRegions,
+} from '@/lib/audio/audio-engine';
+import { executeUnifiedModelTurn, getSavedAiMode } from '@/lib/ai/model-router';
 import { getBrowserOfflineWhisper } from '@/lib/ai/speech-engine';
 import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
-import { probeLocalMediaDurationSec } from '@/lib/tier1-local';
-import { sanitizeFilenameStem } from '@/lib/pdf/errors';
-import { useOpenedArtifact } from '@/lib/opened-artifact';
-import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
+import { removeBackgroundOp } from '@/lib/image/image-worker-ops';
 import { saveOrShareArtifact } from '@/lib/native-bridge';
-import VideoPreviewStage from './VideoPreviewStage';
-import MagneticTimeline from './MagneticTimeline';
+import { useOpenedArtifact } from '@/lib/opened-artifact';
+import { sanitizeFilenameStem } from '@/lib/pdf/errors';
+import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
+import { parseSubtitlesToCues, probeLocalMediaDurationSec } from '@/lib/tier1-local';
+import { probeVideoFileHasAudio } from '@/lib/video/speaker-coach';
+import {
+  computeTimelineDurationSec,
+  DEFAULT_TIMELINE_TRACKS,
+  ensureTimelinePlacements,
+  getClipDurationSec,
+  moveClipOnTimeline,
+  razorSplitClipAtTime,
+  rippleCloseTrackGaps,
+  trimClipEdgeOnTimeline,
+} from '@/lib/video/timeline-math';
+import {
+  buildKeepSpansFromSilences,
+  buildStructuredFallbackScript,
+  buildVideoStudioFfmpegArgs,
+  computeAudioWaveformBars,
+  computeViralHighlights,
+  DEFAULT_BRAND_KIT,
+  loadBrandKit,
+  mapCaptionYExpr,
+  parseAiEditPrompt,
+  probeHardwareExportCapabilities,
+  renderMotionGraphicCardWebm,
+  renderOverlayCanvasPng,
+  resolveStickerBadgeText,
+  saveBrandKit,
+  stripFillerPhrases,
+  synthesizeRoyaltyFreeWav,
+} from '@/lib/video/video-studio-engine';
+import MagneticTimeline, { type TimelineToolMode } from './MagneticTimeline';
+import ProjectMediaBin from './ProjectMediaBin';
+import StudioRecorderModal from './StudioRecorderModal';
+import { STUDIO_TOOL_TABS } from './VideoBottomToolbar';
 import VideoBottomToolbar from './VideoBottomToolbar';
-import TranscriptEditPane from './TranscriptEditPane';
+import VideoPreviewStage from './VideoPreviewStage';
+import VideoStudioPanelDeck from './VideoStudioPanelDeck';
 import type {
+  AspectFitMode,
   AspectGuide,
+  AudioEqPreset,
+  AudioTrackLayer,
+  BrandKitConfig,
+  CaptionPosition,
+  CaptionStylePreset,
+  ChromaKeyConfig,
+  ColorAdjustments,
+  CropMarginsPct,
+  HardwareCodecCapability,
+  MediaSourceAsset,
+  MotionCardTemplate,
+  PipOverlayLayer,
+  StickerBadgeKind,
   TimelineClip,
+  TimelineTrack,
   TranscriptSegment,
+  VideoExportFormat,
   VideoRenderResult,
+  VideoResolutionTier,
   VideoToolPanel,
+  ViralHighlightCandidate,
 } from './types';
-
-async function renderBannerPng(text: string): Promise<Blob> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1280;
-  canvas.height = 140;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = 'rgba(11, 12, 15, 0.82)';
-    ctx.beginPath();
-    ctx.roundRect(40, 20, 1200, 96, 18);
-    ctx.fill();
-    ctx.font = 'bold 38px sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text.slice(0, 64), 640, 68);
-  }
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Overlay canvas export failed'))), 'image/png');
-  });
-}
 
 const VIDEO_WORKFLOW_PILLS = [
   { href: '/tools/video-trimmer', label: 'Quick Trim', icon: Scissors },
-  { href: '/tools/video-compressor', label: 'Shrink 10/16 MB', icon: Minimize2 },
+  { href: '/tools/video-compressor', label: 'Compress Video', icon: Minimize2 },
   { href: '/tools/subtitle-burner', label: 'Burn Subtitles', icon: Subtitles },
-  { href: '/tools/video-silence-remover', label: 'Remove Silence', icon: Sparkles },
-  { href: '/tools/screen-recorder', label: 'Screen Record', icon: Monitor },
+  { href: '/tools/video-silence-remover', label: 'Silence Remover', icon: Sparkles },
+  { href: '/tools/screen-recorder', label: 'Screen Recorder', icon: Monitor },
+  { href: '/tools/video-to-gif', label: 'Video to GIF', icon: Film },
 ] as const;
+
+async function resampleTo16kMono(audioBuf: AudioBuffer): Promise<Float32Array> {
+  const off = new OfflineAudioContext(1, Math.max(1, Math.floor(audioBuf.duration * 16000)), 16000);
+  const mono = createStandaloneAudioBuffer(1, audioBuf.length, audioBuf.sampleRate);
+  const dst = mono.getChannelData(0);
+  const srcChan = audioBuf.getChannelData(0);
+  for (let s = 0; s < audioBuf.length; s += 1) dst[s] = srcChan[s];
+  const src = off.createBufferSource();
+  src.buffer = mono;
+  src.connect(off.destination);
+  src.start(0);
+  const resampled = await off.startRendering();
+  return resampled.getChannelData(0);
+}
+
+async function runStudioAiPrompt(systemPrompt: string, userPrompt: string): Promise<string> {
+  const res = await executeUnifiedModelTurn({
+    mode: getSavedAiMode(),
+    systemPrompt,
+    messages: [{ role: 'user', content: userPrompt }],
+    tools: [],
+  });
+  return res.text?.trim() || '';
+}
+
+async function dataUrlToPngBlob(dataUrl: string): Promise<Blob | null> {
+  try {
+    const res = await fetch(dataUrl);
+    return await res.blob();
+  } catch {
+    return null;
+  }
+}
 
 export default function VideoStudioShell() {
   const { artifact, setArtifactFromFile } = useOpenedArtifact();
   const videoRef = useRef<HTMLVideoElement>(null);
   const videoPickerRef = useRef<HTMLInputElement>(null);
+  const activeUrlsRef = useRef<string[]>([]);
 
-  const [file, setFile] = useState<File | null>(null);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [durationSec, setDurationSec] = useState(0);
+  // Premiere Multi-Track Media Bin & History
+  const [sources, setSources] = useState<MediaSourceAsset[]>([]);
+  const [sourceAudioFlags, setSourceAudioFlags] = useState<Record<string, boolean>>({});
+  const [tracks, setTracks] = useState<TimelineTrack[]>(DEFAULT_TIMELINE_TRACKS);
+  const [clips, setClips] = useState<TimelineClip[]>([]);
+  const [clipUndoStack, setClipUndoStack] = useState<TimelineClip[][]>([]);
+  const [clipRedoStack, setClipRedoStack] = useState<TimelineClip[][]>([]);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
 
-  const [clips, setClips] = useState<TimelineClip[]>([]);
-  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
-  const [activePanel, setActivePanel] = useState<VideoToolPanel>('trim');
+  // Premiere Timeline Mode
+  const [toolMode, setToolMode] = useState<TimelineToolMode>('select');
+  const [snapEnabled, setSnapEnabled] = useState(true);
 
+  // Studio Inspector Active Panel
+  const [activePanel, setActivePanel] = useState<VideoToolPanel>('agent');
+  const [recorderOpen, setRecorderOpen] = useState(false);
+
+  // Transform, Crop, Speed & Ratio
+  const [aspectGuide, setAspectGuide] = useState<AspectGuide>('original');
+  const [aspectFitMode, setAspectFitMode] = useState<AspectFitMode>('crop');
+  const [cropMargins, setCropMargins] = useState<CropMarginsPct>({ top: 0, bottom: 0, left: 0, right: 0 });
+  const [rotateDeg, setRotateDeg] = useState(0);
+  const [flipH, setFlipH] = useState(false);
+  const [flipV, setFlipV] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
+  const [reverseClip, setReverseClip] = useState(false);
+  const [targetFps, setTargetFps] = useState<0 | 24 | 30 | 60>(0);
+
+  // Color & Chroma Key FX
+  const [color, setColor] = useState<ColorAdjustments>({
+    preset: 'none',
+    brightness: 0,
+    contrast: 1,
+    saturation: 1,
+    fadeSec: 0,
+  });
+  const [chromaKey, setChromaKey] = useState<ChromaKeyConfig>({
+    enabled: false,
+    hexColor: '#00FF00',
+    similarity: 0.2,
+    blend: 0.08,
+  });
+
+  // Graphics, PiP, Brand Kit
   const [overlayText, setOverlayText] = useState('');
+  const [stickerBadge, setStickerBadge] = useState<StickerBadgeKind>('none');
+  const [progressBarEnabled, setProgressBarEnabled] = useState(false);
+  const [visualizerEnabled, setVisualizerEnabled] = useState(false);
+  const [pipLayer, setPipLayer] = useState<PipOverlayLayer | null>(null);
+  const [bgRemoveBusy, setBgRemoveBusy] = useState(false);
+  const [brandKit, setBrandKit] = useState<BrandKitConfig>(DEFAULT_BRAND_KIT);
+
+  // Audio, Silence & Waveform
   const [muteAudio, setMuteAudio] = useState(false);
   const [audioGain, setAudioGain] = useState(1.0);
-  const [aspectGuide, setAspectGuide] = useState<AspectGuide>('original');
-  const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
+  const [cleanAudio, setCleanAudio] = useState(false);
+  const [eqPreset, setEqPreset] = useState<AudioEqPreset>('flat');
+  const [motionCardBusy, setMotionCardBusy] = useState(false);
+  const [hardwareCaps, setHardwareCaps] = useState<HardwareCodecCapability | null>(null);
+  const [audioLayers, setAudioLayers] = useState<AudioTrackLayer[]>([]);
+  const [synthBusy, setSynthBusy] = useState(false);
+  const [waveformBars, setWaveformBars] = useState<number[]>([]);
+  const [decodedAudioBuffer, setDecodedAudioBuffer] = useState<AudioBuffer | null>(null);
+  const [silenceThresholdDb, setSilenceThresholdDb] = useState(-38);
 
+  // Transcript / Captions / AI Agent
   const [transcriptLines, setTranscriptLines] = useState<TranscriptSegment[]>([]);
   const [transcribing, setTranscribing] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [showCaptions, setShowCaptions] = useState(true);
+  const [burnCaptionsOnExport, setBurnCaptionsOnExport] = useState(true);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStylePreset>('boxed');
+  const [captionPosition, setCaptionPosition] = useState<CaptionPosition>('bottom');
 
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiLogs, setAiLogs] = useState<string[]>([]);
+  const [viralHighlights, setViralHighlights] = useState<ViralHighlightCandidate[]>([]);
+  const [viralBusy, setViralBusy] = useState(false);
+  const [generatedScript, setGeneratedScript] = useState('');
+  const [scriptBusy, setScriptBusy] = useState(false);
+  const [teleprompterScript, setTeleprompterScript] = useState('');
+
+  // Export Modal & Progress
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<VideoExportFormat>('mp4');
+  const [resolutionTier, setResolutionTier] = useState<VideoResolutionTier>('1080p');
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<VideoRenderResult | null>(null);
 
-  const loadVideoFile = async (f: File) => {
-    if (videoUrl) URL.revokeObjectURL(videoUrl);
-    const nextUrl = URL.createObjectURL(f);
-    setFile(f);
-    setVideoUrl(nextUrl);
-    setPlaying(false);
-    setResult(null);
-    setErrorMsg(null);
-    setTranscriptLines([]);
-    setArtifactFromFile(f, 'video', '/tools/video-editor');
+  useEffect(() => {
+    setBrandKit(loadBrandKit());
+    void probeHardwareExportCapabilities().then(setHardwareCaps).catch(() => {});
+    return () => {
+      for (const u of activeUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {}
+      }
+      activeUrlsRef.current = [];
+    };
+  }, []);
 
-    const dur = (await probeLocalMediaDurationSec(f).catch(() => 10)) ?? 10;
-    const safeDur = dur > 0 ? Number(dur.toFixed(2)) : 10;
-    setDurationSec(safeDur);
-    setClips([{ id: 'clip-1', label: 'Segment 1', startSec: 0, endSec: safeDur, keep: true }]);
-    setSelectedClipId('clip-1');
+  const placedClips = useMemo(() => ensureTimelinePlacements(clips), [clips]);
+  const timelineTotalDuration = useMemo(
+    () => computeTimelineDurationSec(placedClips, sources[0]?.durationSec || 6),
+    [placedClips, sources]
+  );
+
+  // Resolve clip currently under the playhead (prioritizing non-hidden track clips)
+  const activeMonitorClip = useMemo(() => {
+    const visibleTrackIds = new Set(tracks.filter((t) => t.kind === 'video' && !t.hidden).map((t) => t.id));
+    const matches = placedClips.filter((c) => {
+      if (!c.keep || !visibleTrackIds.has(c.trackId || 'V1')) return false;
+      const tStart = c.timelineStartSec ?? 0;
+      const tEnd = tStart + getClipDurationSec(c);
+      return currentTime >= tStart - 0.05 && currentTime <= tEnd + 0.05;
+    });
+    if (matches.length) {
+      // Highest track priority (V2 above V1)
+      return matches[matches.length - 1];
+    }
+    return placedClips.find((c) => c.id === selectedClipId) || placedClips[0] || null;
+  }, [placedClips, tracks, currentTime, selectedClipId]);
+
+  const primarySource = useMemo(() => {
+    if (activeMonitorClip) {
+      const found = sources.find((s) => s.id === activeMonitorClip.sourceId);
+      if (found) return found;
+    }
+    return sources[0] || null;
+  }, [activeMonitorClip, sources]);
+
+  const keptClips = useMemo(() => placedClips.filter((c) => c.keep && c.endSec - c.startSec > 0.08), [placedClips]);
+  const selectedClip = placedClips.find((c) => c.id === selectedClipId) || placedClips[0] || null;
+
+  // Virtual image/still playback rAF clock (smoothly advances playhead for PNG slides or photo sequences)
+  useEffect(() => {
+    if (!playing || primarySource?.kind !== 'image') return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+      setCurrentTime((prev) => {
+        const next = prev + dt * playbackSpeed;
+        if (next >= timelineTotalDuration) {
+          setPlaying(false);
+          return timelineTotalDuration;
+        }
+        return Number(next.toFixed(3));
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, primarySource?.kind, playbackSpeed, timelineTotalDuration]);
+
+  const pushClipsWithUndo = (updater: (prev: TimelineClip[]) => TimelineClip[]) => {
+    setClips((prev) => {
+      setClipUndoStack((hist) => [...hist.slice(-24), prev]);
+      setClipRedoStack([]);
+      return updater(prev);
+    });
+  };
+
+  const handleUndoClips = () => {
+    setClipUndoStack((hist) => {
+      if (!hist.length) return hist;
+      const last = hist[hist.length - 1];
+      setClipRedoStack((r) => [...r.slice(-24), clips]);
+      setClips(last);
+      return hist.slice(0, -1);
+    });
+  };
+
+  const handleRedoClips = () => {
+    setClipRedoStack((hist) => {
+      if (!hist.length) return hist;
+      const next = hist[hist.length - 1];
+      setClipUndoStack((u) => [...u.slice(-24), clips]);
+      setClips(next);
+      return hist.slice(0, -1);
+    });
+  };
+
+  const ingestFiles = async (fileList: FileList | File[], replaceExisting: boolean, autoCompose = false) => {
+    const incoming = Array.from(fileList);
+    if (!incoming.length) return;
+    setErrorMsg(null);
+    setResult(null);
+
+    const newAssets: MediaSourceAsset[] = [];
+    const newAudioFlags: Record<string, boolean> = {};
+
+    for (let i = 0; i < incoming.length; i += 1) {
+      const f = incoming[i];
+      const isImg = f.type.startsWith('image/');
+      const url = URL.createObjectURL(f);
+      activeUrlsRef.current.push(url);
+      const id = `src-${Date.now()}-${i}`;
+      let dur = isImg ? 4 : ((await probeLocalMediaDurationSec(f).catch(() => 10)) ?? 10);
+      if (!Number.isFinite(dur) || dur <= 0.1) dur = 6;
+      const safeDur = Number(dur.toFixed(2));
+      const hasAud = isImg ? false : await probeVideoFileHasAudio(f);
+      newAssets.push({
+        id,
+        name: f.name,
+        file: f,
+        url,
+        kind: isImg ? 'image' : 'video',
+        durationSec: safeDur,
+        sizeBytes: f.size,
+      });
+      newAudioFlags[id] = hasAud;
+    }
+
+    const firstVideo = newAssets.find((a) => a.kind === 'video') || newAssets[0];
+    if (firstVideo) {
+      setArtifactFromFile(firstVideo.file, 'video', '/tools/video-editor');
+    }
+
+    if (replaceExisting) {
+      setSources(newAssets);
+      setSourceAudioFlags(newAudioFlags);
+      setTracks(DEFAULT_TIMELINE_TRACKS);
+      setTranscriptLines([]);
+      setViralHighlights([]);
+      setCurrentTime(0);
+      setPlaying(false);
+    } else {
+      setSources((prev) => [...prev, ...newAssets]);
+      setSourceAudioFlags((prev) => ({ ...prev, ...newAudioFlags }));
+    }
+
+    let cursor = replaceExisting
+      ? 0
+      : placedClips
+          .filter((c) => (c.trackId || 'V1') === 'V1')
+          .reduce((m, c) => Math.max(m, (c.timelineStartSec ?? 0) + getClipDurationSec(c)), 0);
+
+    const createdClips: TimelineClip[] = newAssets.map((a, idx) => {
+      const endSec = autoCompose && a.durationSec > 4.5 ? 3.5 : a.durationSec;
+      const item: TimelineClip = {
+        id: `clip-${Date.now()}-${idx}`,
+        sourceId: a.id,
+        trackId: 'V1',
+        timelineStartSec: Number(cursor.toFixed(2)),
+        label: a.name.replace(/\.[^.]+$/, '').slice(0, 20) || `Clip ${idx + 1}`,
+        startSec: 0,
+        endSec,
+        keep: true,
+      };
+      cursor += endSec;
+      return item;
+    });
+
+    if (replaceExisting) {
+      setClips(createdClips);
+      setClipUndoStack([]);
+      setClipRedoStack([]);
+      setSelectedClipId(createdClips[0]?.id || null);
+    } else {
+      pushClipsWithUndo((prev) => [...prev, ...createdClips]);
+      if (createdClips[0]) setSelectedClipId(createdClips[0].id);
+    }
+
+    if (autoCompose) {
+      setColor((c) => ({ ...c, preset: 'vivid', fadeSec: 0.4 }));
+      setProgressBarEnabled(true);
+      try {
+        const bgTrack = await synthesizeRoyaltyFreeWav('upbeat-pulse');
+        const audUrl = URL.createObjectURL(bgTrack);
+        activeUrlsRef.current.push(audUrl);
+        setAudioLayers((prev) => [
+          ...prev,
+          { id: `auto-${Date.now()}`, name: 'Auto-Compose Music Bed', file: bgTrack, url: audUrl, durationSec: 12, volume: 0.35, startOffsetSec: 0, loop: true },
+        ]);
+        setAiLogs((l) => [`Auto-Composed ${newAssets.length} clip(s) with transitions & music.`, ...l.slice(0, 5)]);
+      } catch {}
+    }
+
+    if (firstVideo && firstVideo.kind === 'video' && firstVideo.sizeBytes <= 45 * 1024 * 1024) {
+      void decodeAudioFile(firstVideo.file)
+        .then((buf) => {
+          setDecodedAudioBuffer(buf);
+          setWaveformBars(computeAudioWaveformBars(buf, 96));
+        })
+        .catch(() => {
+          setDecodedAudioBuffer(null);
+          setWaveformBars([]);
+        });
+    } else {
+      setDecodedAudioBuffer(null);
+      setWaveformBars([]);
+    }
   };
 
   useEffect(() => {
-    if (!file && artifact?.file && artifact.domain === 'video') {
-      void loadVideoFile(artifact.file);
+    if (sources.length === 0 && artifact?.file && artifact.domain === 'video') {
+      void ingestFiles([artifact.file], true);
     }
-    return () => {
-      if (videoUrl) URL.revokeObjectURL(videoUrl);
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifact]);
 
@@ -130,12 +458,21 @@ export default function VideoStudioShell() {
   }, [playbackSpeed]);
 
   const seekTo = (sec: number) => {
-    const safe = Math.max(0, Math.min(durationSec || 9999, sec));
+    const safe = Math.max(0, Math.min(timelineTotalDuration || 9999, sec));
     setCurrentTime(safe);
-    if (videoRef.current) videoRef.current.currentTime = safe;
+    if (videoRef.current && primarySource?.kind === 'video') {
+      const localOffset = activeMonitorClip
+        ? Math.max(0, safe - (activeMonitorClip.timelineStartSec ?? 0) + activeMonitorClip.startSec)
+        : safe;
+      videoRef.current.currentTime = Math.min(primarySource.durationSec, localOffset);
+    }
   };
 
   const togglePlay = () => {
+    if (primarySource?.kind === 'image') {
+      setPlaying((p) => !p);
+      return;
+    }
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) void v.play().catch(() => {});
@@ -144,48 +481,88 @@ export default function VideoStudioShell() {
 
   const splitAtPlayhead = () => {
     const t = Number(currentTime.toFixed(2));
-    if (t <= 0.1 || t >= durationSec - 0.1) return;
-    setClips((prev) => {
-      const next: TimelineClip[] = [];
-      for (const c of prev) {
-        if (t > c.startSec + 0.1 && t < c.endSec - 0.1) {
-          const idA = `${c.id}-a-${Date.now()}`;
-          next.push({ id: idA, label: `${c.label} A`, startSec: c.startSec, endSec: t, keep: c.keep });
-          next.push({ id: `${c.id}-b-${Date.now()}`, label: `${c.label} B`, startSec: t, endSec: c.endSec, keep: c.keep });
-          setSelectedClipId(idA);
-        } else {
-          next.push(c);
-        }
-      }
-      return next;
+    const targetClip =
+      placedClips.find((c) => {
+        const s = c.timelineStartSec ?? 0;
+        const e = s + getClipDurationSec(c);
+        return t > s + 0.12 && t < e - 0.12 && (c.id === selectedClipId || true);
+      }) || selectedClip;
+    if (!targetClip) return;
+    pushClipsWithUndo((prev) => {
+      const res = razorSplitClipAtTime(prev, targetClip.id, t);
+      if (res.selectedNewId) setSelectedClipId(res.selectedNewId);
+      return res.nextClips;
     });
   };
 
-  const keptClips = useMemo(() => clips.filter((c) => c.keep && c.endSec - c.startSec > 0.08), [clips]);
-  const selectedClip = clips.find((c) => c.id === selectedClipId) || clips[0] || null;
+  const handleDeleteClip = (clipId: string) => {
+    if (placedClips.length <= 1) return;
+    pushClipsWithUndo((prev) => prev.filter((c) => c.id !== clipId));
+    if (selectedClipId === clipId) {
+      const fallback = placedClips.find((c) => c.id !== clipId);
+      setSelectedClipId(fallback?.id || null);
+    }
+  };
+
+  // Global Premiere Keyboard Shortcuts
+  useEffect(() => {
+    if (!sources.length) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'v' || e.key === 'V') {
+        setToolMode('select');
+      } else if (e.key === 'c' || e.key === 'C') {
+        setToolMode('razor');
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        splitAtPlayhead();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedClipId && placedClips.length > 1) {
+          e.preventDefault();
+          handleDeleteClip(selectedClipId);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleRedoClips();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedoClips();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndoClips();
+      } else if (e.key === 'ArrowLeft' || e.key === 'j' || e.key === 'J') {
+        e.preventDefault();
+        seekTo(currentTime - (e.key === 'ArrowLeft' ? 1 : 2));
+      } else if (e.key === 'ArrowRight' || e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        seekTo(currentTime + (e.key === 'ArrowRight' ? 1 : 2));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sources.length, currentTime, selectedClipId, placedClips.length, primarySource?.kind]);
 
   const handleSyncTranscript = async () => {
-    if (!file || transcribing) return;
+    const vidSrc = primarySource?.kind === 'video' ? primarySource : sources.find((s) => s.kind === 'video');
+    if (!vidSrc || transcribing) return;
     setTranscribing(true);
     setErrorMsg(null);
     try {
-      const audioBuf = await decodeAudioFile(file);
-      const off = new OfflineAudioContext(1, Math.max(1, Math.floor(audioBuf.duration * 16000)), 16000);
-      const mono = createStandaloneAudioBuffer(1, audioBuf.length, audioBuf.sampleRate);
-      const dst = mono.getChannelData(0);
-      const srcChan = audioBuf.getChannelData(0);
-      for (let s = 0; s < audioBuf.length; s += 1) dst[s] = srcChan[s];
-      const src = off.createBufferSource();
-      src.buffer = mono;
-      src.connect(off.destination);
-      src.start(0);
-      const resampled = await off.startRendering();
-      const pcm = resampled.getChannelData(0);
-
+      const buf = decodedAudioBuffer || (await decodeAudioFile(vidSrc.file));
+      if (!decodedAudioBuffer) {
+        setDecodedAudioBuffer(buf);
+        setWaveformBars(computeAudioWaveformBars(buf, 96));
+      }
+      const pcm = await resampleTo16kMono(buf);
       const whisper = await getBrowserOfflineWhisper();
       if (!whisper) throw new Error('Offline Whisper model unavailable. Retry online once to cache weights.');
 
-      const chunkSamples = 20 * 16000;
+      const chunkSamples = 18 * 16000;
       const out: TranscriptSegment[] = [];
       for (let i = 0; i * chunkSamples < pcm.length; i += 1) {
         const start = i * chunkSamples;
@@ -193,6 +570,7 @@ export default function VideoStudioShell() {
         const txt = await whisper(pcm.subarray(start, end));
         if (txt.trim()) {
           out.push({
+            id: `tx-${i}-${Date.now()}`,
             startSec: Number((start / 16000).toFixed(2)),
             endSec: Number((end / 16000).toFixed(2)),
             text: txt.trim(),
@@ -200,111 +578,418 @@ export default function VideoStudioShell() {
         }
       }
       setTranscriptLines(out);
+      setShowCaptions(true);
+      setAiLogs((l) => [`Transcribed ${out.length} caption segments cleanly.`, ...l.slice(0, 5)]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Transcript sync failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Transcript generation failed.');
     } finally {
       setTranscribing(false);
     }
   };
 
-  const handleExportMp4 = async () => {
-    if (!file || !keptClips.length || rendering) return;
+  const handleMagicCut = async () => {
+    const vidSrc = primarySource?.kind === 'video' ? primarySource : sources.find((s) => s.kind === 'video');
+    if (!vidSrc) return;
+    setErrorMsg(null);
+    try {
+      const buf = decodedAudioBuffer || (await decodeAudioFile(vidSrc.file));
+      if (!decodedAudioBuffer) {
+        setDecodedAudioBuffer(buf);
+        setWaveformBars(computeAudioWaveformBars(buf, 96));
+      }
+      const silences = detectAudioSilenceRegions(buf, { thresholdDb: silenceThresholdDb, minSilenceSec: 0.45 });
+      if (!silences.length) {
+        setAiLogs((l) => [`No silent gaps quieter than ${silenceThresholdDb} dB detected.`, ...l.slice(0, 5)]);
+        return;
+      }
+      const spans = buildKeepSpansFromSilences(vidSrc.durationSec, silences, 0.08);
+      let cursor = 0;
+      pushClipsWithUndo(() =>
+        spans.map((sp, i) => {
+          const item: TimelineClip = {
+            id: `mcut-${Date.now()}-${i}`,
+            sourceId: vidSrc.id,
+            trackId: 'V1',
+            timelineStartSec: Number(cursor.toFixed(2)),
+            label: `Spoken ${i + 1}`,
+            startSec: sp.startSec,
+            endSec: sp.endSec,
+            keep: true,
+          };
+          cursor += sp.endSec - sp.startSec;
+          return item;
+        })
+      );
+      setAiLogs((l) => [`Magic Cut removed ${silences.length} silent pause(s) into ${spans.length} clean clips.`, ...l.slice(0, 5)]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Magic Cut could not decode audio.');
+    }
+  };
+
+  const handleScanViralHighlights = async () => {
+    const vidSrc = primarySource?.kind === 'video' ? primarySource : sources.find((s) => s.kind === 'video');
+    if (!vidSrc || viralBusy) return;
+    setViralBusy(true);
+    setErrorMsg(null);
+    try {
+      const buf = decodedAudioBuffer || (await decodeAudioFile(vidSrc.file));
+      const pcm = buf.getChannelData(0);
+      const ranked = computeViralHighlights(pcm, buf.sampleRate, transcriptLines, 18);
+      setViralHighlights(ranked);
+      if (ranked.length) {
+        setAiLogs((l) => [`Scored ${ranked.length} viral clip candidates (Top score ${ranked[0].score}/99).`, ...l.slice(0, 5)]);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Viral clip analysis failed.');
+    } finally {
+      setViralBusy(false);
+    }
+  };
+
+  const handleRunAiPrompt = async (prompt: string) => {
+    setAiBusy(true);
+    setErrorMsg(null);
+    try {
+      const parsedActions = parseAiEditPrompt(prompt);
+      if (parsedActions.length > 0) {
+        const applied: string[] = [];
+        for (const act of parsedActions) {
+          applied.push(act.summary);
+          if (act.type === 'set_aspect') setAspectGuide(act.value);
+          else if (act.type === 'set_speed') setPlaybackSpeed(act.value);
+          else if (act.type === 'set_mute') setMuteAudio(act.value);
+          else if (act.type === 'set_color_preset') setColor((c) => ({ ...c, preset: act.value }));
+          else if (act.type === 'set_fade') setColor((c) => ({ ...c, fadeSec: act.value }));
+          else if (act.type === 'set_progress_bar') setProgressBarEnabled(act.value);
+          else if (act.type === 'set_visualizer') setVisualizerEnabled(act.value);
+          else if (act.type === 'set_audio_clean') setCleanAudio(act.value);
+          else if (act.type === 'set_burn_captions') {
+            setShowCaptions(act.value);
+            setBurnCaptionsOnExport(act.value);
+          } else if (act.type === 'set_export_format') setExportFormat(act.value);
+          else if (act.type === 'set_overlay') setOverlayText(act.value);
+          else if (act.type === 'run_transcribe') void handleSyncTranscript();
+          else if (act.type === 'run_magic_cut') void handleMagicCut();
+          else if (act.type === 'run_viral_highlights') void handleScanViralHighlights();
+        }
+        setAiLogs((l) => [...applied, ...l.slice(0, 6)]);
+        return;
+      }
+
+      const replyText = await runStudioAiPrompt(
+        'You are an expert video editor inside MUXARO Studio. Reply concisely with actionable editing steps or hooks.',
+        `For this video editing task: "${prompt}"`
+      );
+      if (replyText) {
+        setAiLogs((l) => [replyText.slice(0, 180), ...l.slice(0, 5)]);
+      }
+    } catch {
+      setAiLogs((l) => [
+        'Tip: Try keywords like "add subtitles and format for reels", "remove silence", "cinema look", or "speed 1.5x".',
+        ...l.slice(0, 5),
+      ]);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleGenerateScript = async (topic: string, dur: number) => {
+    setScriptBusy(true);
+    try {
+      const replyText = await runStudioAiPrompt(
+        'You write crisp, conversion-focused short video scripts with [HOOK], [BODY], and [CTA] timestamps under 90 words.',
+        `Write a ${dur}-second video script about: ${topic || 'creating engaging tutorials in MUXARO'}.`
+      );
+      if (replyText) {
+        setGeneratedScript(replyText);
+        return;
+      }
+      setGeneratedScript(buildStructuredFallbackScript(topic, dur));
+    } catch {
+      setGeneratedScript(buildStructuredFallbackScript(topic, dur));
+    } finally {
+      setScriptBusy(false);
+    }
+  };
+
+  const handleTranslateLines = async (targetLang: string) => {
+    if (!transcriptLines.length || translating) return;
+    setTranslating(true);
+    setErrorMsg(null);
+    try {
+      const numbered = transcriptLines.map((l, i) => `${i + 1}|${l.text}`).join('\n');
+      const replyText = await runStudioAiPrompt(
+        'Translate subtitle lines accurately while preserving the exact "index|translated text" line format with no extra commentary.',
+        `Translate into ${targetLang}:\n${numbered}`
+      );
+      if (!replyText) {
+        throw new Error('Configure an AI API key or local Ollama/WebGPU model in AI Settings to translate captions.');
+      }
+      const mapped = new Map<number, string>();
+      for (const row of replyText.split('\n')) {
+        const bar = row.indexOf('|');
+        if (bar > 0) {
+          const idx = Number(row.slice(0, bar).trim()) - 1;
+          const text = row.slice(bar + 1).trim();
+          if (Number.isInteger(idx) && text) mapped.set(idx, text);
+        }
+      }
+      if (mapped.size === 0) {
+        throw new Error('Translation model returned unexpected format. Check AI provider configuration.');
+      }
+      setTranscriptLines((prev) =>
+        prev.map((l, idx) => (mapped.has(idx) ? { ...l, text: mapped.get(idx)! } : l))
+      );
+      setAiLogs((l) => [`Translated ${mapped.size} caption line(s) to ${targetLang}.`, ...l.slice(0, 5)]);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Configure a local or cloud AI model in AI Settings to run translation.'
+      );
+    } finally {
+      setTranslating(false);
+    }
+  };
+
+  const handleCutTranscriptSegment = (idx: number) => {
+    const seg = transcriptLines[idx];
+    if (!seg || !primarySource) return;
+    const nextExcluded = !seg.excluded;
+    setTranscriptLines((prev) => prev.map((l, i) => (i === idx ? { ...l, excluded: nextExcluded } : l)));
+
+    pushClipsWithUndo((prev) => {
+      let current = ensureTimelinePlacements(prev);
+      for (const cutT of [seg.startSec, seg.endSec]) {
+        const hit = current.find((c) => {
+          const s = c.timelineStartSec ?? 0;
+          const e = s + getClipDurationSec(c);
+          return cutT > s + 0.08 && cutT < e - 0.08;
+        });
+        if (hit) {
+          current = razorSplitClipAtTime(current, hit.id, cutT).nextClips;
+        }
+      }
+      return current.map((c) => {
+        const s = c.timelineStartSec ?? 0;
+        const mid = s + getClipDurationSec(c) / 2;
+        if (mid >= seg.startSec && mid <= seg.endSec) {
+          return { ...c, keep: !nextExcluded };
+        }
+        return c;
+      });
+    });
+  };
+
+  const handleRemoveImageBgAsPip = async (imgFile: File) => {
+    setBgRemoveBusy(true);
+    setErrorMsg(null);
+    try {
+      const cutout = await removeBackgroundOp(imgFile, imgFile.name, imgFile.size, {
+        engine: 'ai-neural',
+        backdropMode: 'transparent',
+      });
+      const cutoutFile = new File([cutout.bytes], `${sanitizeFilenameStem(imgFile.name)}-cutout.png`, {
+        type: cutout.mimeType || 'image/png',
+      });
+      const url = URL.createObjectURL(cutoutFile);
+      activeUrlsRef.current.push(url);
+      setPipLayer({
+        file: cutoutFile,
+        url,
+        name: cutoutFile.name,
+        kind: 'image',
+        corner: 'br',
+        scalePct: 28,
+        opacity: 1,
+        startSec: 0,
+        endSec: timelineTotalDuration || 30,
+      });
+      setAiLogs((l) => [`Removed background from ${imgFile.name} & added transparent PiP layer.`, ...l.slice(0, 5)]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Background removal failed.');
+    } finally {
+      setBgRemoveBusy(false);
+    }
+  };
+
+  const handleDropSourceAsset = (sourceId: string, trackId: string, timelineSec: number) => {
+    const src = sources.find((s) => s.id === sourceId);
+    if (!src) return;
+    const id = `drop-${Date.now()}`;
+    pushClipsWithUndo((prev) => [
+      ...prev,
+      {
+        id,
+        sourceId: src.id,
+        trackId,
+        timelineStartSec: Math.max(0, Number(timelineSec.toFixed(2))),
+        label: src.name.replace(/\.[^.]+$/, '').slice(0, 20),
+        startSec: 0,
+        endSec: src.durationSec,
+        keep: true,
+      },
+    ]);
+    setSelectedClipId(id);
+  };
+
+  const handleExportProject = async () => {
+    if (!sources.length || !keptClips.length || rendering) return;
     setExportOpen(true);
     setRendering(true);
-    setProgress(10);
+    setProgress(8);
     setErrorMsg(null);
     const t0 = performance.now();
 
     try {
       const client = FFmpegWorkerClient.getInstance();
       await client.init();
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'mp4';
-      const inName = `edl_in.${ext}`;
-      const outName = `${sanitizeFilenameStem(file.name)}-studio.mp4`;
 
-      const inputFiles: Array<{ name: string; data: File | Blob }> = [{ name: inName, data: file }];
-      const hasOverlay = Boolean(overlayText.trim());
-      if (hasOverlay) {
-        inputFiles.push({ name: 'banner.png', data: await renderBannerPng(overlayText.trim()) });
-      }
+      const stem = sanitizeFilenameStem(sources[0].name);
+      const extOut = exportFormat;
+      const outName = `${stem}-studio.${extOut}`;
+      const mimeOut =
+        extOut === 'gif'
+          ? 'image/gif'
+          : extOut === 'mp3'
+            ? 'audio/mpeg'
+            : extOut === 'webm'
+              ? 'video/webm'
+              : extOut === 'mov'
+                ? 'video/quicktime'
+                : 'video/mp4';
 
-      const cropExpr =
-        aspectGuide === '9:16'
-          ? ',crop=trunc(min(iw\\,ih*9/16)/2)*2:trunc(min(ih\\,iw*16/9)/2)*2'
-          : aspectGuide === '16:9'
-            ? ',crop=trunc(min(iw\\,ih*16/9)/2)*2:trunc(min(ih\\,iw*9/16)/2)*2'
-            : aspectGuide === '1:1'
-              ? ',crop=trunc(min(iw\\,ih)/2)*2:trunc(min(iw\\,ih)/2)*2'
-              : '';
-      const ptsSpeed = playbackSpeed !== 1 ? `/(${playbackSpeed.toFixed(2)})` : '';
-      const audioTempo =
-        playbackSpeed !== 1 ? `,atempo=${Math.max(0.5, Math.min(2.0, playbackSpeed)).toFixed(2)}` : '';
-
-      const filters: string[] = [];
-      const concatV: string[] = [];
-      keptClips.forEach((c, idx) => {
-        filters.push(
-          `[0:v]trim=start=${c.startSec}:end=${c.endSec},setpts=(PTS-STARTPTS)${ptsSpeed}${cropExpr},scale=trunc(iw/2)*2:trunc(ih/2)*2[v${idx}]`
-        );
-        if (!muteAudio) {
-          const vol = Math.abs(audioGain - 1) > 0.05 ? `,volume=${audioGain.toFixed(2)}` : '';
-          filters.push(`[0:a]atrim=start=${c.startSec}:end=${c.endSec},asetpts=PTS-STARTPTS${audioTempo}${vol}[a${idx}]`);
-          concatV.push(`[v${idx}][a${idx}]`);
-        } else {
-          concatV.push(`[v${idx}]`);
-        }
+      const sourceInputs = sources.map((s, idx) => {
+        const ext = s.name.split('.').pop()?.toLowerCase() || (s.kind === 'image' ? 'png' : 'mp4');
+        return {
+          id: s.id,
+          inputName: `src_${idx}.${ext}`,
+          kind: s.kind,
+          hasAudio: Boolean(sourceAudioFlags[s.id]),
+          file: s.file,
+        };
       });
 
-      const vOutTag = hasOverlay ? '[basev]' : '[outv]';
-      if (muteAudio) {
-        filters.push(`${concatV.join('')}concat=n=${keptClips.length}:v=1:a=0${vOutTag}`);
-      } else {
-        filters.push(`${concatV.join('')}concat=n=${keptClips.length}:v=1:a=1${vOutTag}[outa]`);
+      const inputFiles: Array<{ name: string; data: File | Blob }> = sourceInputs.map((s) => ({
+        name: s.inputName,
+        data: s.file,
+      }));
+
+      for (const layer of audioLayers) {
+        inputFiles.push({ name: `aud_${layer.id}.wav`, data: layer.file });
       }
-      if (hasOverlay) {
-        filters.push('[basev][1:v]overlay=(main_w-overlay_w)/2:main_h-overlay_h-24[outv]');
+      if (pipLayer) {
+        inputFiles.push({
+          name: `pip_${pipLayer.kind === 'image' ? 'img.png' : 'vid.mp4'}`,
+          data: pipLayer.file,
+        });
       }
 
-      const args = [
-        '-y',
-        '-i',
-        inName,
-        ...(hasOverlay ? ['-i', 'banner.png'] : []),
-        '-filter_complex',
-        filters.join(';'),
-        '-map',
-        '[outv]',
-        ...(muteAudio ? ['-an'] : ['-map', '[outa]', '-c:a', 'aac']),
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
-        '-pix_fmt',
-        'yuv420p',
-        '-movflags',
-        '+faststart',
-        outName,
-      ];
+      const badgeText = resolveStickerBadgeText(stickerBadge);
+      const hasBannerPng = Boolean(overlayText.trim() || badgeText);
+      if (hasBannerPng) {
+        const banPng = await renderOverlayCanvasPng({
+          width: 1280,
+          height: 150,
+          text: overlayText.trim(),
+          position: 'bottom',
+          stylePreset: 'boxed',
+          accentColor: brandKit.primaryColor,
+          badgeText,
+        });
+        inputFiles.push({ name: 'banner.png', data: banPng });
+      }
 
-      const totalKeptDur = keptClips.reduce((s, c) => s + (c.endSec - c.startSec), 0) / Math.max(0.5, playbackSpeed);
+      let hasBrandLogoPng = false;
+      if (brandKit.watermarkEnabled && brandKit.logoDataUrl) {
+        const logoBlob = await dataUrlToPngBlob(brandKit.logoDataUrl);
+        if (logoBlob) {
+          inputFiles.push({ name: 'brand_logo.png', data: logoBlob });
+          hasBrandLogoPng = true;
+        }
+      }
+
+      const activeCues =
+        showCaptions && burnCaptionsOnExport && exportFormat !== 'mp3'
+          ? transcriptLines.filter((c) => !c.excluded && c.text.trim()).slice(0, 24)
+          : [];
+      const captionOverlays: Array<{ inputIndex: number; startSec: number; endSec: number; yExpr: string }> = [];
+      const baseNextInputIdx = inputFiles.length;
+
+      for (let i = 0; i < activeCues.length; i += 1) {
+        const cue = activeCues[i];
+        const png = await renderOverlayCanvasPng({
+          width: 1280,
+          height: 130,
+          text: cue.text,
+          position: captionPosition,
+          stylePreset: captionStyle,
+          accentColor: brandKit.primaryColor,
+        });
+        const inputIndex = baseNextInputIdx + i;
+        inputFiles.push({ name: `cap_${inputIndex}.png`, data: png });
+        captionOverlays.push({
+          inputIndex,
+          startSec: cue.startSec,
+          endSec: Math.max(cue.startSec + 0.25, cue.endSec),
+          yExpr: mapCaptionYExpr(captionPosition),
+        });
+      }
+
+      const sortedKeptClips = [...keptClips].sort(
+        (a, b) => (a.timelineStartSec ?? 0) - (b.timelineStartSec ?? 0)
+      );
+
+      const { args, totalOutputDurationSec } = buildVideoStudioFfmpegArgs({
+        sources: sourceInputs,
+        clips: sortedKeptClips,
+        aspectGuide,
+        aspectFitMode,
+        cropMargins,
+        rotateDeg,
+        flipH,
+        flipV,
+        playbackSpeed,
+        reverseClip,
+        fps: targetFps,
+        color,
+        chromaKey,
+        muteAudio,
+        audioGain,
+        cleanAudio,
+        eqPreset,
+        audioLayers,
+        pipLayer,
+        hasBannerPng,
+        captionOverlays,
+        progressBarEnabled,
+        brandKit,
+        hasBrandLogoPng,
+        exportFormat,
+        resolutionTier,
+        outputFileName: outName,
+      });
+
       const ffmpegRes = await client.runTask({
         action: 'exec',
         inputFiles,
         args,
         outputFileName: outName,
-        outputMimeType: 'video/mp4',
-        durationSec: totalKeptDur,
+        outputMimeType: mimeOut,
+        durationSec: totalOutputDurationSec,
         onProgress: (p) => setProgress(Math.min(98, 12 + Math.round(p.percent * 0.86))),
       });
 
-      const outFile = new File([ffmpegRes.blob], outName, { type: 'video/mp4' });
-      setArtifactFromFile(outFile, 'video', '/tools/video-editor');
+      const outFile = new File([ffmpegRes.blob], outName, { type: mimeOut });
+      if (exportFormat === 'mp4' || exportFormat === 'webm' || exportFormat === 'mov') {
+        setArtifactFromFile(outFile, 'video', '/tools/video-editor');
+      }
       await saveWorkspaceOutput({
         fileName: outName,
         toolName: 'Video Studio',
         toolHref: '/tools/video-editor',
-        domain: 'video',
-        mimeType: 'video/mp4',
+        domain: exportFormat === 'mp3' ? 'audio' : 'video',
+        mimeType: mimeOut,
         sizeBytes: ffmpegRes.sizeBytes,
         blob: ffmpegRes.blob,
       }).catch(() => {});
@@ -313,22 +998,259 @@ export default function VideoStudioShell() {
         blob: ffmpegRes.blob,
         url: ffmpegRes.url,
         fileName: outName,
-        mimeType: 'video/mp4',
+        mimeType: mimeOut,
         sizeBytes: ffmpegRes.sizeBytes,
         elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
-        summary: `Rendered ${keptClips.length} segment(s) (${totalKeptDur.toFixed(1)}s)${aspectGuide !== 'original' ? `, ${aspectGuide}` : ''}.`,
+        summary: `Exported ${outName} (${sortedKeptClips.length} clip segment(s), ${totalOutputDurationSec.toFixed(1)}s${
+          aspectGuide !== 'original' ? `, ${aspectGuide}` : ''
+        }${activeCues.length ? `, ${activeCues.length} captions` : ''}).`,
       });
       setProgress(100);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Video export failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Video render failed.');
     } finally {
       setRendering(false);
     }
   };
 
-  if (!videoUrl || !file) {
+  const activeTranscriptLine = useMemo(
+    () =>
+      transcriptLines.find(
+        (l) => !l.excluded && currentTime >= l.startSec && currentTime <= l.endSec + 0.15
+      ) || null,
+    [transcriptLines, currentTime]
+  );
+
+  const panelDeckProps = {
+    activePanel,
+    sources,
+    clips: placedClips,
+    selectedClip,
+    durationSec: primarySource?.durationSec || timelineTotalDuration,
+    onUpdateClip: (id: string, patch: Partial<TimelineClip>) =>
+      pushClipsWithUndo((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c))),
+    onDeleteClip: handleDeleteClip,
+    onAddSourceFiles: (fl: FileList | File[], autoComp?: boolean) =>
+      void ingestFiles(fl, sources.length === 0, Boolean(autoComp)),
+    onAppendSourceToTimeline: (srcId: string) => handleDropSourceAsset(srcId, 'V1', currentTime),
+    aiBusy,
+    aiLogs,
+    onRunAiPrompt: (p: string) => void handleRunAiPrompt(p),
+    silenceThresholdDb,
+    onChangeSilenceThresholdDb: setSilenceThresholdDb,
+    onRunMagicCut: () => void handleMagicCut(),
+    viralHighlights,
+    viralBusy,
+    onScanViralHighlights: () => void handleScanViralHighlights(),
+    onApplyViralHighlight: (hl: ViralHighlightCandidate) => {
+      if (!primarySource) return;
+      setAspectGuide('9:16');
+      pushClipsWithUndo(() => [
+        {
+          id: `viral-${hl.id}`,
+          sourceId: primarySource.id,
+          trackId: 'V1',
+          timelineStartSec: 0,
+          label: `${hl.label} (${hl.score})`,
+          startSec: hl.startSec,
+          endSec: hl.endSec,
+          keep: true,
+        },
+      ]);
+      seekTo(hl.startSec);
+    },
+    generatedScript,
+    scriptBusy,
+    onGenerateScript: (topic: string, dur: number) => void handleGenerateScript(topic, dur),
+    onSendScriptToTeleprompter: (script: string) => {
+      setTeleprompterScript(script);
+      setRecorderOpen(true);
+    },
+    cropMargins,
+    onChangeCropMargins: setCropMargins,
+    rotateDeg,
+    onChangeRotateDeg: setRotateDeg,
+    flipH,
+    onToggleFlipH: () => setFlipH((v) => !v),
+    flipV,
+    onToggleFlipV: () => setFlipV((v) => !v),
+    aspectGuide,
+    aspectFitMode,
+    onChangeAspectGuide: setAspectGuide,
+    onChangeAspectFitMode: setAspectFitMode,
+    playbackSpeed,
+    onChangePlaybackSpeed: setPlaybackSpeed,
+    reverseClip,
+    onToggleReverseClip: () => setReverseClip((v) => !v),
+    targetFps,
+    onChangeTargetFps: setTargetFps,
+    color,
+    onChangeColor: setColor,
+    chromaKey,
+    onChangeChromaKey: setChromaKey,
+    overlayText,
+    onChangeOverlayText: setOverlayText,
+    stickerBadge,
+    onChangeStickerBadge: setStickerBadge,
+    progressBarEnabled,
+    onToggleProgressBar: () => setProgressBarEnabled((v) => !v),
+    visualizerEnabled,
+    onToggleVisualizer: () => setVisualizerEnabled((v) => !v),
+    pipLayer,
+    onSetPipFile: (f: File) => {
+      const url = URL.createObjectURL(f);
+      activeUrlsRef.current.push(url);
+      setPipLayer({
+        file: f,
+        url,
+        name: f.name,
+        kind: f.type.startsWith('image/') ? 'image' : 'video',
+        corner: 'br',
+        scalePct: 26,
+        opacity: 1,
+        startSec: 0,
+        endSec: timelineTotalDuration || 30,
+      });
+    },
+    onUpdatePipLayer: (patch: Partial<PipOverlayLayer>) =>
+      setPipLayer((prev) => (prev ? { ...prev, ...patch } : prev)),
+    onClearPipLayer: () => setPipLayer(null),
+    bgRemoveBusy,
+    onRemoveImageBgAsPip: (f: File) => void handleRemoveImageBgAsPip(f),
+    muteAudio,
+    onToggleMute: () => setMuteAudio((m) => !m),
+    audioGain,
+    onChangeAudioGain: setAudioGain,
+    cleanAudio,
+    onToggleCleanAudio: () => setCleanAudio((v) => !v),
+    eqPreset,
+    onChangeEqPreset: setEqPreset,
+    motionCardBusy,
+    onGenerateMotionCard: async (template: MotionCardTemplate, headline: string, subtitle: string) => {
+      setMotionCardBusy(true);
+      setErrorMsg(null);
+      try {
+        const cardFile = await renderMotionGraphicCardWebm({
+          template,
+          headline,
+          subtitle,
+          accentColor: brandKit.primaryColor,
+        });
+        await ingestFiles([cardFile], sources.length === 0);
+        setAiLogs((l) => [`Inserted animated 2.2s ${template} motion card.`, ...l.slice(0, 5)]);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Motion card synthesis failed.');
+      } finally {
+        setMotionCardBusy(false);
+      }
+    },
+    audioLayers,
+    onAddAudioFiles: (fl: FileList | File[]) => {
+      for (const f of Array.from(fl)) {
+        const url = URL.createObjectURL(f);
+        activeUrlsRef.current.push(url);
+        setAudioLayers((prev) => [
+          ...prev,
+          { id: `aud-${Date.now()}-${prev.length}`, name: f.name, file: f, url, durationSec: 30, volume: 0.45, startOffsetSec: 0, loop: false },
+        ]);
+      }
+    },
+    onGenerateRoyaltyFreeAudio: async (
+      preset: 'lofi-beat' | 'ambient-pad' | 'upbeat-pulse' | 'cinematic-swell' | 'sfx-whoosh' | 'sfx-pop' | 'sfx-chime'
+    ) => {
+      setSynthBusy(true);
+      try {
+        const f = await synthesizeRoyaltyFreeWav(preset);
+        const url = URL.createObjectURL(f);
+        activeUrlsRef.current.push(url);
+        setAudioLayers((prev) => [
+          ...prev,
+          {
+            id: `rf-${Date.now()}-${prev.length}`,
+            name: f.name,
+            file: f,
+            url,
+            durationSec: preset.startsWith('sfx-') ? 1.4 : 12,
+            volume: preset.startsWith('sfx-') ? 0.75 : 0.35,
+            startOffsetSec: preset.startsWith('sfx-') ? Number(currentTime.toFixed(1)) : 0,
+            loop: !preset.startsWith('sfx-'),
+          },
+        ]);
+      } finally {
+        setSynthBusy(false);
+      }
+    },
+    synthBusy,
+    onUpdateAudioLayerVolume: (id: string, volume: number) =>
+      setAudioLayers((prev) => prev.map((a) => (a.id === id ? { ...a, volume } : a))),
+    onRemoveAudioLayer: (id: string) => setAudioLayers((prev) => prev.filter((a) => a.id !== id)),
+    onOpenRecorder: () => setRecorderOpen(true),
+    transcriptLines,
+    transcribing,
+    translating,
+    showCaptions,
+    burnCaptionsOnExport,
+    captionStyle,
+    captionPosition,
+    onToggleShowCaptions: () => setShowCaptions((v) => !v),
+    onToggleBurnCaptions: () => setBurnCaptionsOnExport((v) => !v),
+    onChangeCaptionStyle: setCaptionStyle,
+    onChangeCaptionPosition: setCaptionPosition,
+    onSyncTranscript: () => void handleSyncTranscript(),
+    onImportSubtitleText: (raw: string) => {
+      const cues = parseSubtitlesToCues(raw, 0);
+      if (cues.length) {
+        setTranscriptLines(
+          cues.map((c, idx) => ({
+            id: `imp-${idx}`,
+            startSec: Number((c.startMs / 1000).toFixed(2)),
+            endSec: Number((c.endMs / 1000).toFixed(2)),
+            text: c.body,
+          }))
+        );
+        setShowCaptions(true);
+      }
+    },
+    onEditLineText: (idx: number, nextText: string) =>
+      setTranscriptLines((prev) => prev.map((l, i) => (i === idx ? { ...l, text: nextText } : l))),
+    onCutTranscriptSegment: handleCutTranscriptSegment,
+    onStripAllFillers: () =>
+      setTranscriptLines((prev) =>
+        prev.map((l) => {
+          const cleaned = stripFillerPhrases(l.text);
+          return cleaned ? { ...l, text: cleaned } : { ...l, excluded: true };
+        })
+      ),
+    onTranslateLines: (lang: string) => void handleTranslateLines(lang),
+    onSeekTo: seekTo,
+    onAddTranscriptSegment: (line: TranscriptSegment, i: number) => {
+      if (!primarySource) return;
+      const id = `tx-${i}-${Date.now()}`;
+      pushClipsWithUndo((prev) => [
+        ...prev,
+        {
+          id,
+          sourceId: primarySource.id,
+          trackId: 'V1',
+          timelineStartSec: Number(currentTime.toFixed(2)),
+          label: `Quote ${i + 1}`,
+          startSec: line.startSec,
+          endSec: line.endSec,
+          keep: true,
+        },
+      ]);
+      setSelectedClipId(id);
+    },
+    brandKit,
+    onChangeBrandKit: (next: BrandKitConfig) => {
+      setBrandKit(next);
+      saveBrandKit(next);
+    },
+  };
+
+  if (!primarySource) {
     return (
-      <div className="min-h-[calc(100dvh-3.5rem)] w-full bg-base flex flex-col">
+      <div className="min-h-[calc(100dvh-4.5rem)] w-full bg-base flex flex-col">
         <TopBar
           left={
             <Link
@@ -339,70 +1261,116 @@ export default function VideoStudioShell() {
               <span>Studio</span>
             </Link>
           }
-          center={<span className="text-xs font-semibold text-content">Video Timeline Studio</span>}
+          center={<span className="text-xs font-semibold text-content">Premiere Multi-Track Video Studio</span>}
+          right={
+            <button
+              type="button"
+              onClick={() => setRecorderOpen(true)}
+              className="px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-xs font-semibold text-content inline-flex items-center gap-1.5 hover:border-brand"
+            >
+              <Camera className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+              <span>Record</span>
+            </button>
+          }
         />
 
-        <div className="flex-1 flex items-center justify-center p-4">
-          <div className="max-w-lg w-full rounded-2xl border border-line bg-surface p-6 space-y-5 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-brand/12 border border-brand/25 flex items-center justify-center mx-auto">
+        <div className="flex-1 flex items-center justify-center p-4 py-8 sm:p-8">
+          <div className="max-w-2xl w-full rounded-[28px] border border-line bg-surface p-6 sm:p-10 space-y-6 shadow-workbench">
+            <div className="w-12 h-12 rounded-2xl bg-brand/12 border border-brand/25 flex items-center justify-center">
               <Film className="w-6 h-6 text-brand" aria-hidden="true" />
             </div>
-            <div className="space-y-1.5">
-              <h1 className="text-xl font-display font-semibold text-content">Pocket &amp; Desktop Video Studio</h1>
-              <p className="text-xs text-content-secondary leading-relaxed">
-                Frame-accurate timeline cuts, Whisper script editing, 9:16 Reels framing, audio gain, and local FFmpeg MP4 export.
+            <div className="space-y-3 max-w-xl">
+              <p className="text-xs font-medium text-content-secondary">Watermark-free 1080p / 4K NLE workspace</p>
+              <h1 className="text-[clamp(1.9rem,4.5vw,3.1rem)] font-display font-medium leading-[1.06] tracking-[-0.03em] text-content text-balance">
+                Edit, subtitle, dub, and publish locally.
+              </h1>
+              <p className="text-sm sm:text-base text-content-secondary leading-relaxed">
+                Drag-to-timeline multi-track NLE, Razor &amp; Magnetic Snap editing, AI Magic Cut, text-based script editing, webcam teleprompter + Speaker Coach, Chroma key, royalty-free audio, and private MP4 / GIF / WebM exports.
               </p>
             </div>
 
             <input
               ref={videoPickerRef}
               type="file"
-              accept="video/*"
+              multiple
+              accept="video/*,image/*"
               className="sr-only"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void loadVideoFile(f);
+                if (e.target.files?.length) void ingestFiles(e.target.files, true);
               }}
             />
-            <AdaptiveGlassButton
-              size="lg"
-              material="tinted"
-              onClick={() => videoPickerRef.current?.click()}
-              icon={<UploadCloud aria-hidden="true" />}
-              iconPosition="start"
-              className="w-full bg-brand text-white"
-            >
-              <span>Open Video Clip (MP4 / WebM / MOV / MKV)</span>
-            </AdaptiveGlassButton>
 
-            <div className="pt-2 border-t border-line-subtle flex flex-wrap justify-center gap-2">
-              {VIDEO_WORKFLOW_PILLS.map((wp) => {
-                const Icon = wp.icon;
-                return (
-                  <AdaptiveGlassButton
-                    key={wp.href}
-                    asChild
-                    size="sm"
-                    material="clear"
-                    className="!px-3 text-xs"
-                  >
-                    <Link href={wp.href}>
-                      <Icon className="text-brand" aria-hidden="true" />
-                      <span>{wp.label}</span>
-                    </Link>
-                  </AdaptiveGlassButton>
-                );
-              })}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-dashed border-line bg-surface-elevated/40 p-4 space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-content">Open Video or Photos</p>
+                  <p className="mt-0.5 text-xs text-content-secondary">MP4, WebM, MOV, MKV, or multi-clip</p>
+                </div>
+                <AdaptiveGlassButton
+                  size="lg"
+                  material="tinted"
+                  onClick={() => videoPickerRef.current?.click()}
+                  icon={<UploadCloud aria-hidden="true" />}
+                  iconPosition="start"
+                  className="w-full bg-brand text-white"
+                >
+                  <span>Choose media</span>
+                </AdaptiveGlassButton>
+              </div>
+
+              <div className="rounded-2xl border border-line bg-surface-elevated/40 p-4 space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-content">Record Camera or Screen</p>
+                  <p className="mt-0.5 text-xs text-content-secondary">Built-in Teleprompter &amp; Speaker Coach</p>
+                </div>
+                <AdaptiveGlassButton
+                  size="lg"
+                  material="clear"
+                  onClick={() => setRecorderOpen(true)}
+                  icon={<Camera className="text-brand" aria-hidden="true" />}
+                  iconPosition="start"
+                  className="w-full"
+                >
+                  <span>Open Studio Recorder</span>
+                </AdaptiveGlassButton>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-line-subtle space-y-2.5">
+              <p className="text-xs font-medium text-content-secondary">Dedicated standalone tools</p>
+              <div className="flex flex-wrap gap-2">
+                {VIDEO_WORKFLOW_PILLS.map((wp) => {
+                  const Icon = wp.icon;
+                  return (
+                    <AdaptiveGlassButton key={wp.href} asChild size="sm" material="clear" className="!px-3 text-xs">
+                      <Link href={wp.href}>
+                        <Icon className="text-brand" aria-hidden="true" />
+                        <span>{wp.label}</span>
+                      </Link>
+                    </AdaptiveGlassButton>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
+
+        <StudioRecorderModal
+          open={recorderOpen}
+          initialScript={teleprompterScript}
+          onClose={() => setRecorderOpen(false)}
+          onInsertMainClip={(f) => void ingestFiles([f], true)}
+          onInsertPipLayer={(f) => panelDeckProps.onSetPipFile(f)}
+          onInsertAudioLayer={(f) => panelDeckProps.onAddAudioFiles([f])}
+        />
       </div>
     );
   }
 
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] h-[calc(100dvh-3.5rem)] w-full bg-base flex flex-col overflow-hidden">
+    <div className="h-[calc(100dvh-72px)] w-full bg-base flex flex-col overflow-hidden">
       <TopBar
+        sticky={false}
         left={
           <div className="flex items-center gap-2 min-w-0">
             <AdaptiveGlassButton
@@ -416,34 +1384,75 @@ export default function VideoStudioShell() {
                 <ArrowLeft aria-hidden="true" />
               </Link>
             </AdaptiveGlassButton>
-            <span className="text-xs font-semibold text-content truncate">{file.name}</span>
+            <span className="text-xs font-semibold text-content truncate max-w-[120px] sm:max-w-xs">
+              {primarySource.name}
+            </span>
+            <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-surface-elevated border border-line text-[10px] font-mono text-content-secondary">
+              {keptClips.length} clip{keptClips.length === 1 ? '' : 's'}
+            </span>
           </div>
         }
         right={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <input
               ref={videoPickerRef}
               type="file"
-              accept="video/*"
+              multiple
+              accept="video/*,image/*"
               className="sr-only"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void loadVideoFile(f);
+                if (e.target.files?.length) void ingestFiles(e.target.files, true);
               }}
             />
+
+            {clipUndoStack.length > 0 && (
+              <button
+                type="button"
+                onClick={handleUndoClips}
+                title="Undo timeline edit (Ctrl+Z)"
+                aria-label="Undo last timeline edit"
+                className="h-8 px-2 rounded-lg border border-line bg-surface-elevated text-xs text-content-secondary hover:text-content inline-flex items-center gap-1"
+              >
+                <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {clipRedoStack.length > 0 && (
+              <button
+                type="button"
+                onClick={handleRedoClips}
+                title="Redo timeline edit (Ctrl+Shift+Z)"
+                aria-label="Redo timeline edit"
+                className="h-8 px-2 rounded-lg border border-line bg-surface-elevated text-xs text-content-secondary hover:text-content inline-flex items-center gap-1"
+              >
+                <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setRecorderOpen(true)}
+              className="h-8 px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content inline-flex items-center gap-1 hover:border-brand"
+            >
+              <Camera className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+              <span className="hidden sm:inline">Record</span>
+            </button>
+
             <AdaptiveGlassButton
               size="sm"
               material="clear"
               onClick={() => videoPickerRef.current?.click()}
-              className="!px-3 text-xs"
+              className="hidden sm:inline-flex !px-2.5 text-xs"
             >
               <span>Replace</span>
             </AdaptiveGlassButton>
+
             <AdaptiveGlassButton
               size="sm"
               material="tinted"
-              disabled={rendering || !keptClips.length}
-              onClick={() => void handleExportMp4()}
+              disabled={!keptClips.length}
+              onClick={() => {
+                setExportOpen(true);
+              }}
               className="bg-brand text-white"
             >
               <CheckCircle2 aria-hidden="true" />
@@ -453,138 +1462,305 @@ export default function VideoStudioShell() {
         }
       />
 
-      {/* Desktop 3-Pane NLE Grid | Mobile Locked Viewport Stack */}
-      <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 overflow-hidden">
-        {/* Desktop Left: Whisper Script & Segments Bin */}
-        <aside className="hidden lg:flex lg:col-span-3 border-r border-line bg-surface p-3.5 flex-col overflow-y-auto">
-          <TranscriptEditPane
-            lines={transcriptLines}
-            transcribing={transcribing}
-            onSyncTranscript={() => void handleSyncTranscript()}
-            onSeekTo={seekTo}
-            onAddSegment={(line, i) => {
-              const id = `tx-${i}-${Date.now()}`;
-              setClips((prev) => [
-                ...prev,
-                { id, label: `Quote ${i + 1}`, startSec: line.startSec, endSec: line.endSec, keep: true },
-              ]);
-              setSelectedClipId(id);
-            }}
-          />
-        </aside>
+      {/* Premiere Pro 4-Quadrant Upper Studio + Full-Width Lower Multi-Track Timeline */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden border-t border-line/70 bg-surface-elevated/20">
+        {/* Upper Studio Quadrant Row */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          {/* Desktop Vertical Icon Navigation Rail */}
+          <nav
+            aria-label="Studio editing categories"
+            className="hidden lg:flex w-[64px] shrink-0 border-r border-line/80 bg-surface py-1.5 px-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {STUDIO_TOOL_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activePanel === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActivePanel(tab.id)}
+                  className={`py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                    active
+                      ? 'bg-brand/12 text-brand'
+                      : 'text-content-secondary hover:text-content hover:bg-surface-elevated'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="text-center leading-tight">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-        {/* Center Preview + Magnetic Timeline + Mobile Bottom Toolbar */}
-        <div className="flex-1 min-h-0 flex flex-col lg:col-span-9 overflow-hidden">
-          <VideoPreviewStage
-            videoRef={videoRef}
-            videoUrl={videoUrl}
-            playing={playing}
-            currentTime={currentTime}
-            durationSec={durationSec}
-            aspectGuide={aspectGuide}
-            overlayText={overlayText}
-            playbackSpeed={playbackSpeed}
-            muteAudio={muteAudio}
-            onTogglePlay={togglePlay}
-            onSeekBy={(delta) => seekTo(currentTime + delta)}
-            onSeekTo={seekTo}
-            onLoadedDuration={(d) => {
-              if (Number.isFinite(d) && d > 0) {
-                const safeDur = Number(d.toFixed(2));
-                setDurationSec(safeDur);
-                setClips((prev) =>
-                  prev.length === 1 && prev[0].id === 'clip-1' ? [{ ...prev[0], endSec: safeDur }] : prev
-                );
-              }
-            }}
-            onTimeUpdate={setCurrentTime}
-            onPlayingChange={setPlaying}
-          />
+          {/* Desktop Left Quadrant: Draggable Project Media Bin */}
+          <aside className="hidden xl:flex w-[248px] shrink-0 border-r border-line/80 bg-surface flex-col min-h-0">
+            <ProjectMediaBin
+              sources={sources}
+              activeSourceId={primarySource.id}
+              onImportFiles={(fl) => void ingestFiles(fl, false)}
+              onAppendSourceToTimeline={(srcId) => handleDropSourceAsset(srcId, 'V1', currentTime)}
+              onRemoveSourceAsset={(srcId) => {
+                if (sources.length <= 1) return;
+                setSources((prev) => prev.filter((s) => s.id !== srcId));
+                pushClipsWithUndo((prev) => prev.filter((c) => c.sourceId !== srcId));
+              }}
+            />
+          </aside>
 
-          <MagneticTimeline
-            durationSec={durationSec}
-            currentTime={currentTime}
-            clips={clips}
-            selectedClipId={selectedClipId}
-            onSelectClip={setSelectedClipId}
-            onSeekTo={seekTo}
-            onSplitAtPlayhead={splitAtPlayhead}
-            onAddSegmentAtPlayhead={() => {
-              const id = `clip-${Date.now()}`;
-              setClips((prev) => [
+          {/* Center Quadrant: Cinema Program Monitor */}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-base/40">
+            <VideoPreviewStage
+              videoRef={videoRef}
+              videoUrl={primarySource.url}
+              sourceKind={primarySource.kind}
+              playing={playing}
+              currentTime={currentTime}
+              durationSec={timelineTotalDuration}
+              aspectGuide={aspectGuide}
+              aspectFitMode={aspectFitMode}
+              cropMargins={cropMargins}
+              rotateDeg={rotateDeg}
+              flipH={flipH}
+              flipV={flipV}
+              color={color}
+              chromaKey={chromaKey}
+              overlayText={overlayText}
+              stickerBadge={stickerBadge}
+              showCaptions={showCaptions}
+              captionStyle={captionStyle}
+              captionPosition={captionPosition}
+              activeTranscriptLine={activeTranscriptLine}
+              progressBarEnabled={progressBarEnabled}
+              visualizerEnabled={visualizerEnabled}
+              waveformBars={waveformBars}
+              pipLayer={pipLayer}
+              brandKit={brandKit}
+              playbackSpeed={playbackSpeed}
+              muteAudio={muteAudio}
+              onToggleMute={() => setMuteAudio((m) => !m)}
+              onTogglePlay={togglePlay}
+              onSeekBy={(delta) => seekTo(currentTime + delta)}
+              onSeekTo={seekTo}
+              onLoadedDuration={(d) => {
+                if (Number.isFinite(d) && d > 0) {
+                  const safeDur = Number(d.toFixed(2));
+                  setSources((prev) =>
+                    prev.map((s) => (s.id === primarySource.id ? { ...s, durationSec: safeDur } : s))
+                  );
+                  setClips((prev) =>
+                    prev.length === 1 && prev[0].sourceId === primarySource.id
+                      ? [{ ...prev[0], endSec: safeDur }]
+                      : prev
+                  );
+                }
+              }}
+              onTimeUpdate={setCurrentTime}
+              onPlayingChange={setPlaying}
+            />
+          </div>
+
+          {/* Desktop Right Quadrant: Effect Controls & AI Inspector */}
+          <aside className="hidden lg:flex w-[320px] xl:w-[335px] shrink-0 border-l border-line/80 bg-surface p-3 flex-col overflow-y-auto">
+            <VideoStudioPanelDeck {...panelDeckProps} />
+          </aside>
+        </div>
+
+        {/* Full-Width Multi-Track Premiere Timeline */}
+        <MagneticTimeline
+          durationSec={timelineTotalDuration}
+          currentTime={currentTime}
+          tracks={tracks}
+          clips={placedClips}
+          selectedClipId={selectedClipId}
+          waveformBars={waveformBars}
+          audioLayers={audioLayers}
+          pipLayer={pipLayer}
+          transcriptLines={transcriptLines}
+          toolMode={toolMode}
+          snapEnabled={snapEnabled}
+          onChangeToolMode={setToolMode}
+          onToggleSnap={() => setSnapEnabled((s) => !s)}
+          onSelectClip={setSelectedClipId}
+          onSeekTo={seekTo}
+          onSplitAtPlayhead={splitAtPlayhead}
+          onRazorSplitClip={(clipId, hitSec) => {
+            pushClipsWithUndo((prev) => {
+              const res = razorSplitClipAtTime(prev, clipId, hitSec);
+              if (res.selectedNewId) setSelectedClipId(res.selectedNewId);
+              return res.nextClips;
+            });
+          }}
+          onMoveClip={(clipId, newStart, newTrackId) =>
+            setClips((prev) => moveClipOnTimeline(prev, clipId, newStart, newTrackId))
+          }
+          onTrimClipEdge={(clipId, edge, deltaSec) =>
+            setClips((prev) =>
+              trimClipEdgeOnTimeline(prev, clipId, edge, deltaSec, primarySource?.durationSec || 60)
+            )
+          }
+          onDeleteClip={handleDeleteClip}
+          onAddSegmentAtPlayhead={() => {
+            const id = `clip-${Date.now()}`;
+            pushClipsWithUndo((prev) => [
+              ...prev,
+              {
+                id,
+                sourceId: primarySource.id,
+                trackId: 'V1',
+                timelineStartSec: Number(currentTime.toFixed(2)),
+                label: `Segment ${prev.length + 1}`,
+                startSec: 0,
+                endSec: Math.min(primarySource.durationSec, 4),
+                keep: true,
+              },
+            ]);
+            setSelectedClipId(id);
+          }}
+          onDuplicateClip={(id) => {
+            pushClipsWithUndo((prev) => {
+              const placed = ensureTimelinePlacements(prev);
+              const idx = placed.findIndex((c) => c.id === id);
+              if (idx < 0) return prev;
+              const srcClip = placed[idx];
+              const dup: TimelineClip = {
+                ...srcClip,
+                id: `${srcClip.id}-dup-${Date.now()}`,
+                label: `${srcClip.label} Copy`,
+                timelineStartSec: Number(((srcClip.timelineStartSec ?? 0) + getClipDurationSec(srcClip)).toFixed(2)),
+              };
+              const next = [...placed];
+              next.splice(idx + 1, 0, dup);
+              return next;
+            });
+          }}
+          onCloseGaps={() => pushClipsWithUndo((prev) => rippleCloseTrackGaps(prev, 'V1'))}
+          onToggleKeepClip={(id) =>
+            pushClipsWithUndo((prev) => prev.map((c) => (c.id === id ? { ...c, keep: !c.keep } : c)))
+          }
+          onAddTrack={(kind) => {
+            setTracks((prev) => {
+              const num = prev.filter((t) => t.kind === kind).length + 1;
+              const prefix = kind === 'video' ? 'V' : 'A';
+              const id = `${prefix}${num}`;
+              return [
                 ...prev,
                 {
                   id,
-                  label: `Segment ${prev.length + 1}`,
-                  startSec: Number(currentTime.toFixed(2)),
-                  endSec: Math.min(durationSec, Number((currentTime + 4).toFixed(2))),
-                  keep: true,
+                  label: `${kind === 'video' ? 'Video' : 'Audio'} ${num}`,
+                  kind,
+                  muted: false,
+                  locked: false,
+                  hidden: false,
                 },
-              ]);
-              setSelectedClipId(id);
-            }}
-            onToggleKeepClip={(id) =>
-              setClips((prev) => prev.map((c) => (c.id === id ? { ...c, keep: !c.keep } : c)))
-            }
-          />
+              ];
+            });
+          }}
+          onToggleTrackFlag={(trackId, flag) =>
+            setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, [flag]: !t[flag] } : t)))
+          }
+          onDeleteTrack={(trackId) => {
+            if (trackId === 'V1') return;
+            setTracks((prev) => prev.filter((t) => t.id !== trackId));
+            pushClipsWithUndo((prev) => prev.filter((c) => (c.trackId || 'V1') !== trackId));
+          }}
+          onDropSourceAsset={handleDropSourceAsset}
+        />
 
-          <div className="shrink-0 flex flex-col">
-            <VideoBottomToolbar
-              activePanel={activePanel}
-              onSelectPanel={setActivePanel}
-              selectedClip={selectedClip}
-              clipsCount={clips.length}
-              durationSec={durationSec}
-              onUpdateClip={(id, patch) =>
-                setClips((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
-              }
-              onDeleteClip={(id) => setClips((prev) => prev.filter((c) => c.id !== id))}
-              overlayText={overlayText}
-              onChangeOverlayText={setOverlayText}
-              muteAudio={muteAudio}
-              onToggleMute={() => setMuteAudio((m) => !m)}
-              audioGain={audioGain}
-              onChangeAudioGain={setAudioGain}
-              aspectGuide={aspectGuide}
-              onChangeAspectGuide={setAspectGuide}
-              playbackSpeed={playbackSpeed}
-              onChangePlaybackSpeed={setPlaybackSpeed}
-              transcriptLines={transcriptLines}
-              transcribing={transcribing}
-              onSyncTranscript={() => void handleSyncTranscript()}
-              onSeekTo={seekTo}
-              onAddTranscriptSegment={(line, i) => {
-                const id = `tx-${i}-${Date.now()}`;
-                setClips((prev) => [
-                  ...prev,
-                  { id, label: `Quote ${i + 1}`, startSec: line.startSec, endSec: line.endSec, keep: true },
-                ]);
-                setSelectedClipId(id);
-              }}
-            />
-          </div>
-        </div>
+        {/* Mobile Bottom Contextual Drawer + Rail */}
+        <VideoBottomToolbar {...panelDeckProps} onSelectPanel={setActivePanel} />
       </div>
 
-      {/* Deterministic Render Progress & Result Sheet */}
+      {/* Pro Multi-Format Exporter Sheet */}
       <BottomSheet
         open={exportOpen}
         onClose={() => {
           if (!rendering) setExportOpen(false);
         }}
         overlayId="v2-video-export-sheet"
-        title="MP4 Render & Export"
-        subtitle={`${keptClips.length} active segment(s)`}
+        title="Export Video Project"
+        subtitle="Watermark-free local FFmpeg render"
       >
         <div className="space-y-4">
+          {!rendering && !result && (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {(
+                  [
+                    { id: 'mp4', label: 'MP4 (H.264)' },
+                    { id: 'mov', label: 'MOV' },
+                    { id: 'webm', label: 'WebM (VP9)' },
+                    { id: 'gif', label: 'Animated GIF' },
+                    { id: 'mp3', label: 'MP3 Audio' },
+                  ] as Array<{ id: VideoExportFormat; label: string }>
+                ).map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => setExportFormat(fmt.id)}
+                    className={`py-2 px-2.5 rounded-xl border font-semibold ${
+                      exportFormat === fmt.id ? 'border-brand bg-brand text-brand-fg' : 'border-line bg-surface-elevated'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
+
+              {exportFormat !== 'mp3' && exportFormat !== 'gif' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-line bg-surface-elevated">
+                  <div>
+                    <span className="font-semibold block">Quality &amp; Resolution</span>
+                    {hardwareCaps && (
+                      <span className="text-[10px] text-content-secondary font-mono">
+                        {hardwareCaps.h264Hardware
+                          ? 'WebCodecs H.264 GPU Ready'
+                          : hardwareCaps.webCodecsAvailable
+                            ? 'WebCodecs + WASM H.264 Ready'
+                            : 'WASM H.264 Ready'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(['original', '720p', '1080p', '4k'] as const).map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => setResolutionTier(tier)}
+                        className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] ${
+                          resolutionTier === tier ? 'border-brand bg-brand text-brand-fg' : 'border-line bg-surface'
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={!keptClips.length}
+                onClick={() => void handleExportProject()}
+                className="w-full py-2.5 px-4 rounded-xl bg-brand text-brand-fg font-semibold text-sm inline-flex items-center justify-center gap-2"
+              >
+                <Wand2 className="w-4 h-4" aria-hidden="true" />
+                <span>Render {exportFormat.toUpperCase()} Now</span>
+              </button>
+            </div>
+          )}
+
           {rendering && (
             <ExecutionTimeline
               running
-              title="Encoding local MP4 via FFmpeg"
+              title={`Rendering ${exportFormat.toUpperCase()} locally`}
               progressPct={progress}
               steps={[
                 { id: 'ff-init', label: 'Initialized FFmpeg WebAssembly engine', status: 'done' },
-                { id: 'ff-exec', label: `Rendering ${keptClips.length} segment(s) (${progress}%)`, status: 'active' },
+                {
+                  id: 'ff-exec',
+                  label: `Compositing ${keptClips.length} clip(s) & tracks (${progress}%)`,
+                  status: 'active',
+                },
               ]}
             />
           )}
@@ -601,21 +1777,30 @@ export default function VideoStudioShell() {
               sizeBytes={result.sizeBytes}
               elapsedMs={result.elapsedMs}
               summary={result.summary}
-              statusLabel="Browser Timeline Export"
+              statusLabel="Watermark-Free Studio Export"
               onDownload={(name) => void saveOrShareArtifact(result.blob, name, name)}
               onReset={() => {
                 setResult(null);
-                setExportOpen(false);
               }}
               chainTargets={[
-                { href: '/tools/video-compressor', label: 'Compress' },
-                { href: '/tools/subtitle-burner', label: 'Burn Subtitles' },
-                { href: '/tools/audio-extractor', label: 'Extract Audio' },
+                { href: '/tools/video-compressor', label: 'Compress Size' },
+                { href: '/tools/subtitle-burner', label: 'Subtitle Tool' },
+                { href: '/tools/audio-extractor', label: 'Audio Studio' },
+                { href: '/tools/batch-centre', label: 'Batch Queue' },
               ]}
             />
           )}
         </div>
       </BottomSheet>
+
+      <StudioRecorderModal
+        open={recorderOpen}
+        initialScript={teleprompterScript || generatedScript}
+        onClose={() => setRecorderOpen(false)}
+        onInsertMainClip={(f) => void ingestFiles([f], false)}
+        onInsertPipLayer={(f) => panelDeckProps.onSetPipFile(f)}
+        onInsertAudioLayer={(f) => panelDeckProps.onAddAudioFiles([f])}
+      />
     </div>
   );
 }

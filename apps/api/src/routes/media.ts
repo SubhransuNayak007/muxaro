@@ -16,6 +16,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyPluginAsync } from 'fastify';
+import { resolveRequestAuth } from '../middleware/auth.middleware.js';
 import {
   adapterService,
   UPLOADS_ROOT,
@@ -37,6 +38,7 @@ const MULTIPART_ROOT = path.join(UPLOADS_ROOT, 'multipart');
 
 interface MultipartSession {
   uploadId: string;
+  ownerActorId: string;
   originalFilename: string;
   safeFilename: string;
   totalSize: number;
@@ -382,6 +384,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     },
   }, async (request, reply) => {
     const requestId = (request.id as string) || `req_${Date.now()}`;
+    const auth = resolveRequestAuth(request, reply);
     const body = request.body as {
       filename: string;
       totalSize: number;
@@ -432,6 +435,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
 
     const session: MultipartSession = {
       uploadId,
+      ownerActorId: auth.actorId,
       originalFilename,
       safeFilename,
       totalSize: body.totalSize,
@@ -477,6 +481,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     },
   }, async (request, reply) => {
     const requestId = (request.id as string) || `req_${Date.now()}`;
+    const auth = resolveRequestAuth(request, reply);
     const { uploadId, partNumber: partStr } = request.params as { uploadId: string; partNumber: string };
     const partNumber = Number.parseInt(partStr, 10);
 
@@ -489,6 +494,17 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           code,
           message: `Upload session ${uploadId} not found or expired`,
           userMessage: mapHumanFriendlyError(code),
+        },
+        requestId,
+      });
+    }
+    if (session.ownerActorId !== auth.actorId) {
+      return reply.code(403).send({
+        success: false,
+        error: {
+          code: 'ERR_FORBIDDEN',
+          message: 'Multipart upload session belongs to a different owner.',
+          userMessage: 'This upload session belongs to a different account or browser session.',
         },
         requestId,
       });
@@ -579,6 +595,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     },
   }, async (request, reply) => {
     const requestId = (request.id as string) || `req_${Date.now()}`;
+    const auth = resolveRequestAuth(request, reply);
     const { uploadId } = request.params as { uploadId: string };
 
     const session = multipartSessions.get(uploadId);
@@ -590,6 +607,17 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           code,
           message: `Upload session ${uploadId} not found or expired`,
           userMessage: mapHumanFriendlyError(code),
+        },
+        requestId,
+      });
+    }
+    if (session.ownerActorId !== auth.actorId) {
+      return reply.code(403).send({
+        success: false,
+        error: {
+          code: 'ERR_FORBIDDEN',
+          message: 'Multipart upload session belongs to a different owner.',
+          userMessage: 'This upload session belongs to a different account or browser session.',
         },
         requestId,
       });
@@ -687,7 +715,21 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     },
   }, async (request, reply) => {
     const requestId = (request.id as string) || `req_${Date.now()}`;
+    const auth = resolveRequestAuth(request, reply);
     const { uploadId } = request.params as { uploadId: string };
+
+    const session = multipartSessions.get(uploadId);
+    if (session && session.ownerActorId !== auth.actorId) {
+      return reply.code(403).send({
+        success: false,
+        error: {
+          code: 'ERR_FORBIDDEN',
+          message: 'Multipart upload session belongs to a different owner.',
+          userMessage: 'You do not have permission to cancel this upload session.',
+        },
+        requestId,
+      });
+    }
 
     cleanupMultipartSession(uploadId);
 

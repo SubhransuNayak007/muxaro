@@ -85,7 +85,7 @@ export const DEV_TOOLS_CATALOG: ExtendedCatalogEntry[] = DEV_TOOL_SPECS.map((s) 
     'indigo',
     s.panel === 'crypto' || s.panel === 'jwt' || s.panel === 'totp' || s.panel === 'keygen'
       ? 'Crypto & Keys'
-      : s.panel === 'network' || s.panel === 'chmod' || s.panel === 'hexviewer' || s.panel === 'hw-ext'
+      : s.panel === 'network' || s.panel === 'chmod' || s.panel === 'hexviewer' || s.panel === 'file-inspector' || s.panel === 'hw-ext'
         ? 'Network & Bytes'
         : 'HTTP & Code',
     [...s.keywords, 'developer', 'security']
@@ -117,7 +117,9 @@ export const SOCIAL_TOOLS_CATALOG: ExtendedCatalogEntry[] = SOCIAL_TOOL_SPECS.ma
     s.tag,
     'social',
     'amber',
-    s.panel === 'image' || s.panel === 'sticker' ? 'Banners & Thumbnails' : 'Captions & Threads',
+    s.panel === 'image' || s.panel === 'sticker' || s.panel === 'tweet-card'
+      ? 'Banners & Thumbnails'
+      : 'Captions & Threads',
     [...s.keywords, 'social']
   )
 );

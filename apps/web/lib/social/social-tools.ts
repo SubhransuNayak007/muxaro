@@ -3,7 +3,7 @@ export interface SocialToolSpec {
   title: string;
   description: string;
   tag: string;
-  panel: 'image' | 'counter' | 'caption' | 'hashtags' | 'threads' | 'sticker' | 'og-meta';
+  panel: 'tweet-card' | 'image' | 'counter' | 'caption' | 'hashtags' | 'threads' | 'sticker' | 'og-meta';
   preset?: {
     width: number;
     height: number;
@@ -15,6 +15,23 @@ export interface SocialToolSpec {
 }
 
 export const SOCIAL_TOOL_SPECS: ReadonlyArray<SocialToolSpec> = [
+  {
+    slug: 'tweet-to-image',
+    title: 'Tweet & Social Post to Image Converter',
+    description:
+      'Convert X, Threads, Substack, and Bluesky posts (or batch up to 6 URLs) into editable, watermark-free 3D cards in PNG, JPG, and WebP.',
+    tag: 'Post to Image',
+    panel: 'tweet-card',
+    keywords: [
+      'tweet to image',
+      'twitter screenshot generator',
+      'threads to image',
+      'substack note image',
+      'bluesky post image',
+      'batch tweet to image',
+      'zero watermark tweet card',
+    ],
+  },
   { slug: 'social-image-maker', title: 'Social Image Maker', description: 'Compose branded post cards and cover art with gradient backdrops and safe zones.', tag: 'Social Art', panel: 'image', preset: { width: 1200, height: 630, label: 'OG / Social Card (1200×630)', safeMarginPct: 8 }, keywords: ['social image maker'] },
   { slug: 'social-image-resizer', title: 'Social Image Resizer', description: 'Fit any photo into X, Instagram, LinkedIn or YouTube dimensions with safe areas.', tag: 'Resize', panel: 'image', preset: { width: 1080, height: 1080, label: 'Instagram Square (1080×1080)', safeMarginPct: 7 }, keywords: ['social image resizer'] },
   { slug: 'instagram-post-image', title: 'Instagram Post Maker (1080×1080)', description: 'Square 1080×1080 feed posts with crisp cropping and headline overlays.', tag: 'IG 1:1', panel: 'image', preset: { width: 1080, height: 1080, label: 'Instagram Post (1080×1080)', safeMarginPct: 7 }, keywords: ['instagram post'] },

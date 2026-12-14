@@ -30,9 +30,11 @@ import {
   abortMultipartUpload,
   verifyMagicBytes,
 } from '../lib/s3.js';
+import { validateSafePath } from '@vyro/security';
 import { config } from '../config.js';
 
 const LOCAL_UPLOADS_ROOT = path.resolve(process.cwd(), '.muxaro-uploads');
+const MAX_MULTIPART_PARTS = 10_000;
 
 function signLocalUploadPartToken(
   sessionId: string,
@@ -91,17 +93,27 @@ function resolveRequestOriginAndPrefix(request: FastifyRequest): { origin: strin
   const routePrefix = url.startsWith('/api/v1') ? '/api/v1' : url.startsWith('/v1') ? '/v1' : '';
   const publicOriginHeader = request.headers['x-muxaro-public-origin'];
   const rawPublicOrigin = (Array.isArray(publicOriginHeader) ? publicOriginHeader[0] : publicOriginHeader || '').trim();
-  if (/^https?:\/\/[a-zA-Z0-9.-]+(?::\d+)?$/i.test(rawPublicOrigin)) {
-    return { origin: rawPublicOrigin.replace(/\/+$/, ''), routePrefix };
+  const knownOrigins = new Set([
+    config.siteUrl,
+    process.env.API_PUBLIC_ORIGIN || '',
+    'https://muxaro.app',
+    'https://muxaro.vercel.app',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+  ].filter(Boolean).map((value) => {
+    try { return new URL(value).origin; } catch { return ''; }
+  }));
+  if (rawPublicOrigin) {
+    try {
+      const candidate = new URL(rawPublicOrigin);
+      if ((candidate.protocol === 'http:' || candidate.protocol === 'https:') && knownOrigins.has(candidate.origin)) {
+        return { origin: candidate.origin, routePrefix };
+      }
+    } catch {
+      // Ignore malformed or untrusted origin hints and use the configured site origin.
+    }
   }
-
-  const protoHeader = request.headers['x-forwarded-proto'];
-  const proto = (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader || request.protocol || 'http')
-    .split(',')[0]
-    .trim();
-  const hostHeader = request.headers['x-forwarded-host'] || request.headers.host || '127.0.0.1:4000';
-  const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader).split(',')[0].trim();
-  return { origin: `${proto}://${host}`, routePrefix };
+  return { origin: new URL(config.siteUrl).origin, routePrefix };
 }
 
 function verifyLocalMagicBytes(
@@ -524,12 +536,17 @@ export const uploadsRoutes: FastifyPluginAsync = async (fastify) => {
 
       try {
         for (const p of sortedParts) {
-          const partPath = path.join(sessionDir, `part_${p.partNumber}`);
-          if (!fs.existsSync(partPath)) {
-            throw MuxaroError.badRequest(`Missing uploaded part ${p.partNumber}`);
+          const partNum = Number(p?.partNumber);
+          if (!Number.isInteger(partNum) || partNum < 1 || partNum > MAX_MULTIPART_PARTS) {
+            throw MuxaroError.badRequest('Invalid multipart part number.');
+          }
+          const partPath = path.join(sessionDir, `part_${partNum}`);
+          const resolvedCheck = validateSafePath(partPath, [sessionDir], { mustExist: true });
+          if (!resolvedCheck.isSafe || !resolvedCheck.resolvedPath) {
+            throw MuxaroError.badRequest(`Missing or unsafe uploaded part ${partNum}`);
           }
           await new Promise<void>((resolve, reject) => {
-            const rs = fs.createReadStream(partPath);
+            const rs = fs.createReadStream(resolvedCheck.resolvedPath!);
             rs.on('error', reject);
             rs.on('end', resolve);
             rs.pipe(out, { end: false });

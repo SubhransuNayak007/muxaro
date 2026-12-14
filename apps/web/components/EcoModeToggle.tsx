@@ -33,10 +33,10 @@ export function EcoModeToggle({ className = '', showLabel = false }: EcoModeTogg
       aria-pressed={active}
       icon={<Leaf aria-hidden="true" />}
       iconPosition="start"
-      className={`${showLabel ? '!px-3.5 text-xs' : 'w-10 !px-0'} ${
+      className={`${showLabel ? '!px-3.5 min-w-[114px] justify-center whitespace-nowrap text-xs' : 'w-10 !px-0'} ${
         active
           ? 'border border-emerald-500/40 bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-          : ''
+          : 'border border-transparent'
       } ${className}`}
     >
       {showLabel ? <span>{active ? 'Glass Off' : 'Eco'}</span> : null}

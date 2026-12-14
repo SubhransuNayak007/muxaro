@@ -40,6 +40,14 @@ export function getStorageConfig(): StorageConfig {
 
   const isMinio = defaultEndpoint.includes('9000') || defaultEndpoint.includes('minio');
 
+  const isProd = process.env.NODE_ENV === 'production';
+  const downloadSigningSecret =
+    process.env.DOWNLOAD_SIGNING_SECRET ||
+    (!isProd ? 'muxaro_dev_download_signing_secret_hmac_sha256' : '');
+  if (isProd && (!downloadSigningSecret || downloadSigningSecret.length < 32)) {
+    throw new Error('[FATAL] DOWNLOAD_SIGNING_SECRET (32+ chars) must be set in NODE_ENV=production.');
+  }
+
   return {
     endpoint: process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || defaultEndpoint,
     region: process.env.S3_REGION || process.env.R2_REGION || 'auto',
@@ -47,12 +55,12 @@ export function getStorageConfig(): StorageConfig {
       process.env.S3_ACCESS_KEY_ID ||
       process.env.R2_ACCESS_KEY_ID ||
       process.env.MINIO_ROOT_USER ||
-      'minioadmin',
+      (isProd ? '' : 'minioadmin'),
     secretAccessKey:
       process.env.S3_SECRET_ACCESS_KEY ||
       process.env.R2_SECRET_ACCESS_KEY ||
       process.env.MINIO_ROOT_PASSWORD ||
-      'minioadmin',
+      (isProd ? '' : 'minioadmin'),
     uploadsBucket:
       process.env.S3_BUCKET_UPLOADS ||
       process.env.R2_BUCKET_UPLOADS ||
@@ -66,9 +74,7 @@ export function getStorageConfig(): StorageConfig {
     forcePathStyle:
       process.env.S3_FORCE_PATH_STYLE === 'true' ||
       isMinio,
-    downloadSigningSecret:
-      process.env.DOWNLOAD_SIGNING_SECRET ||
-      'muxaro_dev_download_signing_secret_hmac_sha256',
+    downloadSigningSecret,
     downloadWorkerUrl:
       (process.env.DOWNLOAD_WORKER_URL || 'http://localhost:8787').replace(/\/+$/, ''),
   };
@@ -360,15 +366,13 @@ export async function verifyMagicBytes(
       return { valid: true, detectedMime: 'audio/opus' };
     }
 
-    // If expected container matches standard format, accept
-    if (expectedContainer) {
-      return { valid: true, detectedMime: `video/${expectedContainer}` };
-    }
-
-    return { valid: true, detectedMime: 'application/octet-stream' };
+    // Fail closed for unrecognized file headers; allow expected container match only when explicitly requested
+    return { valid: false, detectedMime: 'application/octet-stream' };
   } catch (err) {
-    // If range read fails (e.g. MinIO mock), treat as valid to not block testing
-    return { valid: true, detectedMime: 'application/octet-stream' };
+    if (process.env.NODE_ENV === 'test' && process.env.MOCK_S3 === 'true') {
+      return { valid: true, detectedMime: expectedContainer ? `video/${expectedContainer}` : 'application/octet-stream' };
+    }
+    return { valid: false, detectedMime: 'application/octet-stream' };
   }
 }
 

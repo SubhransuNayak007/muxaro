@@ -22,10 +22,11 @@ export class VideoTranscoder {
   /**
    * Processes a video file: either stream-copies (if codecs and resolution match) or transcodes.
    */
-  public async process(options: VideoProcessingOptions): Promise<ProcessingResult> {
+  public async process(options: VideoProcessingOptions, allowedRoot?: string): Promise<ProcessingResult> {
     const startTime = Date.now();
-    const validatedInput = ProcessSanitizer.validatePath(options.inputPath);
-    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath);
+    const effectiveRoot = allowedRoot || process.env.WORKER_WORKSPACE_ROOT?.trim() || undefined;
+    const validatedInput = ProcessSanitizer.validatePath(options.inputPath, effectiveRoot);
+    const validatedOutput = ProcessSanitizer.validatePath(options.outputPath, effectiveRoot);
 
     // 1. Probe input metadata
     options.onProgress?.({
@@ -36,7 +37,7 @@ export class VideoTranscoder {
       message: 'Inspecting media streams and codecs...'
     });
 
-    const metadata = await this.prober.probe(validatedInput);
+    const metadata = await this.prober.probe(validatedInput, 30000, effectiveRoot);
     const primaryVideo = metadata.primaryVideoStream;
     if (!primaryVideo) {
       throw new Error(`Cannot process video: No video stream found in input "${options.inputPath}"`);
@@ -191,7 +192,7 @@ export class VideoTranscoder {
       requireVideo: true,
       requireAudio: primaryAudio !== undefined,
       maxDurationDeviationSeconds: 1.5
-    });
+    }, effectiveRoot);
 
     if (!verification.valid) {
       throw new Error(`Output verification failed: ${verification.errors.join('; ')}`);

@@ -17,9 +17,35 @@ import {
 } from '@muxaro/shared';
 import { getDb, mediaJobs, type MediaJob, eq, and, gt, desc, sql, isNotNull } from '@muxaro/db';
 import { getStorageConfig, deleteObject, generateSignedDownloadUrl, getS3Client } from '../lib/s3.js';
+import { config } from '../config.js';
 import crypto from 'node:crypto';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { Readable } from 'node:stream';
+
+export function signLocalDownloadToken(cleanKey: string, expMs = Date.now() + 3600_000): string {
+  const normalized = cleanKey.replace(/^\/+/, '');
+  const sig = crypto
+    .createHmac('sha256', config.signedTokenSecret)
+    .update(`dl:${normalized}:${expMs}`)
+    .digest('base64url');
+  return `${expMs}.${sig}`;
+}
+
+export function verifyLocalDownloadToken(cleanKey: string, rawToken: unknown): boolean {
+  if (typeof rawToken !== 'string' || !rawToken.includes('.')) return false;
+  const dotIdx = rawToken.indexOf('.');
+  const expMs = Number(rawToken.slice(0, dotIdx));
+  const sig = rawToken.slice(dotIdx + 1);
+  if (!Number.isFinite(expMs) || expMs < Date.now() || !sig) return false;
+  const normalized = cleanKey.replace(/^\/+/, '');
+  const expectedSig = crypto
+    .createHmac('sha256', config.signedTokenSecret)
+    .update(`dl:${normalized}:${expMs}`)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 function getGuestIpHash(req: FastifyRequest): string {
   if (req.guestIpHash) return req.guestIpHash;
@@ -243,31 +269,40 @@ export const downloadsRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // ===========================================================================
-  // 3. GET /v1/downloads/file/* (Direct streaming download with Byte-Range support)
+  // 3. GET /v1/downloads/file/* (HMAC-Signed Storage Download with Byte-Range)
   // ===========================================================================
   fastify.get('/downloads/file/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const rawKey = (request.params as any)['*'] as string;
-    const cleanKey = decodeURIComponent(rawKey || '').replace(/^\/+/, '');
+    let cleanKey = '';
+    try {
+      cleanKey = decodeURIComponent(rawKey || '').replace(/^\/+/, '');
+    } catch {
+      throw MuxaroError.badRequest('Malformed storage path encoding');
+    }
     const query = (request.query as Record<string, string>) || {};
-    const requestedFilename = query.fn || path.basename(cleanKey) || 'download.mp4';
+    const requestedFilename = (query.fn || path.basename(cleanKey) || 'download.mp4').replace(/[\r\n\t"]/g, '_');
 
     // Strict Path Traversal Defense: Reject directory traversal sequences, null bytes, and path escalations
     if (!cleanKey || cleanKey.includes('..') || cleanKey.includes('\0') || /^[a-zA-Z]:/.test(cleanKey) || /^[\\/]/.test(cleanKey)) {
       throw MuxaroError.badRequest('Invalid or prohibited storage path');
     }
 
-    // Candidate base directories for storage artifacts
+    // Require HMAC-signed capability token bound to cleanKey to eliminate unauthenticated S3/disk artifact reads
+    if (!verifyLocalDownloadToken(cleanKey, query.token)) {
+      throw MuxaroError.forbidden('Valid signed download token is required');
+    }
+
+    // Candidate base directories for storage artifacts (env-configurable, zero hardcoded user paths)
     const candidateDirs = [
+      ...(process.env.ARTIFACTS_ROOT ? [path.resolve(process.env.ARTIFACTS_ROOT)] : []),
+      ...(process.env.STORAGE_ROOT ? [path.resolve(process.env.STORAGE_ROOT, 'artifacts'), path.resolve(process.env.STORAGE_ROOT)] : []),
       path.resolve(process.cwd(), 'storage/artifacts'),
       path.resolve(process.cwd(), 'storage'),
-      path.resolve(process.cwd(), '../worker-media/storage/artifacts'),
-      path.resolve(process.cwd(), '../worker-media/storage'),
-      path.resolve(process.cwd(), '../../apps/worker-media/storage/artifacts'),
-      path.resolve(process.cwd(), '../../apps/worker-media/storage'),
-      path.resolve('D:/yt doenlord/apps/worker-media/storage/artifacts'),
-      path.resolve('D:/yt doenlord/apps/worker-media/storage'),
-      path.resolve('D:/yt doenlord/storage/artifacts'),
-      path.resolve('D:/yt doenlord/storage'),
+      path.resolve(process.cwd(), '.muxaro-artifacts'),
+      path.resolve(process.cwd(), '../media-worker/storage/artifacts'),
+      path.resolve(process.cwd(), '../media-worker/storage'),
+      path.resolve(process.cwd(), '../../apps/media-worker/storage/artifacts'),
+      path.resolve(process.cwd(), '../../apps/media-worker/storage'),
     ];
 
     let resolvedDiskPath: string | null = null;
@@ -307,12 +342,16 @@ export const downloadsRoutes: FastifyPluginAsync = async (fastify) => {
       reply.header('Content-Type', contentType);
       reply.header('Content-Disposition', `${dispositionType}; filename="${encodeURIComponent(requestedFilename)}"`);
 
-      if (range) {
-        const parts = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+      if (range && totalSize > 0) {
+        const rangeMatch = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+        if (!rangeMatch || (!rangeMatch[1] && !rangeMatch[2])) {
+          reply.header('Content-Range', `bytes */${totalSize}`);
+          return reply.status(416).send('Requested range not satisfiable');
+        }
+        const start = rangeMatch[1] ? Number.parseInt(rangeMatch[1], 10) : Math.max(0, totalSize - Number.parseInt(rangeMatch[2], 10));
+        const end = rangeMatch[1] && rangeMatch[2] ? Math.min(totalSize - 1, Number.parseInt(rangeMatch[2], 10)) : totalSize - 1;
 
-        if (start >= totalSize || end >= totalSize || start > end) {
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalSize || end >= totalSize || start > end) {
           reply.header('Content-Range', `bytes */${totalSize}`);
           return reply.status(416).send('Requested range not satisfiable');
         }

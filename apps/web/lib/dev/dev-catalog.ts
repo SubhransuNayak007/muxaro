@@ -3,7 +3,7 @@ export interface DevToolSpec {
   title: string;
   description: string;
   tag: string;
-  panel: 'http' | 'curl' | 'crypto' | 'jwt' | 'totp' | 'network' | 'chmod' | 'hexviewer' | 'encoding' | 'codefmt' | 'sandbox' | 'regex' | 'git' | 'reference' | 'keygen' | 'security-ext' | 'hw-ext';
+  panel: 'http' | 'curl' | 'crypto' | 'jwt' | 'totp' | 'network' | 'chmod' | 'hexviewer' | 'file-inspector' | 'encoding' | 'codefmt' | 'sandbox' | 'regex' | 'git' | 'reference' | 'keygen' | 'security-ext' | 'hw-ext';
   mode?: string;
   keywords: string[];
 }
@@ -45,6 +45,7 @@ export const DEV_TOOL_SPECS: ReadonlyArray<DevToolSpec> = [
   { slug: 'chmod-calculator', title: 'chmod Permission Calculator', description: 'Interactive owner/group/other permission matrix with octal, symbolic and umask.', tag: 'chmod', panel: 'chmod', keywords: ['chmod', 'unix permissions', 'umask'] },
   { slug: 'number-base-converter', title: 'Number Base Converter (2–36)', description: 'Arbitrary-precision BigInt conversion across binary, octal, decimal, hex and base 36.', tag: 'Base 2-36', panel: 'network', mode: 'base', keywords: ['hex to decimal', 'base36', 'binary converter'] },
   { slug: 'hex-viewer', title: 'Hex File & Byte Viewer', description: 'Inspect raw file bytes in 16-column hexadecimal and ASCII offset rows locally.', tag: 'Hex Dump', panel: 'hexviewer', keywords: ['hex viewer', 'binary inspector'] },
+  { slug: 'file-inspector', title: 'File Signature & Metadata Inspector', description: 'Identify actual file types from their bytes, catch renamed or misleading extensions, inspect metadata, view a hex preview, and calculate SHA-256 locally.', tag: 'File Forensics', panel: 'file-inspector', keywords: ['file inspector', 'magic bytes', 'file signature', 'mime mismatch', 'hex preview', 'file metadata'] },
   { slug: 'url-cleaner', title: 'URL Tracking & UTM Cleaner', description: 'Strip utm_*, fbclid, gclid, igshid and tracking tags from URLs cleanly.', tag: 'Clean URLs', panel: 'encoding', mode: 'url-clean', keywords: ['url cleaner', 'strip utm', 'remove tracking'] },
   { slug: 'utm-cleaner', title: 'UTM Parameter Remover', description: 'Remove campaign UTM parameters while preserving functional query arguments.', tag: 'Strip UTM', panel: 'encoding', mode: 'url-clean', keywords: ['utm cleaner'] },
   { slug: 'utm-builder', title: 'UTM Campaign URL Builder', description: 'Build properly encoded campaign links with source, medium, campaign and term.', tag: 'UTM Builder', panel: 'encoding', mode: 'utm-build', keywords: ['utm builder', 'marketing link'] },

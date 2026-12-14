@@ -29,6 +29,9 @@ export default function GlobalSmartCommandLazy() {
     };
 
     const onDragEnter = (e: DragEvent) => {
+      if (typeof window !== 'undefined' && window.location.pathname === '/') {
+        return;
+      }
       if (e.dataTransfer?.types?.includes('Files')) {
         setActivated('drag');
       }

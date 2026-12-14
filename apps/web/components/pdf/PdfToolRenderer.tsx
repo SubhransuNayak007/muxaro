@@ -2,14 +2,39 @@
 
 import React from 'react';
 import dynamic from 'next/dynamic';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 
 function PdfWorkspaceSkeleton() {
+  const [timedOut, setTimedOut] = React.useState(false);
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setTimedOut(true), 15_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (timedOut) {
+    return (
+      <section role="alert" className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="rounded-[28px] border border-line bg-surface p-6 sm:p-8 shadow-sm space-y-4">
+          <p className="text-xs font-medium text-content-secondary">PDF workspace</p>
+          <h2 className="text-xl sm:text-2xl font-display font-medium tracking-tight text-content">This workspace is taking longer to load</h2>
+          <p className="text-sm leading-relaxed text-content-secondary">Check your connection, then reload the tool.</p>
+          <button type="button" onClick={() => window.location.reload()} className="inline-flex min-h-11 items-center rounded-xl bg-brand px-5 text-sm font-semibold text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
+            Reload tool
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <div className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="rounded-2xl border border-line bg-surface p-8 space-y-4">
-        <div className="h-5 w-44 rounded bg-surface-elevated" />
+    <div role="status" aria-live="polite" aria-label="Loading PDF tool" className="max-w-sheet mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+      <div className="rounded-[28px] border border-line bg-surface p-6 sm:p-8 shadow-sm space-y-5">
+        <span className="sr-only">Loading PDF tool…</span>
+        <div className="text-xs font-medium text-content-secondary">Preparing PDF workspace</div>
+        <div className="h-7 w-52 rounded-lg bg-surface-elevated" />
         <div className="h-3 w-72 rounded bg-surface-elevated" />
-        <div className="h-44 w-full rounded-xl border border-dashed border-line bg-surface-elevated/50" />
+        <div className="h-44 w-full rounded-2xl border border-dashed border-line bg-surface-elevated/35" />
       </div>
     </div>
   );
@@ -195,7 +220,7 @@ const PdfAiDocIntelligenceTool = dynamic(
   { ssr: false, loading: () => <PdfWorkspaceSkeleton /> }
 );
 
-export default function PdfToolRenderer({ slug }: { slug: string }) {
+function PdfToolRendererContent({ slug }: { slug: string }) {
   switch (slug) {
     case 'invoice':
       return <BusinessDocWorkspace kind="invoice" currentHref="/tools/pdf/invoice" />;
@@ -304,4 +329,12 @@ export default function PdfToolRenderer({ slug }: { slug: string }) {
         </div>
       );
   }
+}
+
+export default function PdfToolRenderer({ slug }: { slug: string }) {
+  return (
+    <ClientModuleBoundary key={slug} moduleName="PDF tool">
+      <PdfToolRendererContent slug={slug} />
+    </ClientModuleBoundary>
+  );
 }

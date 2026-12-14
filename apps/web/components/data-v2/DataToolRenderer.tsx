@@ -4,25 +4,26 @@ import React from 'react';
 import dynamic from 'next/dynamic';
 import { DATA_TOOL_SPEC_MAP, DATA_TOOL_SPECS } from '@/lib/data/data-engine';
 import StudioToolFrame from '@/components/shared/StudioToolFrame';
+import ClientModuleBoundary, { ClientModuleLoading } from '@/components/shared/ClientModuleBoundary';
 
 const CsvStudioWorkspace = dynamic(() => import('./CsvStudioWorkspace'), {
   ssr: false,
-  loading: () => <div className="p-8 rounded-2xl border border-line bg-surface text-xs text-content-secondary">Loading CSV workspace...</div>,
+  loading: () => <ClientModuleLoading moduleName="CSV workspace" />,
 });
 
 const JsonStudioWorkspace = dynamic(() => import('./JsonStudioWorkspace'), {
   ssr: false,
-  loading: () => <div className="p-8 rounded-2xl border border-line bg-surface text-xs text-content-secondary">Loading JSON workspace...</div>,
+  loading: () => <ClientModuleLoading moduleName="JSON workspace" />,
 });
 
 const StatisticsCalculatorPanel = dynamic(
   () => import('./StatsAndMockPanel').then((m) => m.StatisticsCalculatorPanel),
-  { ssr: false }
+  { ssr: false, loading: () => <ClientModuleLoading moduleName="Statistics workspace" /> }
 );
 
 const MockDatasetPanel = dynamic(
   () => import('./StatsAndMockPanel').then((m) => m.MockDatasetPanel),
-  { ssr: false }
+  { ssr: false, loading: () => <ClientModuleLoading moduleName="Data tools" /> }
 );
 
 export default function DataToolRenderer({ slug }: { slug: string }) {
@@ -36,6 +37,7 @@ export default function DataToolRenderer({ slug }: { slug: string }) {
     }));
 
   return (
+    <ClientModuleBoundary key={slug} moduleName={spec.title}>
     <StudioToolFrame
       categoryLabel="Data & Analytics"
       categoryHref="/tools?section=data"
@@ -58,5 +60,6 @@ export default function DataToolRenderer({ slug }: { slug: string }) {
         <MockDatasetPanel defaultFormat={spec.mode === 'csv' ? 'csv' : 'json'} />
       )}
     </StudioToolFrame>
+    </ClientModuleBoundary>
   );
 }

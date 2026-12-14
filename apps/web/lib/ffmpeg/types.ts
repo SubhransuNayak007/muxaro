@@ -103,6 +103,8 @@ export interface FFmpegTaskResult {
   durationSeconds?: number;
   elapsedMs: number;
   isStreamCopy: boolean;
+  /** Actual execution path, populated by the client boundary. */
+  engine?: 'wasm-worker' | 'wasm-fallback';
 }
 
 export interface FFmpegWorkerState {

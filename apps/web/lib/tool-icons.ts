@@ -158,6 +158,7 @@ export const TOOL_ICON_BY_HREF: Record<string, LucideIcon> = {
   '/tools/pdf/quiz': BookOpen,
   '/tools/resume-builder': FileText,
   '/tools/ats-checker': FileCheck2,
+  '/tools/ai-detector': ShieldCheck,
 };
 
 export const TOOL_ICON_TONE: Record<StudioToolMeta['accentKind'], string> = {

@@ -96,24 +96,33 @@ export default function GlobalSmartCommand({
     };
 
     let dragCounter = 0;
+    const isHome = () => typeof window !== 'undefined' && window.location.pathname === '/';
     const onDragEnter = (e: DragEvent) => {
+      if (isHome()) return;
       if (e.dataTransfer?.types?.includes('Files')) {
         dragCounter += 1;
         setDragOverWindow(true);
       }
     };
     const onDragOver = (e: DragEvent) => {
+      if (isHome()) return;
       if (e.dataTransfer?.types?.includes('Files')) {
         e.preventDefault();
       }
     };
     const onDragLeave = () => {
+      if (isHome()) {
+        dragCounter = 0;
+        setDragOverWindow(false);
+        return;
+      }
       dragCounter = Math.max(0, dragCounter - 1);
       if (dragCounter === 0) setDragOverWindow(false);
     };
     const onDrop = (e: DragEvent) => {
       dragCounter = 0;
       setDragOverWindow(false);
+      if (isHome()) return;
       const target = e.target as HTMLElement | null;
       if (target && target.closest('form, [data-dropzone], input[type="file"]')) {
         return;
@@ -205,30 +214,34 @@ export default function GlobalSmartCommand({
   return (
     <>
       {dragOverWindow && !open && (
-        <div className="fixed inset-0 z-50 bg-base/90 backdrop-blur-md flex items-center justify-center p-6 pointer-events-none">
-          <div className="max-w-md w-full p-8 rounded-2xl border-2 border-dashed border-brand bg-surface text-center space-y-2 shadow-xl">
-            <Sparkles className="w-8 h-8 mx-auto text-brand" aria-hidden="true" />
-            <div className="text-lg font-semibold text-content">Drop any file to route locally</div>
-            <p className="text-xs text-content-secondary">
-              MUXARO detects PDF, Word, PowerPoint, images, audio, video, CSV, JSON, and ZIP locally.
-            </p>
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 w-full max-w-md">
+          <div className="px-4 py-3 rounded-2xl border border-brand/50 bg-surface/95 backdrop-blur-md shadow-xl flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-brand/12 text-brand flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-content">Drop file to open local tool</div>
+              <p className="text-[11px] text-content-secondary truncate">
+                Auto-detects video, audio, image, PDF, or Office files
+              </p>
+            </div>
           </div>
         </div>
       )}
 
       {open && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-start justify-center pt-16 sm:pt-24 px-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-start justify-center pt-16 sm:pt-24 px-4"
           onClick={() => setOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="MUXARO Quick Tools and Smart Router"
         >
           <div
-            className="mac-glass-box w-full max-w-xl rounded-[22px] overflow-hidden"
+            className="muxaro-popover-surface muxaro-apple-popup w-full max-w-xl rounded-[24px] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-black/[0.06] dark:border-white/[0.10]">
+            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-line">
               <Search className="w-4 h-4 text-content-secondary shrink-0" aria-hidden="true" />
               <input
                 ref={inputRef}
@@ -240,7 +253,7 @@ export default function GlobalSmartCommand({
                 }}
                 onKeyDown={handleInputKeyDown}
                 placeholder="Search tools (PDF, Video, Audio, Image, Dev), or paste a URL…"
-                className="flex-1 bg-transparent text-sm text-content placeholder:text-content-tertiary focus:outline-none"
+                className="muxaro-bare-input flex-1 bg-transparent text-base sm:text-sm text-content placeholder:text-content-tertiary focus:outline-none"
               />
               {query && (
                 <button

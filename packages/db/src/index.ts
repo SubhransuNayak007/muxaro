@@ -37,6 +37,11 @@ export function getDb(
   }
 
   if (process.env.MOCK_DB === 'true' || (!process.env.DATABASE_URL && process.env.MOCK_DB !== 'false')) {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_MOCK_DB_IN_PROD !== 'true') {
+      throw new Error(
+        '[FATAL] @muxaro/db refusing to fall back to in-memory MockDb in NODE_ENV=production. Set DATABASE_URL or explicit MOCK_DB=true with ALLOW_MOCK_DB_IN_PROD=true.'
+      );
+    }
     globalDb = createMockDb();
     return globalDb;
   }

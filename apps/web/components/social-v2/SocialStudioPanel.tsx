@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Copy, Download, Eye, Upload } from 'lucide-react';
 import { SocialExtStickerOgPanel } from '@/components/social-v2/SocialExtStickerOgPanel';
+import { TweetToImageStudio } from '@/components/social-v2/TweetToImageStudio';
 import {
   evaluateSocialCharacterBudgets,
   formatCamelCaseHashtags,
@@ -39,6 +40,10 @@ export default function SocialStudioPanel({ spec }: { spec: SocialToolSpec }) {
       /* ignore */
     }
   };
+
+  if (spec.panel === 'tweet-card') {
+    return <TweetToImageStudio />;
+  }
 
   if (spec.panel === 'sticker' || spec.panel === 'og-meta') {
     return <SocialExtStickerOgPanel spec={spec} />;
@@ -174,14 +179,14 @@ export default function SocialStudioPanel({ spec }: { spec: SocialToolSpec }) {
               value={headline}
               placeholder="Click to edit headline..."
               onChange={(e) => setHeadline(e.target.value)}
-              className="relative z-10 w-full max-w-lg text-center bg-transparent text-xl sm:text-2xl font-display font-bold text-white drop-shadow focus:outline-none focus:bg-black/25 rounded px-2"
+              className="muxaro-bare-input relative z-10 w-full max-w-lg text-center bg-transparent text-xl sm:text-2xl font-display font-bold text-white drop-shadow focus:outline-none focus:bg-black/25 rounded px-2"
             />
             <input
               type="text"
               value={subtitle}
               placeholder="Click to edit subtitle..."
               onChange={(e) => setSubtitle(e.target.value)}
-              className="relative z-10 w-full max-w-lg text-center bg-transparent text-xs sm:text-sm text-white/90 mt-1 focus:outline-none focus:bg-black/25 rounded px-2"
+              className="muxaro-bare-input relative z-10 w-full max-w-lg text-center bg-transparent text-xs sm:text-sm text-white/90 mt-1 focus:outline-none focus:bg-black/25 rounded px-2"
             />
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-content-secondary">

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { searchWebSources } from '@/lib/ai/server/web-research';
+import { checkPublicInspectionRateLimit } from '@/lib/tools/public-tools-api';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -11,6 +12,13 @@ const SearchReqSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const rl = checkPublicInspectionRateLimit(req);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: 'Too many search requests. Please wait and retry.' },
+      { status: 429, headers: { 'Retry-After': String(rl.resetAfterSec) } }
+    );
+  }
   const body = await req.json().catch(() => null);
   const parsed = SearchReqSchema.safeParse(body);
   if (!parsed.success) {

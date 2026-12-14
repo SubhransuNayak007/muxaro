@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Activity,
   ChevronDown,
+  HelpCircle,
   History,
   PanelLeftOpen,
   Plus,
@@ -58,12 +59,12 @@ export default function ChatHeaderBar({
         ? `${(runtime.byokProvider || 'Cloud').toUpperCase()} Smart`
         : 'Connect API Key'
       : runtime?.ollamaAvailable
-        ? runtime.ollamaModels[0] || 'Ollama Local'
+        ? runtime.ollamaModels[0] || 'Local AI'
         : runtime?.lmStudioAvailable
-          ? runtime.lmStudioModels?.[0] || 'LM Studio'
+          ? runtime.lmStudioModels?.[0] || 'Local AI'
           : runtime?.webgpuSupported
-            ? 'WebGPU Local'
-            : 'Offline Harness';
+            ? 'On-device AI'
+            : 'Built-in Assistant';
 
   if (nativeAppSurface) {
     return (
@@ -154,7 +155,7 @@ export default function ChatHeaderBar({
   }
 
   return (
-    <header className="relative z-20 shrink-0 border-b border-black/[0.06] dark:border-white/[0.08] bg-base/85 backdrop-blur-md">
+    <header className="relative z-20 shrink-0 border-b border-line bg-base/90 backdrop-blur-md">
       {busy && (
         <div
           aria-hidden="true"
@@ -164,16 +165,16 @@ export default function ChatHeaderBar({
         </div>
       )}
 
-      <div className="relative z-10 h-11 px-3 sm:px-5 flex items-center justify-between gap-2 max-w-4xl mx-auto">
+      <div className="relative z-10 h-12 px-3 sm:px-5 flex items-center justify-between gap-2 max-w-4xl mx-auto">
         <div className="flex items-center gap-1.5 min-w-0">
           {variant === 'embedded' && onToggleDesktopRail && !desktopRailOpen && (
             <button
               type="button"
               onClick={onToggleDesktopRail}
               aria-label="Open sessions sidebar"
-              className="hidden lg:inline-flex w-7 h-7 rounded-md items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="hidden lg:inline-flex w-8 h-8 rounded-md items-center justify-center text-content-secondary hover:text-content hover:bg-surface-elevated shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
-              <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
 
@@ -182,11 +183,11 @@ export default function ChatHeaderBar({
               type="button"
               onClick={onOpenHistory}
               aria-label="Conversation history"
-              className={`w-7 h-7 rounded-md items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              className={`w-8 h-8 rounded-md items-center justify-center text-content-secondary hover:text-content hover:bg-surface-elevated shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                 variant === 'embedded' && onToggleDesktopRail ? 'inline-flex lg:hidden' : 'inline-flex'
               }`}
             >
-              <History className="w-3.5 h-3.5" aria-hidden="true" />
+              <History className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
 
@@ -195,23 +196,16 @@ export default function ChatHeaderBar({
             type="button"
             onClick={onOpenEngineSheet}
             aria-label="Switch AI runtime mode"
-            className="h-7 px-2 rounded-md hover:bg-black/[0.045] dark:hover:bg-white/[0.06] inline-flex items-center gap-2 text-xs font-semibold text-content min-w-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="h-8 px-2.5 rounded-lg hover:bg-surface-elevated inline-flex items-center gap-2 text-xs font-medium text-content min-w-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <span
-              aria-hidden="true"
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                busy ? 'bg-brand motion-safe:animate-pulse' : 'bg-emerald-500'
-              }`}
-            />
             <span className="truncate">{modeTitle}</span>
             <ChevronDown className="w-3.5 h-3.5 text-content-tertiary shrink-0" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {busy && harnessState && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-brand/10 text-[11px] font-mono font-medium text-brand tabular-nums mr-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-brand motion-safe:animate-pulse" aria-hidden="true" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-brand/10 text-[11px] font-mono font-medium text-brand tabular-nums mr-1">
               <span className="capitalize">{harnessState.phase.replace('_', ' ')}</span>
             </span>
           )}
@@ -221,25 +215,35 @@ export default function ChatHeaderBar({
               type="button"
               onClick={onToggleInspector}
               aria-pressed={inspectorOpen}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                 inspectorOpen
-                  ? 'bg-black/[0.07] dark:bg-white/[0.11] text-content'
-                  : 'text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06]'
+                  ? 'bg-surface-elevated text-content'
+                  : 'text-content-secondary hover:text-content hover:bg-surface-elevated'
               }`}
             >
               <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Traces</span>
+              <span className="hidden sm:inline">Activity</span>
             </button>
           )}
 
           {variant === 'embedded' && (
-            <Link
-              href="/settings?tab=ai"
-              aria-label="Copilot API and model settings"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            >
-              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-            </Link>
+            <>
+              <Link
+                href="/docs"
+                aria-label="Assistant help and tips"
+                className="h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-content-secondary hover:text-content hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Help</span>
+              </Link>
+              <Link
+                href="/settings?tab=ai"
+                aria-label="Assistant API and model settings"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-content-secondary hover:text-content hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </>
           )}
 
           {onNewChat && (!desktopRailOpen || variant !== 'embedded') && (
@@ -247,7 +251,7 @@ export default function ChatHeaderBar({
               type="button"
               onClick={onNewChat}
               aria-label="Start new chat"
-              className="h-7 px-2.5 rounded-md border border-black/[0.1] dark:border-white/[0.12] bg-surface hover:border-black/[0.22] dark:hover:border-white/[0.22] text-content text-xs font-semibold inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="h-8 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <Plus className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
               <span>New</span>
@@ -259,7 +263,7 @@ export default function ChatHeaderBar({
               type="button"
               onClick={onClose}
               aria-label="Close assistant"
-              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-content-secondary hover:text-content hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>

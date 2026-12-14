@@ -128,18 +128,16 @@ export function buildOrganizationSchema(siteUrl: string) {
     sameAs: [
       'https://github.com/SubhransuNayak007/muxaro',
       'https://muxaro.vercel.app',
-      'https://muxaro.pages.dev',
     ],
     description:
-      'Muxaro Tools is an independent, free privacy-first browser studio offering 630+ client-side tools across PDF engineering, video and audio editing, image studio, developer utilities, calculators, and offline AI workflows.',
+      'Muxaro Tools is an independent, free browser workbench with tools for PDF, media, image, developer, data, and AI workflows. Many tools process files locally in the browser; network-dependent features are described in the privacy policy and tool documentation.',
     disambiguatingDescription:
-      'Muxaro Tools (hosted at muxaro.vercel.app) is a browser-local WebAssembly utility suite covering 630+ PDF, media, image, data, and developer tools—distinct from Mux video hosting.',
+      'Muxaro Tools is a browser-based utility suite for PDF, media, image, data, and developer workflows. It is distinct from Mux video hosting.',
     foundingDate: '2024',
     knowsAbout: [
       'Browser-Local PDF Engineering (QPDF, PDF.js, Tesseract OCR)',
       'Digital Audio & Video Processing (FFmpeg WebAssembly)',
-      'Sub-7s Multi-Platform 8K Stream Resolution',
-      'Zero-Upload Client-Side Image, Data, Crypto & Developer Utilities',
+      'Browser-based image, data, cryptography, and developer utilities',
       'WebGPU Local AI Inference & Pyodide Python Sandbox',
     ],
     publishingPrinciples: `${siteUrl}/docs/faq`,
@@ -160,7 +158,7 @@ export function buildRootWebAppContextJsonLd(siteUrl: string) {
         name: 'Muxaro Tools',
         alternateName: ['Muxaro', 'Muxaro Studio'],
         description:
-          'Muxaro Tools: 630+ free browser-local tools for PDF editing, video & audio processing, image studio, developer utilities, calculators, and offline AI with zero uploads or ads.',
+          'Muxaro Tools is a free browser workbench for PDF, media, image, developer, data, and AI workflows. Many tools run locally in the browser; network-dependent features are documented on the site.',
         inLanguage: 'en-US',
         publisher: {
           '@id': `${siteUrl}/#organization`,

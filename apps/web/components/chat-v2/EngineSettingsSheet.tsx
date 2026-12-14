@@ -295,10 +295,10 @@ export default function EngineSettingsSheet({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-semibold text-content">
               <Cpu className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-              <span>Local Model (Ollama / LM Studio)</span>
+              <span>Local AI App (Ollama / LM Studio)</span>
             </span>
             <span className="text-[11px] text-content-secondary">
-              {localModels.length > 0 ? `${localModels.length} model(s)` : 'Not resolved'}
+              {localModels.length > 0 ? `${localModels.length} model(s)` : 'Not connected'}
             </span>
           </div>
 
@@ -349,22 +349,22 @@ export default function EngineSettingsSheet({
 
           <div className="rounded-lg border border-line bg-surface p-2 text-[11px] space-y-1 text-content-secondary">
             <div className="flex items-center justify-between">
-              <span>Browser WebGPU Hardware</span>
+              <span>Device Graphics Acceleration</span>
               <span className="font-mono font-medium text-content">
                 {runtime?.webgpuSupported
-                  ? runtime.webgpuAdapter || 'Supported (1-time ~400 MB model cache)'
-                  : 'Unsupported — uses Offline Planner / API Key / Ollama'}
+                  ? runtime.webgpuAdapter || 'Supported (one-time ~400 MB model cache)'
+                  : 'Not available (uses Offline Mode, API Key, or Ollama)'}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span>WASM Engines (PDF, XLSX, Python)</span>
-              <span className="font-mono font-medium text-success">~12–28 MB cached offline</span>
+              <span>Built-in File Engines (PDF, Excel, Python)</span>
+              <span className="font-mono font-medium text-success">~12 to 28 MB cached offline</span>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 text-[11px] text-content-secondary pt-0.5">
-            <HardDrive className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
-            <span>Offline PDF, Excel (.xlsx), FFmpeg, and Python work even with no model connected.</span>
+            <HardDrive className="w-3.5 h-3.5 text-success shrink-0" aria-hidden="true" />
+            <span>Offline PDF, Excel (.xlsx), Video, and Audio tools work even with no AI model connected.</span>
           </div>
         </div>
       </div>

@@ -94,7 +94,21 @@ export function sanitizeHtmlSubset(html: string): string {
 
 export function markdownToSanitizedHtml(md: string): string {
   const esc = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const safeMarkdownHref = (rawUrl: string, allowMailto: boolean) => {
+    const clean = rawUrl.replace(/&quot;|&#39;/g, '').replace(/[\u0000-\u0020]/g, '').trim();
+    if (!clean) return '#';
+    if (clean.startsWith('/') || clean.startsWith('#')) return esc(clean);
+    if (/^https?:\/\//i.test(clean)) return esc(clean);
+    if (allowMailto && /^mailto:/i.test(clean)) return esc(clean);
+    return '#';
+  };
 
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   const htmlParts: string[] = [];
@@ -103,8 +117,14 @@ export function markdownToSanitizedHtml(md: string): string {
 
   const formatInline = (txt: string) =>
     esc(txt)
-      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img alt="$1" src="$2" />')
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" rel="noopener noreferrer">$1</a>')
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, src: string) => {
+        const safeSrc = safeMarkdownHref(src, false);
+        return `<img alt="${alt}" src="${safeSrc}" />`;
+      })
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, href: string) => {
+        const safeHref = safeMarkdownHref(href, true);
+        return `<a href="${safeHref}" rel="noopener noreferrer">${label}</a>`;
+      })
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\*([^*]+)\*/g, '<em>$1</em>');

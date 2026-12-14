@@ -63,10 +63,10 @@ export default function PdfStudioIndexPage() {
 
           <div className="space-y-1.5 max-w-2xl">
             <h1 className="text-3xl sm:text-4xl font-display font-semibold text-content tracking-[-0.03em]">
-              Private PDF Studio
+              PDF Tools
             </h1>
             <p className="text-sm text-content-secondary">
-              {TOTAL_PDF} browser-local PDF utilities running inside memory via WASM.
+              {TOTAL_PDF} free PDF tools that run privately on your device, with nothing uploaded.
             </p>
           </div>
         </div>

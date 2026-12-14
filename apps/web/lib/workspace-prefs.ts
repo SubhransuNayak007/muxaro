@@ -16,7 +16,7 @@ const PREFS_KEY = 'muxaro_workspace_prefs_v1';
 const PREFS_EVENT = 'muxaro:workspace-prefs';
 
 export const DEFAULT_WORKSPACE_PREFS: WorkspacePreferences = {
-  viewMode: 'cards',
+  viewMode: 'compact',
   sortMode: 'category',
   fullWidth: false,
   toolRailOpen: true,

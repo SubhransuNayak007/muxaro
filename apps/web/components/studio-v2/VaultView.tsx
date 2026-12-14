@@ -259,7 +259,7 @@ export default function VaultView({
                 <GlassBadge className="bg-brand text-white text-[10px]">Local</GlassBadge>
               </div>
               <p className="text-xs text-content-secondary">
-                Drop or pick any file once and route it seamlessly across Chat, PDF Studio, Video Timeline, and Batch Workflows.
+                Drop or pick any file once and route it directly across Chat, PDF Studio, Video Timeline, and Batch Workflows.
               </p>
             </div>
 
@@ -325,7 +325,7 @@ export default function VaultView({
               <h2 className="text-xs font-semibold text-content">
                 Local Output Vault ({vaultItems.length})
               </h2>
-              <div className="text-[11px] font-mono text-content-secondary tabular-nums">
+              <div className="text-xs text-content-secondary tabular-nums">
                 {formatBytes(totalStoredBytes)} stored offline in IndexedDB
               </div>
             </div>

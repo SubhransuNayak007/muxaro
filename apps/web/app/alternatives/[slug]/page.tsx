@@ -114,7 +114,7 @@ export default async function AlternativePage({ params }: Props) {
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               <span>100% Ad-Free &amp; Privacy-First Alternative</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-medium text-content tracking-[-0.025em] leading-[1.1]">
+            <h1 className="text-4xl font-serif font-normal leading-[1.08] tracking-[-0.035em] text-content text-balance sm:text-5xl lg:text-6xl">
               {item.heading}
             </h1>
             <p className="text-base sm:text-lg text-content-secondary mt-4 leading-relaxed">
@@ -132,7 +132,7 @@ export default async function AlternativePage({ params }: Props) {
               </div>
               <Link
                 href={item.primaryToolHref}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand text-white font-semibold hover:opacity-95 transition-opacity shadow-sm shrink-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand text-brand-fg font-semibold hover:bg-brand-hover transition-colors shadow-sm shrink-0"
               >
                 <span>{item.primaryToolLabel}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />

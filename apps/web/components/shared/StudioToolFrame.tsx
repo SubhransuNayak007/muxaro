@@ -7,7 +7,6 @@ import {
   Check,
   Copy,
   Pin,
-  ShieldCheck,
 } from 'lucide-react';
 import {
   getPinnedToolHrefs,
@@ -72,8 +71,8 @@ export default function StudioToolFrame({
 
   return (
     <div className="min-h-[100dvh] flex flex-col">
-      <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-6 lg:px-8 pt-6 pb-16 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-16 sm:pb-20 space-y-6 sm:space-y-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/85 px-3 py-2 shadow-sm">
           <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-content-secondary">
             <Link
               href="/tools"
@@ -90,18 +89,14 @@ export default function StudioToolFrame({
               {categoryLabel}
             </Link>
             <span aria-hidden="true">/</span>
-            <span className="text-content font-medium truncate max-w-[220px]">{title}</span>
+              <span aria-current="page" className="text-content font-medium truncate max-w-[220px]">{title}</span>
           </nav>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-bg border border-success/25 text-[11px] font-medium text-success">
-              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              100% Offline (WASM)
-            </span>
             {badges.map((b) => (
               <span
                 key={b}
-                className="px-2.5 py-1 rounded-full border border-line bg-surface text-[11px] font-medium text-content-secondary"
+                className="px-2.5 py-1 rounded-full border border-line bg-surface-elevated/70 text-[11px] font-medium text-content-secondary"
               >
                 {b}
               </span>
@@ -130,19 +125,35 @@ export default function StudioToolFrame({
           </div>
         </div>
 
-        <header className="space-y-1 pb-2 border-b border-line">
-          <h1 className="text-2xl sm:text-3xl font-display font-semibold text-content tracking-[-0.03em] break-words">
+        <header className="space-y-2 pb-5 border-b border-line">
+          <p className="text-xs font-medium text-content-tertiary">
+            {categoryLabel} tools
+          </p>
+          <h1 className="text-[clamp(1.9rem,4vw,2.75rem)] font-display font-medium leading-[1.08] text-content tracking-[-0.035em] break-words text-balance">
             {title}
           </h1>
-          <p className="text-sm text-content-secondary max-w-2xl">
+          <p className="text-sm sm:text-[15px] leading-relaxed text-content-secondary max-w-3xl">
             {description}
           </p>
         </header>
 
+        <section aria-label="How this tool works" className="rounded-2xl border border-line bg-surface/75 p-2.5 sm:p-3 shadow-sm">
+          <ol className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+            {steps.map((step, index) => (
+              <li key={`${index}-${step}`} className="flex items-start gap-3 rounded-xl px-3 py-3 sm:px-3.5 sm:py-3.5">
+                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand/20 bg-brand/5 font-mono text-[10px] font-medium text-brand">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <span className="text-xs leading-relaxed text-content-secondary">{step}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+
         <div>{children}</div>
 
         {siblings.length > 0 && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+          <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3.5 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-content">Related tools in {categoryLabel}</h2>
               <Link
@@ -157,7 +168,7 @@ export default function StudioToolFrame({
                 <Link
                   key={s.href}
                   href={s.href}
-                  className="rounded-xl border border-line bg-surface-elevated px-3.5 py-2.5 hover:border-line-hover transition-colors flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="rounded-xl border border-line bg-surface-elevated/55 px-3.5 py-3 hover:border-brand/30 hover:bg-surface transition-[border-color,background-color] duration-200 flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <span className="text-xs font-medium text-content truncate">{s.title}</span>
                   {s.tag && (
@@ -169,12 +180,8 @@ export default function StudioToolFrame({
           </section>
         )}
 
-        <footer className="rounded-xl border border-line bg-surface px-4 py-3 text-xs text-content-tertiary flex flex-wrap items-center justify-between gap-2">
+        <footer className="rounded-2xl border border-line bg-surface/75 px-4 py-3.5 text-xs leading-relaxed text-content-secondary">
           <span>{limitationNote}</span>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-content-secondary shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            <span>Runs in this browser · Zero uploads</span>
-          </span>
         </footer>
       </div>
     </div>

@@ -41,6 +41,7 @@ export default function ScreenRecorderPage() {
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamsRef = useRef<MediaStream[]>([]);
+  const mixAudioCtxRef = useRef<AudioContext | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -57,6 +58,10 @@ export default function ScreenRecorderPage() {
       s.getTracks().forEach((t) => t.stop());
     }
     streamsRef.current = [];
+    if (mixAudioCtxRef.current && mixAudioCtxRef.current.state !== 'closed') {
+      void mixAudioCtxRef.current.close().catch(() => {});
+      mixAudioCtxRef.current = null;
+    }
   };
 
   useEffect(() => () => cleanupStreams(), []);
@@ -176,7 +181,11 @@ export default function ScreenRecorderPage() {
       ];
       let finalAudioTracks: MediaStreamTrack[] = [];
       if (audioTracks.length > 1) {
+        if (mixAudioCtxRef.current && mixAudioCtxRef.current.state !== 'closed') {
+          await mixAudioCtxRef.current.close().catch(() => {});
+        }
         const audioCtx = new AudioContext();
+        mixAudioCtxRef.current = audioCtx;
         const dest = audioCtx.createMediaStreamDestination();
         for (const t of audioTracks) {
           const s = audioCtx.createMediaStreamSource(new MediaStream([t]));

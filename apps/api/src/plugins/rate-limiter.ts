@@ -73,15 +73,8 @@ export const ROUTE_LIMITS: Record<string, Record<string, RateLimitRule>> = {
 };
 
 export function extractClientIp(req: FastifyRequest): string {
-  const xForwardedFor = req.headers['x-forwarded-for'];
-  if (typeof xForwardedFor === 'string' && xForwardedFor.length > 0) {
-    const firstIp = xForwardedFor.split(',')[0].trim();
-    if (firstIp) return firstIp;
-  }
-  const xRealIp = req.headers['x-real-ip'];
-  if (typeof xRealIp === 'string' && xRealIp.length > 0) {
-    return xRealIp.trim();
-  }
+  // Fastify's request.ip honors only the explicit trustProxy setting.
+  // Raw forwarding headers are user input and must never define quota identity.
   return req.ip || '127.0.0.1';
 }
 

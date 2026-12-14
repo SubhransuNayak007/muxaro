@@ -93,9 +93,9 @@ export default function VideoCompressorPage() {
 
   return (
     <StudioToolShell
-      title="Target-size compressor"
-      description="Hit exact upload limits for Discord (10 MB), WhatsApp (16 MB), Slack, or custom targets using true 2-pass video bitrate calculation."
-      badgeText={isAudioOnly ? 'Audio Target MP3' : '2-Pass Exact Size'}
+      title="Compress Video"
+      description="Shrink video to fit Discord, WhatsApp, email, or a target size."
+      badgeText={isAudioOnly ? 'Audio MP3' : 'Target size'}
       executionMode="hybrid"
       submitLabel={
         reductionPct !== null && reductionPct > 0

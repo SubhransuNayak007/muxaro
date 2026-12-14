@@ -65,12 +65,12 @@ export default function PrivacyPage() {
             <Link href="/" className="hover:text-brand rounded-sm transition-colors font-medium">
               Home
             </Link>
-            <ChevronRight className="w-4 h-4 text-content-muted" aria-hidden="true" />
+            <ChevronRight className="w-4 h-4 text-content-tertiary" aria-hidden="true" />
             <span className="text-content font-medium">Privacy Policy</span>
           </nav>
 
           <div className="max-w-3xl">
-            <h1 className="text-3xl sm:text-4xl font-display font-medium text-content tracking-[-0.025em]">
+            <h1 className="font-serif text-4xl font-normal leading-[1.08] tracking-[-0.035em] text-content text-balance sm:text-5xl">
               Privacy Policy
             </h1>
             <p className="text-base text-content-secondary mt-3 leading-relaxed">
@@ -82,7 +82,7 @@ export default function PrivacyPage() {
                 <span>GDPR &amp; CCPA Compliant</span>
               </span>
               <span className="inline-flex items-center gap-1.5 font-mono">
-                <Calendar className="w-3.5 h-3.5 text-content-muted" aria-hidden="true" />
+                <Calendar className="w-3.5 h-3.5 text-content-tertiary" aria-hidden="true" />
                 <span>Last updated November 26, 2026</span>
               </span>
             </div>

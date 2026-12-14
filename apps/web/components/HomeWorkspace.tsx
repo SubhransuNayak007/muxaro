@@ -21,10 +21,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { DooFolderIcon } from '@/components/icons/DooIcons';
 import HeroOmnibox, { type DownloadIntentMode, type SmartPreset } from '@/components/HeroOmnibox';
 import { useLocale } from '@/components/LocaleContext';
-import { useDeviceDetection } from '@/hooks/useDeviceDetection';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 import { recordRecentTool } from '@/lib/recent-tools';
 import type { SmartDropClassification } from '@/lib/smart-drop-router';
@@ -34,7 +32,7 @@ import type { MediaManifest, ProcessingJob } from '@/lib/types';
 const AdaptiveMediaCard = dynamic(() => import('@/components/AdaptiveMediaCard'), {
   ssr: false,
   loading: () => (
-    <div className="muxaro-card rounded-2xl p-6 text-center flex items-center justify-center gap-2 text-sm text-content-secondary">
+    <div className="p-6 text-center flex items-center justify-center gap-2 text-sm text-content-secondary">
       <Loader2 className="w-4 h-4 text-brand motion-safe:animate-spin" aria-hidden="true" />
       <span>Loading stream controls…</span>
     </div>
@@ -44,7 +42,7 @@ const AdaptiveMediaCard = dynamic(() => import('@/components/AdaptiveMediaCard')
 const JobProgress = dynamic(() => import('@/components/JobProgress'), {
   ssr: false,
   loading: () => (
-    <div className="muxaro-card rounded-2xl p-8 my-6 text-center flex flex-col items-center justify-center gap-3">
+    <div className="p-8 text-center flex flex-col items-center justify-center gap-3">
       <Loader2 className="w-6 h-6 text-brand motion-safe:animate-spin" aria-hidden="true" />
       <span className="text-sm font-medium text-content-secondary">
         Opening progress monitor…
@@ -65,6 +63,7 @@ function isAbortError(err: unknown): boolean {
 
 const PRESET_BY_MODE: Record<DownloadIntentMode, SmartPreset> = {
   video: '8k',
+  dropbox: 'best',
   ai: 'best',
   tools: 'best',
 };
@@ -72,11 +71,10 @@ const PRESET_BY_MODE: Record<DownloadIntentMode, SmartPreset> = {
 export default function HomeWorkspace() {
   const router = useRouter();
   const { t } = useLocale();
-  const { isMobile } = useDeviceDetection();
   const { setArtifactFromFile } = useOpenedArtifact();
 
   const [url, setUrl] = useState<string>('');
-  const [downloadMode, setDownloadMode] = useState<DownloadIntentMode>('video');
+  const [downloadMode, setDownloadMode] = useState<DownloadIntentMode>('dropbox');
   const [inspecting, setInspecting] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -101,71 +99,76 @@ export default function HomeWorkspace() {
     };
   }, []);
 
-  const inspectTargetUrl = useCallback(
-    async (targetUrl: string) => {
-      let trimmed = targetUrl.trim();
-      const embeddedUrlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
-      if (embeddedUrlMatch && (/\s/.test(trimmed) || !/^https?:\/\//i.test(trimmed))) {
-        trimmed = embeddedUrlMatch[0];
-      }
-      if (!trimmed) {
-        setErrorMessage('Please paste a valid media link to continue.');
-        setLastFailedAction(null);
+  const inspectTargetUrl = useCallback(async (targetUrl: string) => {
+    let trimmed = targetUrl.trim();
+    const embeddedUrlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+    if (embeddedUrlMatch && (/\s/.test(trimmed) || !/^https?:\/\//i.test(trimmed))) {
+      trimmed = embeddedUrlMatch[0];
+    }
+    if (!trimmed) {
+      setErrorMessage('Please paste a valid media link to continue.');
+      setLastFailedAction(null);
+      return;
+    }
+
+    if (!/^https?:\/\//i.test(trimmed)) {
+      trimmed = `https://${trimmed}`;
+    }
+    probeAbortRef.current?.abort();
+    const probeController = new AbortController();
+    probeAbortRef.current = probeController;
+
+    setUrl(trimmed);
+    setInspecting(true);
+    setErrorMessage(null);
+    setUploadNotice(null);
+    setDroppedStudio(null);
+    setLastFailedAction(null);
+    setActiveJob(null);
+
+    try {
+      const { api } = await import('@/lib/api-client');
+      const data = await api.probeUrl(trimmed, probeController.signal);
+      if (probeController.signal.aborted) return;
+      setManifest(data);
+    } catch (err: unknown) {
+      if (probeController.signal.aborted || (err instanceof Error && /cancel|abort/i.test(err.message))) {
         return;
       }
-
-      if (!/^https?:\/\//i.test(trimmed)) {
-        trimmed = `https://${trimmed}`;
+      let message = err instanceof Error ? err.message : '';
+      const errCode = String((err as { code?: string })?.code || '').toUpperCase();
+      const errStatus = (err as { status?: number | string })?.status;
+      if (errCode === 'ERR_BACKEND_NOT_CONFIGURED' || errStatus === 503) {
+        message =
+          'This link could not be opened directly in the browser. Try our free Desktop or Android app.';
+      } else if (errCode === 'HOST_BLOCKED' || errStatus === 'host_restricted') {
+        const isMobileUa =
+          typeof navigator !== 'undefined' &&
+          /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+        message = isMobileUa
+          ? 'This website blocked browser access. Try our free Android or Desktop app instead.'
+          : 'This website blocked browser access. Try again shortly or use our free Desktop app.';
+      } else if (
+        errStatus === 404 ||
+        errStatus === 405 ||
+        /\b(404|405)\b|method not allowed|not found/i.test(message)
+      ) {
+        message =
+          'This link could not be opened in the browser. Try our free Desktop or Android app.';
+      } else if (!message || message.includes('[object Object]')) {
+        message = 'Could not open that link. Please check the web address and try again.';
       }
-      probeAbortRef.current?.abort();
-      const probeController = new AbortController();
-      probeAbortRef.current = probeController;
-
-      setUrl(trimmed);
-
-      setInspecting(true);
-      setErrorMessage(null);
-      setUploadNotice(null);
-      setDroppedStudio(null);
-      setLastFailedAction(null);
-      setActiveJob(null);
-
-      try {
-        const { api } = await import('@/lib/api-client');
-        const data = await api.probeUrl(trimmed, probeController.signal);
-        if (probeController.signal.aborted) return;
-        setManifest(data);
-      } catch (err: unknown) {
-        if (probeController.signal.aborted || (err instanceof Error && /cancel|abort/i.test(err.message))) {
-          return;
-        }
-        let message = err instanceof Error ? err.message : '';
-        const errCode = String((err as any)?.code || '').toUpperCase();
-        const errStatus = (err as any)?.status;
-        if (errCode === 'ERR_BACKEND_NOT_CONFIGURED' || errStatus === 503) {
-          message = 'Cloud extraction worker is offline. Try our Android APK, Desktop Studio, or connect a worker in Settings.';
-        } else if (errCode === 'HOST_BLOCKED' || errStatus === 'host_restricted') {
-          message = isMobile
-            ? 'This host challenged the server IP. Connect a custom worker in Settings to process this link.'
-            : 'This host challenged extraction. Connect a custom worker or retry shortly.';
-        } else if (errStatus === 404 || errStatus === 405 || /\b(404|405)\b|method not allowed|not found/i.test(message)) {
-          message = 'This link could not be extracted directly in browser mode. Use our Android APK, Desktop Studio, or connect a custom worker.';
-        } else if (!message || message.includes('[object Object]')) {
-          message = 'Could not analyze that link. Check the URL and try again.';
-        }
-        setErrorMessage(message);
-        setLastFailedAction({ type: 'url', url: trimmed });
-      } finally {
-        setInspecting(false);
-      }
-    },
-    [isMobile]
-  );
+      setErrorMessage(message);
+      setLastFailedAction({ type: 'url', url: trimmed });
+    } finally {
+      setInspecting(false);
+    }
+  }, []);
 
   const runLocalFileInspect = useCallback(async (file: File) => {
     const maxSizeBytes = 2 * 1024 * 1024 * 1024;
     if (file.size > maxSizeBytes) {
-      setErrorMessage('File exceeds the 2 GB browser limit. Please select a smaller file.');
+      setErrorMessage('This file is over 2 GB. Please choose a smaller file or use our free desktop app.');
       setLastFailedAction(null);
       return;
     }
@@ -274,12 +277,109 @@ export default function HomeWorkspace() {
     }
   };
 
+  // Route drags anywhere on Home directly into the Omnibox without blanking the page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let dragDepth = 0;
+    const onWinDragEnter = (e: DragEvent) => {
+      if (uploading || !e.dataTransfer?.types?.includes('Files')) return;
+      dragDepth += 1;
+      setIsDragging(true);
+    };
+    const onWinDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    const onWinDragLeave = () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setIsDragging(false);
+    };
+    const onWinDrop = (e: DragEvent) => {
+      dragDepth = 0;
+      setIsDragging(false);
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('[data-dropzone]')) return;
+      const f = e.dataTransfer?.files?.[0];
+      if (f && !uploading) {
+        e.preventDefault();
+        void handleFileUpload(f);
+      }
+    };
+    window.addEventListener('dragenter', onWinDragEnter);
+    window.addEventListener('dragover', onWinDragOver);
+    window.addEventListener('dragleave', onWinDragLeave);
+    window.addEventListener('drop', onWinDrop);
+    return () => {
+      window.removeEventListener('dragenter', onWinDragEnter);
+      window.removeEventListener('dragover', onWinDragOver);
+      window.removeEventListener('dragleave', onWinDragLeave);
+      window.removeEventListener('drop', onWinDrop);
+    };
+  }, [uploading, handleFileUpload]);
+
+  const handleQuickDemoDrop = useCallback(
+    async (kind: 'pdf' | 'json') => {
+      if (uploading) return;
+      if (kind === 'json') {
+        const sampleJson = new File(
+          [
+            JSON.stringify(
+              {
+                workspace: 'muxaro-local',
+                engines: ['pdf-wasm', 'ffmpeg-wasm', 'pyodide'],
+                privacy: 'browser-tab-memory',
+              },
+              null,
+              2
+            ),
+          ],
+          'workspace-manifest.json',
+          { type: 'application/json' }
+        );
+        await handleFileUpload(sampleJson);
+        return;
+      }
+
+      const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+      const doc = await PDFDocument.create();
+      const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+      const regular = await doc.embedFont(StandardFonts.Helvetica);
+      const page = doc.addPage([612, 792]);
+      page.drawText('Muxaro — Sample Document', {
+        x: 48,
+        y: 720,
+        size: 16,
+        font: bold,
+        color: rgb(0.1, 0.14, 0.22),
+      });
+      page.drawText('Opened privately on your device with nothing uploaded.', {
+        x: 48,
+        y: 690,
+        size: 11,
+        font: regular,
+        color: rgb(0.28, 0.32, 0.4),
+      });
+      const bytes = await doc.save();
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const samplePdf = new File([copy], 'muxaro-sample-brief.pdf', {
+        type: 'application/pdf',
+      });
+      await handleFileUpload(samplePdf);
+    },
+    [handleFileUpload, uploading]
+  );
+
   const uploadScale = uploadProgress !== null ? uploadProgress / 100 : 0;
 
   return (
-    <div className="w-full">
+    <div id="main-workspace" className="w-full max-w-[780px] mx-auto">
       {activeJob ? (
-        <div key="stage-job" className="muxaro-stage-enter">
+        <div
+          key="stage-job"
+          className="muxaro-stage-enter rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-lg"
+        >
           <JobProgress
             initialJob={activeJob}
             onJobUpdate={setActiveJob}
@@ -295,7 +395,10 @@ export default function HomeWorkspace() {
           />
         </div>
       ) : manifest ? (
-        <div key="stage-result" className="muxaro-stage-enter">
+        <div
+          key="stage-result"
+          className="muxaro-stage-enter rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-lg"
+        >
           <AdaptiveMediaCard
             manifest={manifest}
             initialPreset={PRESET_BY_MODE[downloadMode]}
@@ -311,22 +414,25 @@ export default function HomeWorkspace() {
           />
         </div>
       ) : droppedStudio ? (
-        <div key="stage-studio-route" className="muxaro-stage-enter rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4">
+        <div
+          key="stage-studio-route"
+          className="muxaro-stage-enter rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-lg space-y-4 text-left"
+        >
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-line">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl border border-line bg-surface-elevated flex items-center justify-center text-brand shrink-0">
+              <div className="w-9 h-9 rounded-lg border border-line bg-surface-elevated flex items-center justify-center text-brand shrink-0">
                 {droppedStudio.domain === 'pdf' ? (
-                  <FileText className="w-5 h-5" aria-hidden="true" />
+                  <FileText className="w-4 h-4" aria-hidden="true" />
                 ) : droppedStudio.domain === 'audio' ? (
-                  <Music className="w-5 h-5" aria-hidden="true" />
+                  <Music className="w-4 h-4" aria-hidden="true" />
                 ) : droppedStudio.domain === 'image' ? (
-                  <ImageIcon className="w-5 h-5" aria-hidden="true" />
+                  <ImageIcon className="w-4 h-4" aria-hidden="true" />
                 ) : droppedStudio.domain === 'data' || droppedStudio.domain === 'text' ? (
-                  <FileCode2 className="w-5 h-5" aria-hidden="true" />
+                  <FileCode2 className="w-4 h-4" aria-hidden="true" />
                 ) : droppedStudio.domain === 'archive' ? (
-                  <Archive className="w-5 h-5" aria-hidden="true" />
+                  <Archive className="w-4 h-4" aria-hidden="true" />
                 ) : (
-                  <Film className="w-5 h-5" aria-hidden="true" />
+                  <Film className="w-4 h-4" aria-hidden="true" />
                 )}
               </div>
               <div className="min-w-0">
@@ -340,14 +446,14 @@ export default function HomeWorkspace() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-line bg-surface-elevated text-[11px] font-medium text-content-secondary">
-                <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono text-success">
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{t.zeroUploadPill}</span>
               </span>
               <button
                 type="button"
                 onClick={() => setDroppedStudio(null)}
-                className="p-1.5 rounded-lg border border-line text-content-secondary hover:text-content"
+                className="p-1.5 rounded-full border border-line text-content-secondary hover:text-content"
                 aria-label="Choose another file"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -355,23 +461,43 @@ export default function HomeWorkspace() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {droppedStudio.routes.map((route) => (
+          {droppedStudio.routes[0] && (
+            <div className="rounded-xl border border-brand/25 bg-brand/[0.06] p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-brand">Recommended next step</p>
+                <p className="text-sm font-semibold text-content mt-0.5">
+                  {droppedStudio.routes[0].label}
+                </p>
+                <p className="text-xs text-content-secondary">
+                  {droppedStudio.routes[0].note}
+                </p>
+              </div>
+              <Link
+                href={droppedStudio.routes[0].href}
+                onClick={() => recordRecentTool(droppedStudio.routes[0].href.split('?')[0])}
+                className="h-10 px-4 rounded-full bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <span>Open {droppedStudio.routes[0].label}</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          )}
+
+          <div className="divide-y divide-line border-y border-line">
+            {droppedStudio.routes.slice(1).map((route) => (
               <Link
                 key={route.href}
                 href={route.href}
-                onClick={() => {
-                  recordRecentTool(route.href.split('?')[0]);
-                }}
-                className="p-3.5 rounded-xl border border-line bg-surface-elevated hover:border-brand/50 hover:bg-surface transition-colors flex items-center justify-between gap-2 group"
+                onClick={() => recordRecentTool(route.href.split('?')[0])}
+                className="py-2.5 px-1 hover:bg-surface-elevated/60 transition-colors flex items-center justify-between gap-4 group"
               >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-content group-hover:text-brand truncate">
+                <div className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-3">
+                  <span className="text-[13px] font-semibold text-content group-hover:text-brand">
                     {route.label}
-                  </div>
-                  <div className="text-[11px] text-content-secondary truncate mt-0.5">
+                  </span>
+                  <span className="text-xs text-content-secondary truncate">
                     {route.note}
-                  </div>
+                  </span>
                 </div>
                 <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary group-hover:text-brand shrink-0" aria-hidden="true" />
               </Link>
@@ -383,9 +509,11 @@ export default function HomeWorkspace() {
               <div className="flex items-start gap-2.5 text-content">
                 <HardDrive className="w-4 h-4 text-brand shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <span className="font-semibold">Large file detected ({formatBytes(droppedStudio.file.size)}):</span>{' '}
+                  <span className="font-semibold">
+                    Large file ({formatBytes(droppedStudio.file.size)}):
+                  </span>{' '}
                   <span className="text-content-secondary">
-                    browser tabs cap out around 2 GB RAM. Process heavy files at full speed in the Muxaro Windows or Android app.
+                    our free desktop app handles very large files much faster than a browser tab.
                   </span>
                 </div>
               </div>
@@ -399,11 +527,11 @@ export default function HomeWorkspace() {
             </div>
           )}
 
-          <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-3">
               <Link
                 href={`/ai?prompt=${encodeURIComponent(`Help me work on ${droppedStudio.file.name}`)}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand text-brand-fg font-semibold hover:bg-brand-hover transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-brand text-brand-fg font-semibold hover:bg-brand-hover transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Ask AI about this file</span>
@@ -422,7 +550,7 @@ export default function HomeWorkspace() {
                 onClick={() => void runLocalFileInspect(droppedStudio.file)}
                 className="font-medium text-content-secondary hover:text-content underline whitespace-nowrap"
               >
-                Inspect streams here
+                Inspect file details
               </button>
             )}
           </div>
@@ -441,9 +569,7 @@ export default function HomeWorkspace() {
             }
           }}
           onDrop={handleDrop}
-          className={`muxaro-stage-enter relative rounded-2xl transition-[box-shadow] duration-150 ${
-            isDragging ? 'ring-2 ring-brand/40 bg-brand/[0.04]' : ''
-          }`}
+          className="muxaro-stage-enter relative rounded-3xl"
         >
           <input
             ref={fileInputRef}
@@ -456,17 +582,8 @@ export default function HomeWorkspace() {
             }}
           />
 
-          {isDragging && (
-            <div className="absolute inset-0 z-20 rounded-xl bg-white/[0.97] dark:bg-[#11131B]/[0.96] border-2 border-dashed border-brand flex flex-col items-center justify-center gap-1 pointer-events-none">
-              <FolderOpen className="w-6 h-6 text-brand" aria-hidden="true" />
-              <p className="text-xs font-semibold text-content px-4 text-center">
-                {t.dropHint}
-              </p>
-            </div>
-          )}
-
           {uploading ? (
-            <div className="rounded-xl border border-line bg-surface p-5">
+            <div className="rounded-2xl border border-line bg-surface p-6">
               <div className="space-y-3 max-w-md mx-auto">
                 <div className="flex items-center justify-center gap-2 text-sm font-medium text-content">
                   <Loader2 className="w-4 h-4 text-brand motion-safe:animate-spin shrink-0" aria-hidden="true" />
@@ -485,7 +602,9 @@ export default function HomeWorkspace() {
                 </div>
 
                 <div className="flex items-center justify-between text-xs text-content-secondary tabular-nums">
-                  <span>{uploadProgress !== null ? `${uploadProgress}% loaded` : 'Inspecting streams…'}</span>
+                  <span>
+                    {uploadProgress !== null ? `${uploadProgress}% loaded` : 'Inspecting streams…'}
+                  </span>
                   <button
                     type="button"
                     onClick={handleCancelUpload}
@@ -501,16 +620,21 @@ export default function HomeWorkspace() {
             <HeroOmnibox
               url={url}
               mode={downloadMode}
+              isDragging={isDragging}
               onModeChange={setDownloadMode}
               onUrlChange={(next) => {
                 setUrl(next);
                 setErrorMessage(null);
               }}
+              onPickFile={() => fileInputRef.current?.click()}
+              onDemoFile={(kind) => void handleQuickDemoDrop(kind)}
               onSubmit={(targetUrl) => {
                 const cleaned = targetUrl.trim();
                 if (downloadMode === 'tools') {
                   if (typeof window !== 'undefined') {
-                    window.dispatchEvent(new CustomEvent('muxaro:open-command', { detail: { query: cleaned } }));
+                    window.dispatchEvent(
+                      new CustomEvent('muxaro:open-command', { detail: { query: cleaned } })
+                    );
                   }
                   return;
                 }
@@ -531,12 +655,12 @@ export default function HomeWorkspace() {
             <div
               role="status"
               aria-live="polite"
-              className="mt-3 w-full px-3.5 py-2.5 rounded-xl border border-brand/25 bg-surface flex items-center justify-between gap-3 text-xs"
+              className="mt-3 px-4 py-2 rounded-full border border-brand/25 bg-surface flex items-center justify-between gap-3 text-xs"
             >
               <div className="flex items-center gap-2 text-content min-w-0">
                 <Loader2 className="w-3.5 h-3.5 text-brand motion-safe:animate-spin shrink-0" aria-hidden="true" />
                 <span className="font-medium truncate">
-                  Searching highest quality streams (up to 8K)…
+                  Checking available video &amp; audio quality…
                 </span>
               </div>
               <button
@@ -551,44 +675,13 @@ export default function HomeWorkspace() {
               </button>
             </div>
           )}
-
-          {!uploading && (
-            <div className="mt-3 w-full px-3.5 py-3 rounded-xl border border-dashed border-line bg-black/[0.025] dark:bg-white/[0.035] hover:border-line-hover transition-colors flex flex-wrap items-center justify-between gap-2.5 text-xs">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-2 text-left font-medium text-content hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
-              >
-                <DooFolderIcon className="w-4 h-4 text-brand shrink-0" />
-                <span>Open a local file in browser</span>
-              </button>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {['PDF', 'MP4', 'MP3', 'PNG', 'JSON', 'ZIP'].map((ext) => (
-                  <span
-                    key={ext}
-                    className="px-1.5 py-0.5 rounded bg-surface border border-line font-mono text-[10px] text-content-secondary"
-                  >
-                    {ext}
-                  </span>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="ios-glass-pill h-7 px-3 rounded-full text-xs font-medium text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  Browse
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
       {uploadNotice && !errorMessage && (
         <div
           role="status"
-          className="mt-4 rounded-xl border border-line bg-surface px-4 py-3 text-xs text-content-secondary flex items-center justify-between gap-3"
+          className="mt-3 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs text-content-secondary flex items-center justify-between gap-3"
         >
           <span>{uploadNotice}</span>
           <button
@@ -605,7 +698,7 @@ export default function HomeWorkspace() {
       {errorMessage && (
         <div
           role="alert"
-          className="mt-4 rounded-xl border border-error/25 bg-error-bg px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="mt-3 rounded-xl border border-error/25 bg-error-bg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left"
         >
           <div className="flex items-start gap-2.5 text-sm text-error min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -616,7 +709,7 @@ export default function HomeWorkspace() {
             <button
               type="button"
               onClick={handleRetryLastAction}
-              className="ios-glass-pill h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="h-8 px-3 rounded-full border border-line bg-surface inline-flex items-center gap-1.5 text-xs font-medium text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Try again</span>
@@ -628,7 +721,7 @@ export default function HomeWorkspace() {
                 setLastFailedAction(null);
               }}
               aria-label="Dismiss error"
-              className="p-1.5 rounded-lg text-error/80 hover:text-error"
+              className="p-1.5 rounded-full text-error/80 hover:text-error"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>

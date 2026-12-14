@@ -39,6 +39,7 @@ import {
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 import { saveWorkspaceOutput } from '@/lib/pdf/workspace';
 import WorkspaceResultCard from '@/components/studio/WorkspaceResultCard';
+import HonestProgressCard from '@/components/studio/HonestProgressCard';
 import { formatBytes } from '@/lib/formatters';
 
 export type AudioPresetMode =
@@ -53,18 +54,18 @@ const MODE_META: Record<
   { title: string; subtitle: string; href: string; badge: string }
 > = {
   editor: {
-    title: 'Audio Studio & Waveform Editor',
+    title: 'Audio Studio & Editor',
     subtitle:
-      'Interactive peak waveform, non-destructive trim/silence removal, 10-band EQ, compressor, M/S stem isolation, and MP3/WAV/FLAC/AAC export.',
+      'Trim audio clips, remove silent pauses, clean voice noise, adjust volume, and export MP3, WAV, or FLAC.',
     href: '/tools/audio-editor',
-    badge: 'Web Audio + FFmpeg WASM',
+    badge: 'Private · On your device',
   },
   'stem-splitter': {
-    title: 'Stem Splitter (Mid/Side & Crossover)',
+    title: 'Separate Vocals & Music',
     subtitle:
-      'Isolate center-panned vocals, stereo side instruments, low drums/bass, or high air frequencies locally via Web Audio stereo matrix and crossover DSP.',
+      'Separate vocals from background music or isolate drums and bass right on your device.',
     href: '/tools/audio/stem-splitter',
-    badge: 'Local M/S Stereo DSP',
+    badge: 'Private · On your device',
   },
   'voice-denoise': {
     title: 'Voice De-Noise & Hum Cleaner',
@@ -197,10 +198,32 @@ export default function AudioEditorWorkspace({
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [progressStage, setProgressStage] = useState('Rendering audio locally…');
+  const [startedAtMs, setStartedAtMs] = useState(0);
+  const [lastActivityAtMs, setLastActivityAtMs] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<AudioExportResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const resultUrlRef = useRef<string | null>(null);
   const handoffDoneRef = useRef(false);
+
+  useEffect(() => {
+    const prev = resultUrlRef.current;
+    const next = result?.url ?? null;
+    if (prev && prev !== next && prev.startsWith('blob:')) {
+      URL.revokeObjectURL(prev);
+    }
+    resultUrlRef.current = next;
+  }, [result?.url]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      if (resultUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(resultUrlRef.current);
+      }
+    };
+  }, []);
 
   const stopPlayback = useCallback(() => {
     if (rafRef.current) {
@@ -413,21 +436,31 @@ export default function AudioEditorWorkspace({
   };
 
   const handleExportMaster = async () => {
+    const reportProgress = (pct: number, stage?: string) => {
+      setLastActivityAtMs(Date.now());
+      setProgress((prev) => Math.max(prev, Math.min(100, Math.round(pct))));
+      if (stage) setProgressStage(stage);
+    };
+
     if (activeTab === 'join') {
       if (joinFiles.length < 2) {
         setErrorMsg('Add at least 2 audio tracks to join.');
         return;
       }
+      const now = Date.now();
       setBusy(true);
       setErrorMsg(null);
-      setProgress(10);
+      setStartedAtMs(now);
+      setLastActivityAtMs(now);
+      setProgress(1);
+      setProgressStage('Joining audio tracks…');
       abortRef.current = new AbortController();
       try {
         const res = await joinAudioFilesAndExport(
           joinFiles,
           exportFormat,
           crossfadeSec,
-          (p) => setProgress(p),
+          (p) => reportProgress(p, 'Joining & encoding tracks…'),
           abortRef.current.signal
         );
         setResult(res);
@@ -441,8 +474,11 @@ export default function AudioEditorWorkspace({
           blob: res.blob,
         }).catch(() => {});
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Join failed.');
+        if ((err as Error)?.name !== 'AbortError') {
+          setErrorMsg(err instanceof Error ? err.message : 'Join failed.');
+        }
       } finally {
+        abortRef.current = null;
         setBusy(false);
       }
       return;
@@ -452,9 +488,13 @@ export default function AudioEditorWorkspace({
       setErrorMsg('Load an audio or video file first.');
       return;
     }
+    const now = Date.now();
     setBusy(true);
     setErrorMsg(null);
-    setProgress(15);
+    setStartedAtMs(now);
+    setLastActivityAtMs(now);
+    setProgress(1);
+    setProgressStage('Rendering offline audio DSP graph…');
     abortRef.current = new AbortController();
     try {
       // Apply active DSP settings on export when exporting directly
@@ -482,6 +522,7 @@ export default function AudioEditorWorkspace({
         noiseGateThresholdDb: noiseGateDb,
         spatial8dHz,
       });
+      reportProgress(40, `Encoding ${exportFormat.toUpperCase()}…`);
       const res = await exportAudioBuffer(rendered, file.name, exportFormat, {
         bitrateKbps,
         metadata: {
@@ -490,7 +531,7 @@ export default function AudioEditorWorkspace({
           album: id3Album,
         },
         suffix: presetMode === 'editor' ? 'master' : presetMode,
-        onProgress: (p) => setProgress(p),
+        onProgress: (p) => reportProgress(40 + Math.round(p * 0.6), `Encoding ${exportFormat.toUpperCase()}…`),
         signal: abortRef.current.signal,
       });
       setResult(res);
@@ -504,15 +545,18 @@ export default function AudioEditorWorkspace({
         blob: res.blob,
       }).catch(() => {});
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Audio export failed.');
+      if ((err as Error)?.name !== 'AbortError') {
+        setErrorMsg(err instanceof Error ? err.message : 'Audio export failed.');
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-16 sm:pb-20 space-y-6 sm:space-y-7">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/85 px-3 py-2 shadow-sm">
         <Link
           href="/tools"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-content-secondary hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
@@ -535,7 +579,7 @@ export default function AudioEditorWorkspace({
             <Link
               key={nav.href}
               href={nav.href}
-              className={`px-2.5 py-1 rounded-lg border font-medium ${
+              className={`px-3 py-1.5 rounded-full border font-medium transition-colors ${
                 meta.href === nav.href
                   ? 'bg-brand text-brand-fg border-brand'
                   : 'border-line bg-surface text-content-secondary hover:text-content'
@@ -547,23 +591,24 @@ export default function AudioEditorWorkspace({
         </div>
       </div>
 
-      <header className="space-y-2">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-line bg-surface-elevated text-xs font-medium text-content-secondary">
+      <header className="space-y-2.5 border-b border-line pb-5">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-line bg-surface-elevated/65 text-xs font-medium text-content-secondary">
           <AudioWaveform className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
           <span>{meta.badge}</span>
         </span>
-        <h1 className="text-2xl sm:text-3xl font-display font-bold text-content tracking-tight">
+        <h1 className="text-[clamp(1.9rem,4vw,2.8rem)] font-display font-medium leading-[1.08] text-content tracking-[-0.035em] text-balance">
           {meta.title}
         </h1>
-        <p className="text-sm text-content-secondary max-w-3xl">{meta.subtitle}</p>
+        <p className="text-sm sm:text-[15px] leading-relaxed text-content-secondary max-w-3xl">{meta.subtitle}</p>
       </header>
 
       {/* Mode switcher: Single Waveform Workstation vs Multi-Track Joiner */}
-      <div className="flex items-center gap-2 border-b border-line pb-3">
+      <div role="group" aria-label="Audio workspace mode" className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-line bg-surface-elevated/55 p-1.5">
         <button
           type="button"
+          aria-pressed={activeTab === 'studio'}
           onClick={() => setActiveTab('studio')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
             activeTab === 'studio'
               ? 'bg-brand text-brand-fg border-brand'
               : 'bg-surface border-line text-content-secondary hover:text-content'
@@ -573,8 +618,9 @@ export default function AudioEditorWorkspace({
         </button>
         <button
           type="button"
+          aria-pressed={activeTab === 'join'}
           onClick={() => setActiveTab('join')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
             activeTab === 'join'
               ? 'bg-brand text-brand-fg border-brand'
               : 'bg-surface border-line text-content-secondary hover:text-content'
@@ -587,7 +633,7 @@ export default function AudioEditorWorkspace({
       {activeTab === 'studio' ? (
         <div className="space-y-5">
           {/* File upload bar */}
-          <label className="p-5 rounded-2xl border-2 border-dashed border-line bg-surface hover:border-line-hover cursor-pointer flex flex-wrap items-center justify-between gap-4 focus-within:ring-2 focus-within:ring-brand">
+          <label className="min-h-24 p-5 sm:p-6 rounded-[24px] border-2 border-dashed border-line bg-surface shadow-sm hover:border-brand/35 hover:bg-surface-elevated/25 cursor-pointer flex flex-wrap items-center justify-between gap-4 focus-within:ring-2 focus-within:ring-brand">
             <div className="flex items-center gap-3 min-w-0">
               <FolderOpen className="w-6 h-6 text-brand shrink-0" aria-hidden="true" />
               <div className="min-w-0">
@@ -615,7 +661,7 @@ export default function AudioEditorWorkspace({
           {analysis && currentBuffer && (
             <>
               {/* Interactive Waveform Canvas & Transport */}
-              <div className="p-5 rounded-2xl border border-line bg-surface space-y-4">
+              <div className="p-5 sm:p-6 rounded-[24px] border border-line/80 bg-surface shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
                     <span className="px-2 py-0.5 rounded bg-surface-elevated border border-line text-content">
@@ -673,7 +719,7 @@ export default function AudioEditorWorkspace({
                   height={140}
                   onClick={handleWaveformClick}
                   aria-label="Interactive audio waveform canvas; click to seek, Shift+click to set range"
-                  className="w-full h-36 rounded-xl border border-line bg-surface-elevated cursor-crosshair"
+                  className="w-full h-36 rounded-2xl border border-line/80 bg-surface-elevated shadow-inner cursor-crosshair"
                 />
                 <p className="text-[11px] text-content-secondary">
                   Click waveform to scrub playhead ({formatTimeSec(playheadSec)}); hold Shift+click or drag numbers below to set trim bounds. Amber shading marks detected silent gaps.
@@ -844,7 +890,7 @@ export default function AudioEditorWorkspace({
 
               {/* DSP Rack + Mastering Controls */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="p-5 rounded-2xl border border-line bg-surface space-y-4 text-xs">
+                <div className="p-5 sm:p-6 rounded-[24px] border border-line/80 bg-surface shadow-sm space-y-4 text-xs">
                   <div className="font-bold text-sm text-content">Voice Clean, Stems &amp; Dynamics</div>
 
                   <label className="flex items-start gap-2.5 cursor-pointer">
@@ -1064,7 +1110,7 @@ export default function AudioEditorWorkspace({
                 </div>
 
                 {/* 10-band EQ + Export & ID3 Tags */}
-                <div className="p-5 rounded-2xl border border-line bg-surface space-y-4 text-xs">
+                <div className="p-5 sm:p-6 rounded-[24px] border border-line/80 bg-surface shadow-sm space-y-4 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-content">10-Band Parametric EQ</span>
                     <button
@@ -1162,7 +1208,7 @@ export default function AudioEditorWorkspace({
           )}
         </div>
       ) : (
-        <div className="p-5 rounded-2xl border border-line bg-surface space-y-4 text-xs">
+        <div className="p-5 sm:p-6 rounded-[24px] border border-line/80 bg-surface shadow-sm space-y-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-sm font-bold text-content">Join &amp; Crossfade Multiple Tracks</div>
@@ -1240,12 +1286,12 @@ export default function AudioEditorWorkspace({
       )}
 
       {errorMsg && (
-        <div role="alert" className="p-4 rounded-2xl border border-error/30 bg-error-bg text-error text-xs font-medium">
+        <div role="alert" className="p-4 rounded-2xl border border-error/30 bg-error-bg text-error text-sm font-medium">
           {errorMsg}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col items-start gap-3 rounded-[24px] border border-line/80 bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <button
           type="button"
           disabled={busy || (activeTab === 'studio' ? !currentBuffer : joinFiles.length < 2)}
@@ -1268,6 +1314,18 @@ export default function AudioEditorWorkspace({
             </>
           )}
         </button>
+        {busy && (
+          <div className="w-full sm:max-w-md">
+            <HonestProgressCard
+              percent={progress}
+              stageMessage={progressStage}
+              startedAtMs={startedAtMs || undefined}
+              lastActivityAtMs={lastActivityAtMs || undefined}
+              ariaLabel="Audio export progress"
+              onCancel={() => abortRef.current?.abort()}
+            />
+          </div>
+        )}
       </div>
 
       {result && (

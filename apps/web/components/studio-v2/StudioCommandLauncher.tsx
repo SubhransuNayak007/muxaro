@@ -98,12 +98,12 @@ export default function StudioCommandLauncher({
       role="dialog"
       aria-modal="true"
       aria-label="Studio command launcher"
-      className="fixed inset-0 z-[var(--v2-z-palette)] bg-black/50 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 pt-[7vh] sm:pt-[11vh]"
+      className="fixed inset-0 z-[var(--v2-z-palette)] bg-black/45 flex items-start justify-center p-3 sm:p-4 pt-[7vh] sm:pt-[11vh]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="v2-sheet-enter mac-glass-box w-full max-w-2xl rounded-[26px] overflow-hidden flex flex-col max-h-[78dvh]">
+      <div className="muxaro-popover-surface muxaro-apple-popup w-full max-w-2xl rounded-[26px] overflow-hidden flex flex-col max-h-[78dvh]">
         {/* Search Input Header (40px row) */}
         <div className="px-4 py-3 border-b border-line flex items-center gap-2.5">
           <Search className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />

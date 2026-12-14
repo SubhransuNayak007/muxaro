@@ -12,6 +12,7 @@ export interface OpenedArtifact {
 
 const MAX_SESSION_FILES = 8;
 const MAX_PERSIST_BYTES = 28 * 1024 * 1024;
+const MAX_PERSIST_TOTAL_BYTES = 64 * 1024 * 1024;
 const SESSION_DB_NAME = 'muxaro_session_store';
 const SESSION_STORE_NAME = 'active_files';
 
@@ -44,14 +45,18 @@ function openSessionDb(): Promise<IDBDatabase> {
   });
 }
 
-async function persistSessionFilesToIdb(items: OpenedArtifact[]): Promise<void> {
-  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return;
+async function persistSessionFilesToIdb(items: OpenedArtifact[]): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return true;
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openSessionDb();
+    db = await openSessionDb();
     const entries: PersistedSessionEntry[] = [];
+    let runningBytes = 0;
     for (const item of items.slice(0, 4)) {
       if (item.file.size > MAX_PERSIST_BYTES) continue;
+      if (runningBytes + item.file.size > MAX_PERSIST_TOTAL_BYTES && entries.length > 0) break;
       const buffer = await item.file.arrayBuffer();
+      runningBytes += buffer.byteLength;
       entries.push({
         id: item.id,
         name: item.file.name,
@@ -64,16 +69,19 @@ async function persistSessionFilesToIdb(items: OpenedArtifact[]): Promise<void> 
       });
     }
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(SESSION_STORE_NAME, 'readwrite');
+      const tx = db!.transaction(SESSION_STORE_NAME, 'readwrite');
       const store = tx.objectStore(SESSION_STORE_NAME);
       store.clear();
       for (const e of entries) store.put(e);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
+    return true;
   } catch {
     // Gracefully degrade on QuotaExceededError or private mode without dropping in-memory files
+    return false;
+  } finally {
+    db?.close();
   }
 }
 
@@ -174,8 +182,8 @@ export function OpenedArtifactProvider({ children }: { children: React.ReactNode
         (item) => !(item.file.name === next.file.name && item.file.size === next.file.size && item.domain === next.domain)
       );
       const updated = [next, ...filtered].slice(0, MAX_SESSION_FILES);
-      void persistSessionFilesToIdb(updated).catch(() => {
-        setStorageNotice('Local storage space is tight; keeping current session in memory.');
+      void persistSessionFilesToIdb(updated).then((saved) => {
+        setStorageNotice(saved ? null : 'Local storage space is tight; keeping current session in memory.');
       });
       return updated;
     });

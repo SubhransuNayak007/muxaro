@@ -27,24 +27,32 @@ npm --prefix apps/web run dev
 ## Required Checks Before Opening a PR
 
 ```bash
-# 1. TypeScript + Hallmark UI lint invariants
+# 1. Core shared & source-adapter suites
+npm --prefix packages/shared test
+npm --prefix packages/source-adapters test
+
+# 2. Fastify API typecheck & integration/security suites
+npm --prefix apps/api run typecheck
+npm --prefix apps/api test
+
+# 3. Web TypeScript check + Hallmark UI/portability lint
 npm --prefix apps/web run lint
 
-# 2. Local AI intent engine & desktop TypeScript checks
-node --test apps/web/lib/ai/__tests__/intent-engine.test.mjs
-npm --prefix apps/desktop run build:ts
+# 4. Web unit, Worker/Video/Security & AI Harness suites
+node --test "apps/web/lib/__tests__/*.mjs" "apps/web/lib/ai/__tests__/*.mjs"
 
-# 3. Static production export check
+# 5. Desktop TypeScript check & static web export
+npm --prefix apps/desktop run build:ts
 STATIC_EXPORT=1 npm --prefix apps/web run build
 ```
 
 ---
 
-## Coding & Design Standards
+## Coding, Security &amp; Apple-Grade UI Standards
 
-- Keep designs aligned with semantic tokens (`apps/web/app/globals.css`), never use `transition: all`, and respect `prefers-reduced-motion: reduce`.
-- Keep subprocess execution (`ffmpeg`, `yt-dlp`, `whisper-cli`, `piper`) strictly `shell: false` with sanitized paths and explicit allowlists.
-- Never commit `.env` secrets, user data, generated binaries (`.exe`, `.apk`), or local model weights.
+- Keep designs aligned with semantic tokens (`apps/web/styles/tokens.css`, `apps/web/app/globals.css`), never use `transition: all` / `transition-all`, ensure zero horizontal overflow at `412x915` and `1280x800`, and verify both Dark and Light appearance states.
+- Route all external fetches through `ssrfSafeFetch` / SSRF guards, validate upload paths with `validateSafePath`, and keep subprocess execution (`ffmpeg`, `ffprobe`, `yt-dlp`, `whisper-cli`, `piper`) strictly `shell: false`.
+- Never commit `.env` secrets, user data, generated binaries (`.exe`, `.apk`), intermediate launch renders, or local model weights.
 
 ---
 

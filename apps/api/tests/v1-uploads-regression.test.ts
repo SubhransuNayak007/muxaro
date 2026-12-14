@@ -26,7 +26,7 @@ test('Rate limiter classifies part uploads separately from upload init', () => {
 
 test('Production server.ts mounts /api/v1/ai routes and blocks SSRF', async () => {
   const jobsRes = await server.inject({ method: 'GET', url: '/api/v1/ai/research-jobs' });
-  assert.equal(jobsRes.statusCode, 200);
+  assert.equal(jobsRes.statusCode, 404); // Private job lists are no longer exposed.
   const fetchRes = await server.inject({
     method: 'POST',
     url: '/api/v1/ai/fetch',
@@ -91,4 +91,37 @@ test('Upload session honors x-muxaro-public-origin and signed part capability ac
     headers: { cookie: guestCookie },
   });
   assert.equal(abortRes.statusCode, 200);
+});
+
+test('Upload part URLs ignore attacker-controlled public-origin headers', async () => {
+  const guestCookie = 'muxaro_guest=guest_abcdef0123456789abcdef0123456789';
+  const initRes = await server.inject({
+    method: 'POST',
+    url: '/api/v1/uploads/init',
+    headers: { cookie: guestCookie },
+    payload: {
+      filename: 'origin-check.mp4',
+      sizeBytes: 12,
+      mimeType: 'video/mp4',
+      tool: 'convert_video',
+    },
+  });
+  assert.equal(initRes.statusCode, 201);
+
+  const { uploadSessionId } = initRes.json();
+  const partsRes = await server.inject({
+    method: 'POST',
+    url: `/api/v1/uploads/${uploadSessionId}/parts`,
+    headers: {
+      cookie: guestCookie,
+      'x-muxaro-public-origin': 'https://attacker.example',
+      'x-forwarded-host': 'attacker.example',
+      'x-forwarded-proto': 'https',
+    },
+    payload: { partNumbers: [1] },
+  });
+  assert.equal(partsRes.statusCode, 200);
+  const presignedUrl = partsRes.json().data.parts[0].presignedUrl as string;
+  assert.notEqual(new URL(presignedUrl).origin, 'https://attacker.example');
+  assert.notEqual(new URL(presignedUrl).hostname, 'attacker.example');
 });

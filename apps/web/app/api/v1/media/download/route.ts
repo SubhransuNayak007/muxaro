@@ -1,40 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateMediaUrl } from '@/lib/security-validator';
+import { assertSafePublicUrl } from '@/lib/ai/server/ssrf-guard';
+import { checkTrialRateLimit } from '@/lib/ai/server/provider-adapters';
+import { getSiteUrl } from '@/lib/seo';
+import {
+  sanitizeDownloadFilename,
+  resolveUpstreamUserAgent,
+} from '@/lib/media/upstream-headers';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-function sanitizeDownloadFilename(raw: string): string {
-  const cleaned = raw
-    .replace(/[\\/:*?"<>|\r\n\0]+/g, '_')
-    .trim()
-    .slice(0, 120);
-  return cleaned || 'muxaro-media.mp4';
+function resolveCorsOrigin(req?: NextRequest): string | null {
+  const reqOrigin = req?.headers.get('origin');
+  if (!reqOrigin) return null;
+  const siteOrigin = new URL(getSiteUrl()).origin;
+  if (reqOrigin === siteOrigin || reqOrigin.startsWith('http://localhost:') || reqOrigin.startsWith('http://127.0.0.1:')) {
+    return reqOrigin;
+  }
+  return null;
 }
 
-function withDownloadHeaders(extra?: Record<string, string>) {
+function withDownloadHeaders(req?: NextRequest, extra?: Record<string, string>) {
+  const origin = resolveCorsOrigin(req);
   return {
-    'Access-Control-Allow-Origin': '*',
+    ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     ...(extra || {}),
   };
 }
 
-function resolveUpstreamUserAgent(targetUrl: string): string {
-  if (/[?&]c=IOS(?:&|$)/i.test(targetUrl)) {
-    return 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X;)';
-  }
-  if (/[?&]c=ANDROID_VR(?:&|$)/i.test(targetUrl)) {
-    return 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
-  }
-  if (/[?&]c=ANDROID(?:&|$)/i.test(targetUrl)) {
-    return 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
-  }
-  return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-}
-
 export async function GET(req: NextRequest) {
+  const clientIp = req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || 'anonymous';
+  const rl = checkTrialRateLimit(`media-download:${clientIp}`, 60);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Rate limit exceeded. Retry in ${rl.resetAfterSec}s.` },
+      { status: 429, headers: withDownloadHeaders(req, { 'Retry-After': String(rl.resetAfterSec) }) }
+    );
+  }
+
   const rawUrl = req.nextUrl.searchParams.get('url')?.trim() || '';
   const requestedName = req.nextUrl.searchParams.get('filename') || 'muxaro-media.mp4';
   const safeName = sanitizeDownloadFilename(requestedName);
@@ -43,7 +49,7 @@ export async function GET(req: NextRequest) {
   if (!check.valid || !/^https?:\/\//i.test(check.normalizedUrl)) {
     return NextResponse.json(
       { ok: false, error: check.error || 'Invalid download URL' },
-      { status: 400, headers: withDownloadHeaders() }
+      { status: 400, headers: withDownloadHeaders(req) }
     );
   }
 
@@ -56,26 +62,45 @@ export async function GET(req: NextRequest) {
   if (range) upstreamHeaders['Range'] = range;
 
   try {
-    let upstream = await fetch(check.normalizedUrl, {
-      method: 'GET',
-      headers: upstreamHeaders,
-      redirect: 'follow',
-      signal: req.signal,
-    });
+    const currentUrl = (await assertSafePublicUrl(check.normalizedUrl)).toString();
+    const fetchWithSafeRedirects = async (urlToFetch: string, extraHeaders?: Record<string, string>) => {
+      let target = urlToFetch;
+      for (let hop = 0; hop <= 5; hop += 1) {
+        const hopSignal = AbortSignal.any([req.signal, AbortSignal.timeout(20_000)]);
+        const res = await fetch(target, {
+          method: 'GET',
+          headers: extraHeaders ? { ...upstreamHeaders, ...extraHeaders } : upstreamHeaders,
+          redirect: 'manual',
+          signal: hopSignal,
+        });
+        if (res.status >= 300 && res.status < 400) {
+          await res.body?.cancel().catch(() => {});
+          const location = res.headers.get('location');
+          if (!location || hop >= 5) {
+            throw new Error('Too many redirects or missing redirect target.');
+          }
+          const nextUrl = new URL(location, target).toString();
+          target = (await assertSafePublicUrl(nextUrl)).toString();
+          continue;
+        }
+        return { res, finalUrl: target };
+      }
+      throw new Error('Redirect limit exceeded.');
+    };
 
-    if (upstream.status === 403 && !range && /googlevideo\.com/i.test(check.normalizedUrl)) {
-      upstream = await fetch(check.normalizedUrl, {
-        method: 'GET',
-        headers: { ...upstreamHeaders, Range: 'bytes=0-' },
-        redirect: 'follow',
-        signal: req.signal,
-      });
+    let { res: upstream, finalUrl } = await fetchWithSafeRedirects(currentUrl);
+
+    if (upstream.status === 403 && !range && /googlevideo\.com/i.test(finalUrl)) {
+      await upstream.body?.cancel().catch(() => {});
+      const retry = await fetchWithSafeRedirects(finalUrl, { Range: 'bytes=0-' });
+      upstream = retry.res;
     }
 
     if (!upstream.ok || !upstream.body) {
+      await upstream.body?.cancel().catch(() => {});
       return NextResponse.json(
         { ok: false, error: `Upstream media stream returned HTTP ${upstream.status}` },
-        { status: upstream.status >= 400 ? upstream.status : 502, headers: withDownloadHeaders() }
+        { status: upstream.status >= 400 ? upstream.status : 502, headers: withDownloadHeaders(req) }
       );
     }
 
@@ -85,7 +110,7 @@ export async function GET(req: NextRequest) {
     const acceptRanges = upstream.headers.get('accept-ranges');
 
     const headers: Record<string, string> = {
-      ...withDownloadHeaders(),
+      ...withDownloadHeaders(req),
       'Content-Type': contentType,
       'Content-Disposition': `attachment; filename="${safeName}"`,
     };
@@ -107,10 +132,10 @@ export async function GET(req: NextRequest) {
       status: upstream.status,
       headers,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : 'Unable to proxy media download' },
-      { status: 502, headers: withDownloadHeaders() }
+      { ok: false, error: 'Unable to proxy media download' },
+      { status: 502, headers: withDownloadHeaders(req) }
     );
   }
 }

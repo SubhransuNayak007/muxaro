@@ -412,7 +412,11 @@ export class StorageService {
       payloadHash: sha256Hex(''),
     });
 
-    const response = await fetch(url, { method: 'DELETE', headers: signedHeaders });
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: signedHeaders,
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!response.ok && response.status !== 404) {
       const errText = await response.text().catch(() => '');
       throw new Error(`R2 deleteObject failed (HTTP ${response.status}): ${errText.slice(0, 200)}`);
@@ -499,10 +503,12 @@ export class StorageService {
     const url = this.buildObjectUrl(key);
     url.searchParams.set('uploadId', uploadId);
 
+    const escapeXml = (val: string) =>
+      val.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
     const ordered = [...parts].sort((a, b) => a.partNumber - b.partNumber);
     const xmlBody =
       `<CompleteMultipartUpload>` +
-      ordered.map((p) => `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${p.etag}</ETag></Part>`).join('') +
+      ordered.map((p) => `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${escapeXml(String(p.etag || ''))}</ETag></Part>`).join('') +
       `</CompleteMultipartUpload>`;
     const payloadHash = sha256Hex(xmlBody);
 
@@ -520,6 +526,7 @@ export class StorageService {
       method: 'POST',
       headers: signedHeaders,
       body: xmlBody,
+      signal: AbortSignal.timeout(20_000),
     });
     const text = await response.text();
     if (!response.ok) {
@@ -542,7 +549,11 @@ export class StorageService {
       payloadHash: sha256Hex(''),
     });
 
-    const response = await fetch(url, { method: 'DELETE', headers: signedHeaders });
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: signedHeaders,
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!response.ok && response.status !== 404) {
       const text = await response.text().catch(() => '');
       throw new Error(`R2 abortMultipartUpload failed (HTTP ${response.status}): ${text.slice(0, 200)}`);
@@ -580,35 +591,51 @@ export class StorageService {
       return { mode: 'local', deletedCount };
     }
 
-    // R2 mode: ListObjectsV2 under prefix/ and delete expired objects
+    // R2 mode: Paginated ListObjectsV2 under prefix/ and delete expired objects
     this.assertR2Enabled();
-    const listUrl = new URL(`${this.r2.endpoint}/${awsUriEncode(this.r2.bucketName)}`);
-    listUrl.searchParams.set('list-type', '2');
-    listUrl.searchParams.set('prefix', `${prefix}/`);
-
-    const signedHeaders = this.signRequest({
-      method: 'GET',
-      url: listUrl,
-      payloadHash: sha256Hex(''),
-    });
-    const res = await fetch(listUrl, { method: 'GET', headers: signedHeaders });
-    if (!res.ok) {
-      throw new Error(`R2 listObjectsV2 failed (HTTP ${res.status})`);
-    }
-    const xml = await res.text();
-    const itemMatches = xml.matchAll(
-      /<Contents>[\s\S]*?<Key>([^<]+)<\/Key>[\s\S]*?<LastModified>([^<]+)<\/LastModified>[\s\S]*?<\/Contents>/g
-    );
-
     let deletedCount = 0;
-    for (const m of itemMatches) {
-      const key = m[1];
-      const lastModMs = Date.parse(m[2]);
-      if (!Number.isNaN(lastModMs) && lastModMs < cutoffMs) {
-        await this.deleteObject(key);
-        deletedCount++;
+    let continuationToken: string | undefined;
+
+    do {
+      const listUrl = new URL(`${this.r2.endpoint}/${awsUriEncode(this.r2.bucketName)}`);
+      listUrl.searchParams.set('list-type', '2');
+      listUrl.searchParams.set('prefix', `${prefix}/`);
+      if (continuationToken) {
+        listUrl.searchParams.set('continuation-token', continuationToken);
       }
-    }
+
+      const signedHeaders = this.signRequest({
+        method: 'GET',
+        url: listUrl,
+        payloadHash: sha256Hex(''),
+      });
+      const res = await fetch(listUrl, {
+        method: 'GET',
+        headers: signedHeaders,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        throw new Error(`R2 listObjectsV2 failed (HTTP ${res.status})`);
+      }
+      const xml = await res.text();
+      const itemMatches = xml.matchAll(
+        /<Contents>[\s\S]*?<Key>([^<]+)<\/Key>[\s\S]*?<LastModified>([^<]+)<\/LastModified>[\s\S]*?<\/Contents>/g
+      );
+
+      for (const m of itemMatches) {
+        const key = m[1];
+        const lastModMs = Date.parse(m[2]);
+        if (!Number.isNaN(lastModMs) && lastModMs < cutoffMs) {
+          await this.deleteObject(key);
+          deletedCount++;
+        }
+      }
+
+      const isTruncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
+      const nextTokenMatch = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/);
+      continuationToken = isTruncated && nextTokenMatch ? nextTokenMatch[1] : undefined;
+    } while (continuationToken);
+
     return { mode: 'r2', deletedCount };
   }
 }

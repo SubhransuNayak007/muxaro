@@ -1080,14 +1080,14 @@ export default function BusinessDocWorkspace({
 
       {modalPreviewUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
           onClick={() => setModalPreviewUrl(null)}
           role="dialog"
           aria-modal="true"
           aria-label="Document preview"
         >
           <div
-            className="bg-surface border border-line rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-auto p-4 space-y-3"
+            className="muxaro-popover-surface muxaro-apple-popup rounded-[26px] max-w-2xl w-full max-h-[90dvh] overflow-auto p-4 space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

@@ -1,19 +1,20 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import ClientModuleBoundary, { ClientModuleLoading } from '@/components/shared/ClientModuleBoundary';
 
 const AudioEditorWorkspace = dynamic(
   () => import('@/components/audio/AudioEditorWorkspace'),
   {
     ssr: false,
-    loading: () => (
-      <div className="max-w-5xl mx-auto p-6 text-sm text-content-secondary">
-        Loading Audio Workstation…
-      </div>
-    ),
+    loading: () => <ClientModuleLoading moduleName="Audio workstation" />,
   }
 );
 
 export default function AudioEditorPage() {
-  return <AudioEditorWorkspace presetMode="editor" />;
+  return (
+    <ClientModuleBoundary moduleName="Audio editor">
+      <AudioEditorWorkspace presetMode="editor" />
+    </ClientModuleBoundary>
+  );
 }

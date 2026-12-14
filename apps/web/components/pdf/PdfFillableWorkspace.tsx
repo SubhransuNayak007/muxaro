@@ -33,15 +33,15 @@ export default function PdfFillableWorkspace() {
     setRenderError(null);
     loadPdfJsDocument(file)
       .then(async (pdf) => {
-        if (cancelled) {
-          await pdf.destroy();
-          return;
+        try {
+          if (cancelled) return;
+          setNumPages(pdf.numPages);
+          if (canvasRef.current) {
+            await renderPdfPageToCanvas(pdf, Math.min(pageNumber, pdf.numPages), canvasRef.current, 1.3);
+          }
+        } finally {
+          await pdf.destroy().catch(() => {});
         }
-        setNumPages(pdf.numPages);
-        if (canvasRef.current) {
-          await renderPdfPageToCanvas(pdf, Math.min(pageNumber, pdf.numPages), canvasRef.current, 1.3);
-        }
-        await pdf.destroy();
       })
       .catch((err) => {
         if (!cancelled) {

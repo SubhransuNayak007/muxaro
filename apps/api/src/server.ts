@@ -38,7 +38,17 @@ import { playlistRoutes } from './routes/playlists.js';
 import { batchRoutes } from './routes/batches.js';
 import { tunnelRoutes } from './routes/tunnel.js';
 import { aiRoutes } from './routes/ai.js';
+import { adminRoutes } from './routes/admin.js';
+import { meRoutes } from './routes/me.js';
+import { entitlementRoutes } from './routes/entitlements.js';
+import { rewardRoutes } from './routes/rewards.js';
+import { downloadRoutes } from './routes/download.js';
+import { copilotRoutes } from './routes/copilot.js';
+import { getDb as getSqliteDb } from './db/database.js';
+import { adminService } from './services/admin.service.js';
+import { verifyCsrf } from './middleware/auth.middleware.js';
 import { closeQueues } from './lib/queues.js';
+import { validateProductionConfig } from './config.js';
 
 export interface ServerOptions {
   port?: number;
@@ -50,6 +60,10 @@ export interface ServerOptions {
 export async function buildServer(options: ServerOptions = {}): Promise<FastifyInstance> {
   const isProd = process.env.NODE_ENV === 'production';
   const logLevel = options.logLevel || process.env.LOG_LEVEL || (isProd ? 'info' : 'debug');
+  const trustedProxyAllowlist = (process.env.TRUST_PROXY_ALLOWLIST || '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 
   const fastify = Fastify({
     logger: {
@@ -65,7 +79,8 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
         'secret',
       ],
     },
-    trustProxy: true,
+    // Trust only explicitly configured proxy IPs/CIDRs; never all forwarding headers.
+    trustProxy: trustedProxyAllowlist.length ? trustedProxyAllowlist : false,
     requestIdHeader: 'x-request-id',
   });
 
@@ -81,12 +96,8 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
         cb(null, true);
         return;
       }
-      if (
-        corsOrigins.includes('*') ||
-        corsOrigins.includes(origin) ||
-        origin.endsWith('.muxaro.app') ||
-        origin.endsWith('.vercel.app')
-      ) {
+      const allowAnyOrigin = !isProd && corsOrigins.includes('*');
+      if (allowAnyOrigin || corsOrigins.includes(origin)) {
         cb(null, true);
         return;
       }
@@ -100,7 +111,6 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
       'Authorization',
       'X-Requested-With',
       'Idempotency-Key',
-      'X-User-Id',
       'X-Guest-Id',
       'Range',
       'x-muxaro-csrf',
@@ -138,6 +148,34 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
   // 4. Custom Application Plugins
   await fastify.register(authPlugin);
   await fastify.register(rateLimiterPlugin);
+
+  getSqliteDb();
+  adminService.syncBootstrapAdminFromEnv();
+
+  fastify.addHook('preHandler', async (request, reply) => {
+    const method = (request.method || 'GET').toUpperCase();
+    if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') {
+      return;
+    }
+    const pathWithoutQuery = (request.url || '/').split('?')[0];
+    if (
+      /^\/(?:api\/)?v1\/auth\/(?:login|register|google|forgot-password|reset-password)$/.test(pathWithoutQuery) ||
+      /^\/(?:api\/)?v1\/rewards\/provider-callback$/.test(pathWithoutQuery)
+    ) {
+      return;
+    }
+    if (!verifyCsrf(request)) {
+      return reply.code(403).send({
+        success: false,
+        error: {
+          code: 'ERR_CSRF_INVALID',
+          message: 'Invalid or missing CSRF verification token.',
+          details: null,
+        },
+        requestId: request.id,
+      });
+    }
+  });
 
   // 5. Global Standardized Error Handler (Registered before routes for encapsulation inheritance)
   fastify.setErrorHandler((error: Error | MuxaroError | ZodError, request, reply) => {
@@ -246,6 +284,7 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
   };
 
   fastify.get('/health', healthHandler);
+  fastify.get('/healthz', healthHandler);
   fastify.get('/_health', healthHandler);
 
   // 8. Register API Route Modules (/v1 and /api/v1 aliases)
@@ -263,8 +302,14 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
     statusRoutes,
     usageRoutes,
     authRoutes,
+    meRoutes,
     accountRoutes,
+    entitlementRoutes,
+    rewardRoutes,
+    adminRoutes,
+    downloadRoutes,
     aiRoutes,
+    copilotRoutes,
   ];
 
   for (const mod of routeModules) {
@@ -284,6 +329,21 @@ export async function startServer(): Promise<void> {
   const host = process.env.HOST || '0.0.0.0';
 
   const server = await buildServer({ port, host });
+
+  if (process.env.NODE_ENV === 'production') {
+    const validation = validateProductionConfig();
+    for (const warning of validation.warnings) {
+      server.log.warn({ category: 'production-config' }, warning);
+    }
+    if (validation.errors.length > 0) {
+      for (const error of validation.errors) {
+        server.log.error({ category: 'production-config' }, error);
+      }
+      if (process.env.ALLOW_INSECURE_PROD_DEFAULTS !== 'true') {
+        throw new Error(`Invalid production configuration: ${validation.errors.join(' | ')}`);
+      }
+    }
+  }
 
   try {
     const address = await server.listen({ port, host });

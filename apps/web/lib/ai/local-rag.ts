@@ -12,6 +12,13 @@ const STOP_WORDS = new Set([
   'topics', 'contents', 'does', 'do', 'did', 'has', 'have', 'had', 'file', 'page', 'pages',
 ]);
 
+export function isBroadDocumentRequest(question: string): boolean {
+  return (
+    /\b(analy[sz]e|analysis|summari[sz]e|summary|overview|main\s+takeaways|key\s+points|highlights)\b/i.test(question) &&
+    !/\b(whether|which|who|when|where|compare|page\s+\d+|section|specific|exactly|how\s+many)\b/i.test(question)
+  );
+}
+
 export function tokenizeForRag(text: string): string[] {
   return text
     .toLowerCase()

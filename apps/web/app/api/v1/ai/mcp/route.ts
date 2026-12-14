@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { assertSafePublicUrl } from '@/lib/ai/server/ssrf-guard';
+import { safePublicFetch } from '@/lib/ai/server/ssrf-guard';
+import { checkPublicInspectionRateLimit } from '@/lib/tools/public-tools-api';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -12,6 +13,13 @@ const McpReqSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const rl = checkPublicInspectionRateLimit(req);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: 'Too many MCP requests. Please wait and retry.' },
+      { status: 429, headers: { 'Retry-After': String(rl.resetAfterSec) } }
+    );
+  }
   const body = await req.json().catch(() => null);
   const parsed = McpReqSchema.safeParse(body);
   if (!parsed.success) {
@@ -19,7 +27,6 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const targetUrl = await assertSafePublicUrl(parsed.data.serverUrl);
     const bearer = (req.headers.get('x-muxaro-mcp-auth') || '').trim();
     const upstreamHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -29,7 +36,7 @@ export async function POST(req: NextRequest) {
       upstreamHeaders.Authorization = bearer.startsWith('Bearer ') ? bearer : `Bearer ${bearer}`;
     }
 
-    const upstream = await fetch(targetUrl.toString(), {
+    const upstream = await safePublicFetch(parsed.data.serverUrl, {
       method: 'POST',
       headers: upstreamHeaders,
       body: JSON.stringify({
@@ -38,14 +45,16 @@ export async function POST(req: NextRequest) {
         method: parsed.data.method,
         params: parsed.data.params || {},
       }),
-      signal: AbortSignal.timeout(15000),
+      timeoutMs: 15000,
+      maxBytes: 1_500_000,
+      maxRedirects: 2,
     });
 
-    const text = await upstream.text();
-    if (!upstream.ok) {
+    const text = upstream.text;
+    if (upstream.status < 200 || upstream.status >= 300) {
       return NextResponse.json(
-        { ok: false, error: `MCP server HTTP ${upstream.status}: ${text.slice(0, 260)}` },
-        { status: upstream.status }
+        { ok: false, error: `MCP server returned HTTP ${upstream.status}` },
+        { status: upstream.status >= 400 ? upstream.status : 502 }
       );
     }
 
@@ -58,9 +67,18 @@ export async function POST(req: NextRequest) {
         .split(/\r?\n/)
         .filter((l) => l.startsWith('data:'))
         .map((l) => l.slice(5).trim())
-        .filter(Boolean);
+        .filter((l) => l && l !== '[DONE]');
       const last = dataLines[dataLines.length - 1];
-      if (last) rpcResult = JSON.parse(last);
+      if (last) {
+        try {
+          rpcResult = JSON.parse(last);
+        } catch {
+          return NextResponse.json(
+            { ok: false, error: 'MCP server returned malformed JSON-RPC payload.' },
+            { status: 502 }
+          );
+        }
+      }
     }
 
     return NextResponse.json({ ok: true, rpc: rpcResult });

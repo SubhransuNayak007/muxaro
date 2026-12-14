@@ -148,7 +148,7 @@ export default function ChatMessageStream({
   };
 
   const isEmpty = messages.length === 0;
-  const activeStepTitle = busyLabel || indexNotice || 'Running verification harness';
+  const activeStepTitle = busyLabel || indexNotice || 'Working on your request';
 
   return (
     <div className="flex-1 min-h-0 relative flex flex-col">
@@ -157,11 +157,11 @@ export default function ChatMessageStream({
         onScroll={handleScroll}
         className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 flex flex-col"
       >
-        <div className="w-full max-w-3xl mx-auto flex-1 flex flex-col gap-5">
+        <div className="w-full max-w-[740px] mx-auto flex-1 flex flex-col gap-5">
           {scannedCount > 0 && !indexing && (
             <div className="p-3 rounded-xl border border-amber-500/35 bg-surface flex items-center justify-between gap-2 text-xs shrink-0">
               <span className="text-content font-medium">
-                {scannedCount} scanned page(s) found. Run OCR to unlock grounded citations.
+                {scannedCount} scanned page(s) found. Extract text to quote exact pages.
               </span>
               <button
                 type="button"
@@ -187,23 +187,23 @@ export default function ChatMessageStream({
                 type="button"
                 onClick={onDetachFile}
                 aria-label="Detach active file"
-                className="p-1 rounded text-content-tertiary hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand shrink-0"
+                className="p-1 rounded text-content-tertiary hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus shrink-0"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           )}
 
-          {/* Clean Calm Editorial Workspace (Empty State — Cal.com / Coss / Linear craft) */}
+          {/* Calm Editorial AI Workspace (Empty State) */}
           {isEmpty && (
             <div className="flex-1 flex flex-col justify-center py-6 sm:py-10 pb-12 sm:pb-16 space-y-5">
-              <div className="space-y-1.5 text-left">
+              <div className="space-y-2 text-left">
                 <h1
                   className={`${
                     compactMobile || variant !== 'embedded'
-                      ? 'text-2xl leading-tight font-semibold'
-                      : 'text-[28px] sm:text-[32px] leading-[1.18] font-semibold'
-                  } font-display tracking-[-0.03em] text-content`}
+                      ? 'text-2xl leading-tight font-serif font-normal'
+                      : 'text-3xl sm:text-[38px] leading-[1.12] font-serif font-normal'
+                  } tracking-[-0.025em] text-content`}
                 >
                   {targetFile ? (
                     <span className="inline-flex flex-wrap items-center gap-2">
@@ -215,19 +215,19 @@ export default function ChatMessageStream({
                         type="button"
                         onClick={onDetachFile}
                         aria-label={`Detach ${targetFile.name}`}
-                        className="p-1 rounded-md border border-black/[0.08] dark:border-white/[0.1] bg-surface text-content-tertiary hover:text-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        className="p-1.5 rounded-md border border-line bg-surface text-content-tertiary hover:text-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </span>
                   ) : (
-                    'What would you like to process?'
+                    'What would you like to finish?'
                   )}
                 </h1>
-                <p className="text-sm text-content-secondary">
+                <p className="text-sm sm:text-[15px] text-content-secondary leading-relaxed">
                   {targetFile
-                    ? 'Ask questions, convert formats, extract structured tables, or redact sensitive fields privately.'
-                    : 'Run multi-step workflows on PDFs, documents, CSV/JSON data, and media locally.'}
+                    ? 'Ask questions, convert formats, pull out tables, or hide sensitive details privately on your device.'
+                    : 'Summarize documents, turn tables into Excel, clean up images, or edit media privately without uploading files.'}
                 </p>
               </div>
 
@@ -235,12 +235,12 @@ export default function ChatMessageStream({
 
               {/* Minimal Sample Fixtures Row */}
               {!targetFile && onLoadSample && (
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-content-tertiary mr-1">Try sample:</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-content-tertiary mr-0.5">Try a sample:</span>
                   <button
                     type="button"
                     onClick={() => onLoadSample('pdf')}
-                    className="h-7 px-2.5 rounded-md border border-black/[0.08] dark:border-white/[0.1] bg-surface hover:border-black/[0.22] dark:hover:border-white/[0.22] text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="h-8 sm:h-7 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
                     <FileText className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
                     <span>Sample Report PDF</span>
@@ -248,24 +248,24 @@ export default function ChatMessageStream({
                   <button
                     type="button"
                     onClick={() => onLoadSample('csv')}
-                    className="h-7 px-2.5 rounded-md border border-black/[0.08] dark:border-white/[0.1] bg-surface hover:border-black/[0.22] dark:hover:border-white/[0.22] text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="h-8 sm:h-7 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-success" aria-hidden="true" />
                     <span>Sample Revenue CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onLoadSample('json')}
-                    className="h-7 px-2.5 rounded-md border border-black/[0.08] dark:border-white/[0.1] bg-surface hover:border-black/[0.22] dark:hover:border-white/[0.22] text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="h-8 sm:h-7 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
-                    <FileCode2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <FileCode2 className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
                     <span>Sample API JSON</span>
                   </button>
                 </div>
               )}
 
-              {/* Coss Hairline Action Grid — Real Contextual Suggestions */}
-              <div className="rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-surface/80 overflow-hidden grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px sm:bg-black/[0.06] sm:dark:bg-white/[0.08]">
+              {/* Hairline Action Grid */}
+              <div className="rounded-xl border border-line bg-surface overflow-hidden grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px sm:bg-line">
                 {smartChips.slice(0, 4).map((chip, idx) => {
                   const Icon = /video|8k|trim|clip|audio|mp3|loudness/i.test(chip.label)
                     ? Film
@@ -283,7 +283,7 @@ export default function ChatMessageStream({
                       key={chip.id}
                       type="button"
                       onClick={() => onRunChip(chip)}
-                      className="bg-surface hover:bg-white dark:hover:bg-[#161923] px-4 py-3 flex items-start justify-between gap-3 text-left group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      className="bg-surface hover:bg-base px-4 py-3 flex items-start justify-between gap-3 text-left group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         <Icon className="w-4 h-4 text-content-tertiary group-hover:text-brand shrink-0 mt-0.5 transition-colors" aria-hidden="true" />
@@ -307,7 +307,7 @@ export default function ChatMessageStream({
             msg.role === 'user' ? (
               <div
                 key={msg.id}
-                className="ml-auto max-w-[85%] rounded-xl border border-black/[0.08] dark:border-white/[0.11] bg-white dark:bg-[#161924] px-4 py-2.5 space-y-2 text-sm text-content shrink-0 shadow-sm"
+                className="muxaro-stage-enter ml-auto max-w-[85%] rounded-2xl border border-line bg-surface px-4 py-2.5 space-y-2 text-sm text-content shrink-0 shadow-soft"
               >
                 {msg.attachments && msg.attachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
@@ -331,18 +331,32 @@ export default function ChatMessageStream({
             ) : (
               <article
                 key={msg.id}
-                className="w-full py-2.5 space-y-3 border-t border-black/[0.06] dark:border-white/[0.08] first:border-t-0 text-sm text-content shrink-0"
+                className="muxaro-stage-enter w-full py-3.5 space-y-3 border-t border-line-subtle first:border-t-0 text-sm text-content shrink-0"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-brand shrink-0" aria-hidden="true" />
+                    <span
+                      className="w-5 h-5 rounded-md border border-line bg-surface inline-flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      <Sparkles className="w-3 h-3 text-content-secondary" aria-hidden="true" />
+                    </span>
                     <span className="font-semibold text-content truncate">
-                      {msg.sublabel || 'MUXARO Copilot'}
+                      {msg.sublabel || 'Muxaro AI'}
                     </span>
                     {msg.harnessSummary && msg.harnessSummary.verifications.length > 0 && (
                       <span className="px-2 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-medium shrink-0 tabular-nums">
                         Verified {msg.harnessSummary.verifications.filter((v) => v.passed).length}/
                         {msg.harnessSummary.verifications.length}
+                      </span>
+                    )}
+                    {msg.harnessSummary?.metrics && (
+                      <span
+                        className="px-2 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.07] text-content-tertiary text-[10px] font-mono shrink-0 tabular-nums"
+                        title="Measured agent-run timing; no result is marked verified by latency alone."
+                      >
+                        {msg.harnessSummary.metrics.elapsedMs}ms, {msg.harnessSummary.metrics.modelTurns} model /{' '}
+                        {msg.harnessSummary.metrics.toolCalls} tools
                       </span>
                     )}
                   </div>
@@ -415,7 +429,7 @@ export default function ChatMessageStream({
                           onSendPrompt(action.promptText);
                         }
                       }}
-                      className="min-h-[34px] px-3.5 py-1 rounded-lg bg-[#1A1612] text-[#FCF9F2] dark:bg-white dark:text-[#11131B] text-xs font-semibold inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      className="min-h-[34px] px-3.5 py-1 rounded-lg bg-btn-bg text-btn-fg text-xs font-semibold inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{msg.handshakeAction.label}</span>
@@ -587,7 +601,7 @@ export default function ChatMessageStream({
                       type="button"
                       disabled={busy}
                       onClick={() => onRunRecipe(msg.id, msg.recipeSteps!)}
-                      className="min-h-[32px] px-3 py-1 rounded-md bg-[#1A1612] text-[#FCF9F2] dark:bg-white dark:text-[#11131B] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      className="min-h-[32px] px-3 py-1 rounded-md bg-btn-bg text-btn-fg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       <Play className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Run Steps</span>
@@ -808,7 +822,7 @@ export default function ChatMessageStream({
                 {/* Turn Footer Controls */}
                 {msg.status !== 'streaming' && (
                   <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-content-tertiary">
-                    <span className="font-mono">Local execution</span>
+                    <span>Processed on your device</span>
                     <div className="flex items-center gap-1 shrink-0">
                       {msg.traceId && (
                         <>
@@ -873,13 +887,13 @@ export default function ChatMessageStream({
             )
           )}
 
-          {/* Live Agent Harness Pipeline Strip */}
+          {/* Live Step Plan Progress */}
           {(busy || indexing) && harnessState && harnessState.planItems.length > 0 && (
-            <div className="rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-surface p-3.5 space-y-2.5 text-xs shrink-0">
+            <div className="rounded-xl border border-line bg-surface p-3.5 space-y-2.5 text-xs shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-content inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                  <span>Agent Harness · {harnessState.phase.replace('_', ' ')}</span>
+                  <span>Step Progress: {harnessState.phase.replace('_', ' ')}</span>
                 </span>
                 <div className="flex items-center gap-1 text-[10px] font-mono text-content-tertiary">
                   {(['planning', 'executing', 'verifying', 'completed'] as const).map((ph) => (
@@ -887,8 +901,8 @@ export default function ChatMessageStream({
                       key={ph}
                       className={`px-1.5 py-0.5 rounded ${
                         harnessState.phase === ph
-                          ? 'bg-[#1A1612] text-[#FCF9F2] dark:bg-white dark:text-[#11131B]'
-                          : 'bg-black/[0.04] dark:bg-white/[0.08]'
+                          ? 'bg-content text-surface'
+                          : 'bg-surface-muted'
                       }`}
                     >
                       {ph}
@@ -902,7 +916,7 @@ export default function ChatMessageStream({
                     <span
                       className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] shrink-0 ${
                         item.done
-                          ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                          ? 'bg-success/15 text-success'
                           : 'border border-line text-transparent'
                       }`}
                     >

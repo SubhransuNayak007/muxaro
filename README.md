@@ -2,14 +2,14 @@
 
 <p>
   <a href="https://muxaro.vercel.app">
-    <img src="assets/branding/muxaro-hero-v3.svg" alt="MUXARO v3.0 — 634 Local-First Studio Tools, ReAct Copilot & Multi-ATS Career Engine" width="880" />
+    <img src="assets/branding/muxaro-hero-v3.svg" alt="MUXARO — 637 Local-First Studio Tools, Video NLE, ReAct Copilot & Multi-ATS Career Engine" width="880" />
   </a>
 </p>
 
 <p>
   <strong>Private, zero-upload workspace for files, media, career documents, and local AI.</strong>
   <br />
-  Run <strong>634 client-side tools</strong>, audit resumes across <strong>6 ATS engines</strong>, execute <strong>Pyodide Python</strong> &amp; multi-turn Copilot workflows, or process 12K video/audio locally on <strong>Web</strong>, <strong>Windows (.exe)</strong>, and <strong>Android (.apk)</strong>.
+  Run <strong>637 client-side tools</strong>, edit multi-track timelines in the browser <strong>Video Studio</strong>, cut backgrounds with local neural <strong>RMBG-1.4</strong>, audit resumes across <strong>6 ATS engines</strong>, or run offline <strong>Whisper</strong> &amp; <strong>Pyodide Python</strong> on <strong>Web</strong>, <strong>Windows (.exe)</strong>, and <strong>Android (.apk)</strong>.
 </p>
 
 <p>
@@ -20,7 +20,7 @@
     <img src="https://img.shields.io/badge/Release-v3.0.0-1E4ED0?style=for-the-badge" alt="MUXARO v3.0.0 Release" />
   </a>
   <a href="https://muxaro.vercel.app/tools">
-    <img src="https://img.shields.io/badge/Local_Tools-634_Utilities-047857?style=for-the-badge" alt="634 Local Tools" />
+    <img src="https://img.shields.io/badge/Local_Tools-637_Utilities-047857?style=for-the-badge" alt="637 Local Tools" />
   </a>
   <a href="https://github.com/SubhransuNayak007/muxaro/actions/workflows/ci.yml">
     <img src="https://github.com/SubhransuNayak007/muxaro/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
@@ -72,13 +72,14 @@
 
 ## ✨ What's New in v3.0
 
-- **634 Unified Local-First Tools (`/tools`, `/all-tools`):** Expanded from 52 to **634 interactive utilities** running directly in browser WebAssembly &amp; WebGPU memory across PDF engineering, FFmpeg media processing, audio DAW mastering, image cutouts &amp; effects, JSON/CSV analytics, cryptography, Dev/Security scanners, 3D STL/G-code tools, calculators, and social formatters.
+- **637 Unified Local-First Tools (`/tools`, `/all-tools`):** Expanded to **637 interactive utilities** running directly in isolated browser Web Workers, WebAssembly &amp; WebGPU memory (`COOP: same-origin` + `COEP: credentialless`) across PDF engineering, non-linear video editing, audio DAW mastering, neural image cutouts &amp; effects, JSON/CSV analytics, cryptography, Dev/Security scanners, 3D STL/G-code tools, calculators, and social formatters.
+- **Multi-Track Video Studio (`/tools/video-editor`):** Premiere Pro 4-quadrant workstation on desktop and CapCut-style mobile sheet dock on touch viewports featuring a magnetic timeline (drag, trim, razor split, ripple close), AI Magic Cut silence removal, viral highlight scoring, text-based transcript editing, teleprompter &amp; Speaker Coach, chroma key, 5-band EQ, SRT/VTT/TXT subtitle export, and HyperFrames motion cards.
+- **Neural + Smart-Matte Background Remover (`/tools/image/background-remove`):** In-browser neural segmentation (`briaai/RMBG-1.4` + `Xenova/modnet` fallback in Web Workers) with bilinear upsampling, soft S-curve edge matte refinement, local fringe decontamination, checkerboard stage, and PNG/WebP output.
 - **Multi-ATS Resume Checker &amp; Studio (`/tools/ats-checker`, `/tools/resume-builder`):**
   - Reverse-engineered parsing &amp; diagnostics inspired by modern ATS scoring workflows: **7 weighted rubrics**, bullet-impact auditing, and **6 live enterprise ATS simulators** (`Workday`, `Greenhouse`, `Lever`, `Oracle Taleo`, `iCIMS`, `SAP SuccessFactors`).
   - Client-only PDF, DOCX, LaTeX, RenderCV YAML, JSON Resume, and Reactive Resume importers + selectable-text vector **PDF**, **DOCX**, **Markdown**, **YAML**, and **JSON** exporters.
 - **Multi-Turn ReAct Copilot v4 (`/ai`):** Plan/Verify/Reflexion agent harness (`agent-harness.ts`), structured PDF/DOCX/CSV ingestion (`document-ingestion.ts`), in-browser **Pyodide Python** chart &amp; data sandboxing, PII-masked BYOK/Ollama SSE streaming, and offline **Voice Orb** (`<20 ms` speech barge-in).
-- **3-Mode Adaptive Glass Engine (`/settings`):** Switch seamlessly between **Eco** (zero-blur maximum battery efficiency), **Frost** (hardware backdrop blur), and **Liquid Glass** (WebGL2 lens refraction physics) with independent intensity sliders.
-- **Interactive Bento Workbench (`/`):** Target-size Discord/WhatsApp/Email bitrate calculator, container stream-copy remuxing, Universal File Quick-Route dropzone, and real-time image payload savings preview.
+- **Home Omnibox &amp; 6-Tab Studio Preview (`/`):** Clean pill-only file drop on the Omnibox, zero-flicker atomic Light/Dark Studio Preview (`Video Studio`, `Remove Background`, `Compress PDF`, `Compress Video`, `Audio &amp; Whisper`, `PDF to Excel`), and **Eco / Frost / Liquid Glass** adaptive surfaces (`/settings`).
 - **Updated Cross-Platform Native Apps:** Bundled with the full `v3.0` Next.js static export across **Windows Portable `.exe`** (`Electron 35`), **Android `.apk`** (`Capacitor 7` + dark Material styling), and **Chrome Extension** (`Manifest V3`).
 
 ---
@@ -243,18 +244,20 @@ npm --prefix apps/mobile run build:apk
 ### 3. Run Verification &amp; Test Suites
 
 ```bash
+# Shared & Source-Adapter packages
+npm --prefix packages/shared test
+npm --prefix packages/source-adapters test
+
+# Fastify API TypeCheck & Security / Integration tests
+npm --prefix apps/api run typecheck && npm --prefix apps/api test
+
 # Web TypeScript check & static UI/portability lint
 npm --prefix apps/web run lint
 
-# AI Harness, Document Ingestion, Intent & Evals
-npm --prefix apps/web run test:ai
-npm --prefix apps/web run test:ai-evals
+# Web Worker, Video Studio, Security, Resume/ATS, Data & AI Harness suites
+node --test "apps/web/lib/__tests__/*.mjs" "apps/web/lib/ai/__tests__/*.mjs"
 
-# Tool Engines, Resume/ATS Suite, Data, Dev, Design & SEO tests
-node --test apps/web/lib/__tests__/*.test.mjs
-
-# API Gateway, Security Guards & Chrome Extension specs
-npm --prefix apps/api run typecheck && npm --prefix apps/api test
+# Security SSRF guard & Chrome Extension specs
 node --experimental-strip-types security/tests/ssrf.test.ts
 node packages/chrome-extension/test-manifest.js
 ```

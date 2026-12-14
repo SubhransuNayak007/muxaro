@@ -299,7 +299,7 @@ export default function OneLinkPage() {
                 </h1>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
                   <ShieldCheck className="w-3 h-3" />
-                  <span>0% Storefront Fee · Live Public Link · Bento + Card</span>
+                  <span>0% storefront fee, live public link, Bento + Card</span>
                 </span>
               </div>
               <p className="text-xs text-content-secondary">
@@ -845,7 +845,7 @@ export default function OneLinkPage() {
                     <span>Live Serverless Public Bio URL (Zero Signup · Never Expires)</span>
                   </div>
                   <p className="text-content-secondary">
-                    Your entire customized Beacons/Bento page is encoded inside this shareable URL so anyone can open it live anywhere—no server database needed.
+                    Your entire customized Beacons/Bento page is encoded inside this shareable URL so anyone can open it live anywhere; no server database needed.
                   </p>
                   <div className="flex gap-2">
                     <input
@@ -1222,7 +1222,7 @@ export default function OneLinkPage() {
                         .map((s) => (
                           <span
                             key={s.id}
-                            className="px-2.5 py-0.5 rounded-full border text-[10px] uppercase font-bold"
+                            className="px-2.5 py-0.5 rounded-full border text-[11px] font-semibold capitalize"
                             style={{ backgroundColor: pal.card, borderColor: pal.border, color: pal.muted }}
                           >
                             {s.network}
@@ -1267,7 +1267,7 @@ export default function OneLinkPage() {
                               onChange={() => toggleBlockSelect(b.id)}
                               className="rounded accent-amber-500"
                             />
-                            <span className="font-mono uppercase">{b.type}</span>
+                            <span className="capitalize font-medium">{b.type}</span>
                           </label>
                           <div className="flex items-center gap-1 font-mono">
                             {isBentoLayout && previewMode === 'bento' && b.type !== 'header' && (
@@ -1317,10 +1317,10 @@ export default function OneLinkPage() {
                                   blocks: (p.blocks || []).map((x) => (x.id === b.id ? { ...x, title: e.target.value } : x)),
                                 }))
                               }
-                              className="w-full bg-transparent text-[10px] font-bold uppercase tracking-widest opacity-80 focus:outline-none focus:bg-white/10 rounded px-1"
+                              className="w-full bg-transparent text-[11px] font-semibold opacity-80 focus:outline-none focus:bg-white/10 rounded px-1"
                             />
                           ) : (
-                            <div className="text-[10px] font-bold uppercase tracking-widest opacity-65">{b.title}</div>
+                            <div className="text-[11px] font-semibold opacity-65">{b.title}</div>
                           )}
                         </div>
                       );
@@ -1577,7 +1577,7 @@ export default function OneLinkPage() {
 
                 {cfg.showTopSkills && topSkills.length > 0 && (
                   <div className={`p-3 border ${radiusClass}`} style={{ backgroundColor: pal.card, borderColor: pal.border }}>
-                    <div className="text-[10px] uppercase tracking-wider opacity-65 mb-1.5 font-semibold">Core Stack</div>
+                    <div className="text-[11px] opacity-65 mb-1.5 font-semibold">Core Stack</div>
                     <div className="flex flex-wrap gap-1">
                       {topSkills.map((sk) => (
                         <span key={sk} className="px-2 py-0.5 rounded-full text-[10px] border" style={{ borderColor: pal.border }}>
@@ -1590,7 +1590,7 @@ export default function OneLinkPage() {
 
                 {cfg.showHighlights && activeHighlights.length > 0 && (
                   <div className={`p-3 border ${radiusClass} space-y-1`} style={{ backgroundColor: pal.card, borderColor: pal.border }}>
-                    <div className="text-[10px] uppercase tracking-wider opacity-65 font-semibold">Verified Impact</div>
+                    <div className="text-[11px] opacity-65 font-semibold">Verified Impact</div>
                     <ul className="list-disc pl-4 space-y-1 text-[11px] opacity-80">
                       {activeHighlights.map((h, i) => (
                         <li key={i}>{h}</li>

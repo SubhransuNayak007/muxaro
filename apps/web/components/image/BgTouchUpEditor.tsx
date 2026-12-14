@@ -127,7 +127,7 @@ export function BgTouchUpEditor({
           Apply Edge Touch-Up
         </button>
       </div>
-      <div className="rounded-lg border border-line overflow-hidden bg-[radial-gradient(#94a3b8_1px,transparent_1px)] [background-size:14px_14px] flex justify-center">
+      <div className="rounded-lg border border-line overflow-hidden ios-canvas-grid flex justify-center">
         <canvas
           ref={canvasRef}
           onPointerDown={(e) => {

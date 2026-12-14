@@ -8,6 +8,7 @@ import {
   constructMetadata,
 } from '@/lib/seo';
 import PdfToolRenderer from '@/components/pdf/PdfToolRenderer';
+import ClientModuleBoundary from '@/components/shared/ClientModuleBoundary';
 
 function getSlugFromHref(href: string): string {
   return href.replace(/^\/tools\/pdf\//, '');
@@ -80,7 +81,9 @@ export default async function PdfToolPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareJsonLd) }}
       />
-      <PdfToolRenderer slug={tool} />
+      <ClientModuleBoundary moduleName={meta.title}>
+        <PdfToolRenderer slug={tool} />
+      </ClientModuleBoundary>
     </>
   );
 }

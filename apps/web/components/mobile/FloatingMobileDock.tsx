@@ -92,7 +92,7 @@ export default function FloatingMobileDock({
               onQuickSearch();
             }}
             aria-label="Quick search tools"
-            className="w-12 !px-0 bg-white/75 dark:bg-[#131620]/82 border border-black/[0.08] dark:border-white/[0.14]"
+            className="w-12 !px-0 bg-surface/85 border border-line"
           >
             <Search aria-hidden="true" />
           </GlassButton>

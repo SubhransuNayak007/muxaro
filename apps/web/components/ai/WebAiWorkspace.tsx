@@ -167,18 +167,18 @@ export default function WebAiWorkspace() {
   };
 
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] h-[calc(100dvh-3.5rem)] w-full flex overflow-hidden bg-base">
-      {/* Desktop Session Sidebar (Coss / Linear precision hairline rail) */}
+    <div className="min-h-[calc(100dvh-4.5rem)] h-[calc(100dvh-4.5rem)] w-full flex overflow-hidden bg-base pb-[96px] lg:pb-0">
+      {/* Desktop Session Sidebar */}
       {desktopRailOpen && (
         <aside
           aria-label="Workspace sessions"
-          className="hidden lg:flex w-[248px] shrink-0 flex-col border-r border-black/[0.08] dark:border-white/[0.08] bg-base"
+          className="hidden lg:flex w-[256px] shrink-0 flex-col border-r border-line bg-surface/50"
         >
-          <div className="h-11 px-3 border-b border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between gap-2 shrink-0">
+          <div className="h-12 px-3 border-b border-line-subtle flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               onClick={handleNewChat}
-              className="h-7 flex-1 px-2.5 rounded-md border border-black/[0.1] dark:border-white/[0.12] bg-surface hover:border-black/[0.22] dark:hover:border-white/[0.22] text-xs font-semibold text-content inline-flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="h-8 flex-1 px-2.5 rounded-lg border border-line bg-surface hover:border-line-hover text-xs font-medium text-content inline-flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Plus className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
@@ -189,14 +189,14 @@ export default function WebAiWorkspace() {
               type="button"
               onClick={() => setDesktopRailOpen(false)}
               aria-label="Collapse sessions sidebar"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-content-tertiary hover:text-content hover:bg-black/[0.04] dark:hover:bg-white/[0.06] shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-content-tertiary hover:text-content hover:bg-surface-elevated shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
           <div className="px-2.5 pt-2.5 pb-1 shrink-0">
-            <div className="h-7 px-2 rounded-md border border-black/[0.07] dark:border-white/[0.08] bg-surface flex items-center gap-1.5 focus-within:border-black/[0.2] dark:focus-within:border-white/[0.2] transition-colors">
+            <div className="h-8 px-2.5 rounded-lg border border-line bg-surface flex items-center gap-1.5 focus-within:border-line-focus transition-colors">
               <Search className="w-3 h-3 text-content-tertiary shrink-0" aria-hidden="true" />
               <input
                 type="search"
@@ -226,17 +226,24 @@ export default function WebAiWorkspace() {
                       return (
                         <div
                           key={sess.id}
-                          className={`group rounded-md px-2 py-1.5 flex items-center justify-between gap-1.5 transition-colors ${
+                          className={`group rounded-md border px-2 py-1.5 flex items-center justify-between gap-1.5 motion-safe:transition-[background-color,border-color,color] motion-safe:duration-150 ${
                             active
-                              ? 'bg-black/[0.06] dark:bg-white/[0.09] text-content'
-                              : 'text-content-secondary hover:bg-black/[0.035] dark:hover:bg-white/[0.045] hover:text-content'
+                              ? 'border-brand/15 bg-brand/[0.055] text-content'
+                              : 'border-transparent text-content-secondary hover:bg-black/[0.035] dark:hover:bg-white/[0.045] hover:text-content'
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => setActiveSessionId(sess.id)}
+                            aria-pressed={active}
                             className="flex items-center gap-2 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
                           >
+                            <span
+                              aria-hidden="true"
+                              className={`w-1 h-4 rounded-full shrink-0 motion-safe:transition-[background-color,transform] motion-safe:duration-150 ${
+                                active ? 'bg-brand scale-y-100' : 'bg-transparent scale-y-50 group-hover:bg-black/20 dark:group-hover:bg-white/25'
+                              }`}
+                            />
                             <MessageSquare
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 active ? 'text-content' : 'text-content-tertiary'
@@ -272,7 +279,7 @@ export default function WebAiWorkspace() {
             )}
           </div>
 
-          <div className="p-2.5 border-t border-black/[0.06] dark:border-white/[0.07] space-y-1 shrink-0">
+          <div className="p-2.5 border-t border-line-subtle space-y-1 shrink-0">
             <div className="px-2 pb-1 flex items-center justify-between text-[11px] font-medium text-content-tertiary">
               <span>Studios</span>
               <Link href="/tools" className="hover:text-content transition-colors">
@@ -283,10 +290,10 @@ export default function WebAiWorkspace() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="px-2 py-1 rounded-md hover:bg-black/[0.035] dark:hover:bg-white/[0.05] flex items-center justify-between gap-2 text-xs text-content-secondary hover:text-content transition-colors"
+                className="group px-2 py-1.5 rounded-md hover:bg-surface-elevated flex items-center justify-between gap-2 text-xs text-content-secondary hover:text-content transition-colors"
               >
                 <span className="truncate">{item.label}</span>
-                <ArrowUpRight className="w-3 h-3 text-content-tertiary shrink-0" aria-hidden="true" />
+                <ArrowUpRight className="w-3 h-3 text-content-tertiary shrink-0 motion-safe:transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
               </Link>
             ))}
           </div>

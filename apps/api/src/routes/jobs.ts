@@ -23,6 +23,7 @@ import {
   createJobRequestSchema,
   canZeroCopyRemux,
   assertSafeMediaUrl,
+  ssrfSafeFetch,
   MuxaroError,
   RETENTION_SECONDS,
   TIER_CONFIGS,
@@ -42,6 +43,7 @@ import {
 } from '@muxaro/db';
 import { getFastIoQueue, getTranscodeQueue, getBatchQueue } from '../lib/queues.js';
 import { getS3Client, getStorageConfig, generateSignedDownloadUrl } from '../lib/s3.js';
+import { signLocalDownloadToken } from './downloads.js';
 import { queueService } from '../services/queue.service.js';
 import {
   mintScopedWorkerTicket,
@@ -279,10 +281,6 @@ function assertJobOwnership(job: MediaJob, req: FastifyRequest): void {
     return;
   }
 
-  if (!job.userId && !req.user) {
-    return;
-  }
-
   throw MuxaroError.notFound(`Job ${job.id} not found`);
 }
 
@@ -306,7 +304,8 @@ function formatJobResponse(job: MediaJob) {
         process.env.NODE_ENV === 'development' ||
         !process.env.DOWNLOAD_WORKER_URL
       ) {
-        downloadUrl = `/v1/downloads/file/${cleanKey}?fn=${encodedFn}`;
+        const token = signLocalDownloadToken(cleanKey, Date.now() + remainingSeconds * 1000);
+        downloadUrl = `/v1/downloads/file/${cleanKey}?fn=${encodedFn}&token=${encodeURIComponent(token)}`;
       } else {
         downloadUrl = generateSignedDownloadUrl(
           job.outputStorageKey,
@@ -317,30 +316,8 @@ function formatJobResponse(job: MediaJob) {
     }
   }
 
-  let checksumSha256: string | undefined = (job as any).checksumSha256;
-  if (!checksumSha256 && isCompleted && job.outputStorageKey) {
-    try {
-      const cleanKey = job.outputStorageKey.replace(/^\/+/, '');
-      const candidates = [
-        ...(process.env.ARTIFACTS_ROOT ? [path.resolve(process.env.ARTIFACTS_ROOT, cleanKey)] : []),
-        ...(process.env.STORAGE_ROOT ? [path.resolve(process.env.STORAGE_ROOT, cleanKey), path.resolve(process.env.STORAGE_ROOT, 'artifacts', cleanKey)] : []),
-        path.resolve(process.cwd(), 'storage/artifacts', cleanKey),
-        path.resolve(process.cwd(), 'storage', cleanKey),
-        path.resolve(process.cwd(), 'apps/worker-media/storage/artifacts', cleanKey),
-        path.resolve(process.cwd(), 'apps/worker-media/storage', cleanKey),
-        path.resolve(process.cwd(), '../worker-media/storage/artifacts', cleanKey),
-        path.resolve(process.cwd(), '../worker-media/storage', cleanKey),
-        path.resolve(process.cwd(), 'apps/api/storage/artifacts', cleanKey),
-        path.resolve(process.cwd(), 'apps/api/storage', cleanKey),
-      ];
-      for (const p of candidates) {
-        if (fs.existsSync(p)) {
-          checksumSha256 = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
-          break;
-        }
-      }
-    } catch {}
-  }
+  // Rely on precomputed persisted checksumSha256 (never readFileSync full video inside synchronous GET serializer)
+  const checksumSha256: string | undefined = (job as any).checksumSha256;
 
   const upperStatus = String(job.status || 'QUEUED').toUpperCase();
   const normalizedStatus = upperStatus === 'COMPLETED' ? 'READY' : upperStatus;
@@ -470,18 +447,17 @@ export async function pipeRemoteStreamToReply(
   filename: string,
   contentType = 'video/mp4'
 ): Promise<void> {
-  if (isForbiddenStreamUrl(remoteUrl)) {
-    throw new Error('Access to restricted or private destination is blocked for security reasons');
-  }
+  await assertSafeMediaUrl(remoteUrl);
 
   const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
   const cleanEncoded = encodeURIComponent(safeFilename);
 
-  const upstreamRes = await fetch(remoteUrl, {
+  const upstreamRes = await ssrfSafeFetch(remoteUrl, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
     },
-    signal: AbortSignal.timeout(60000),
+    maxRedirects: 3,
+    timeoutMs: 60000,
   });
 
   if (!upstreamRes.ok || !upstreamRes.body) {
@@ -804,10 +780,23 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (resolvedStreamUrl) {
+        const isInternalRelative = /^\/(?:api\/)?v1\//.test(resolvedStreamUrl);
+        if (!isInternalRelative) {
+          const safeDirect = await assertSafeMediaUrl(resolvedStreamUrl).catch(() => null);
+          if (!safeDirect?.canonicalUrl) {
+            throw MuxaroError.forbidden('Target stream URL is not permitted.');
+          }
+          resolvedStreamUrl = safeDirect.canonicalUrl;
+        }
         const instantJobId = crypto.randomUUID();
+        const instantUserId = request.user?.id || null;
+        const instantGuestHash = getGuestIpHash(request);
         const instantJob = {
           id: instantJobId,
           jobId: instantJobId,
+          userId: instantUserId,
+          guestSessionHash: instantUserId ? null : instantGuestHash,
+          guestIpHash: instantGuestHash,
           tool: rawBody.tool || 'convert_video',
           operation: rawBody.operation || undefined,
           targetFormat: rawBody.targetFormat || undefined,
@@ -1373,7 +1362,16 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
     assertJobOwnership(job, request);
 
     if (job.downloadUrl) {
-      return reply.status(302).redirect(job.downloadUrl);
+      const targetDownload = String(job.downloadUrl).trim();
+      const isInternalRelative = /^\/(?:api\/)?v1\//.test(targetDownload);
+      if (!isInternalRelative) {
+        const safeDl = await assertSafeMediaUrl(targetDownload).catch(() => null);
+        if (!safeDl?.canonicalUrl) {
+          throw MuxaroError.forbidden('Disallowed download redirect target.');
+        }
+        return reply.status(302).redirect(safeDl.canonicalUrl);
+      }
+      return reply.status(302).redirect(targetDownload);
     }
 
     if ((job.status !== 'completed' && String(job.status).toLowerCase() !== 'ready') || !job.outputStorageKey) {
@@ -1382,9 +1380,10 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
 
     const cleanKey = job.outputStorageKey.replace(/^\/+/, '');
     const filename = job.outputFilename || 'media_artifact.mp4';
+    const token = signLocalDownloadToken(cleanKey);
     const redirectUrl = request.url.startsWith('/api/v1')
-      ? `/api/v1/downloads/file/${cleanKey}?fn=${encodeURIComponent(filename)}`
-      : `/v1/downloads/file/${cleanKey}?fn=${encodeURIComponent(filename)}`;
+      ? `/api/v1/downloads/file/${cleanKey}?fn=${encodeURIComponent(filename)}&token=${encodeURIComponent(token)}`
+      : `/v1/downloads/file/${cleanKey}?fn=${encodeURIComponent(filename)}&token=${encodeURIComponent(token)}`;
     return reply.status(302).redirect(redirectUrl);
   });
 
@@ -1408,14 +1407,26 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
     const job = { ...(dbJob || {}), ...(redisState || {}) };
     assertJobOwnership(job as any, request);
 
+    const reqOrigin = request.headers.origin;
+    const allowedCorsOrigins = (process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
+      : ['http://localhost:3000', 'http://127.0.0.1:3000', 'https://muxaro.vercel.app', 'https://muxaro.app']
+    ).filter(Boolean);
+    const corsOriginHeader =
+      reqOrigin && allowedCorsOrigins.includes(reqOrigin)
+        ? {
+            'Access-Control-Allow-Origin': reqOrigin,
+            'Access-Control-Allow-Credentials': 'true',
+          }
+        : {};
+
     // Initialize Server-Sent Events headers
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
-      'Access-Control-Allow-Origin': request.headers.origin || '*',
-      'Access-Control-Allow-Credentials': 'true',
+      ...corsOriginHeader,
     });
     reply.raw.flushHeaders?.();
 
@@ -1497,7 +1508,10 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
             speed: event.speed,
             etaSec: (event as any).etaSec ?? event.etaSeconds ?? 0,
             etaSeconds: (event as any).etaSec ?? event.etaSeconds ?? 0,
-            downloadUrl: (event as any).downloadUrl || (normalizedStatus === 'ready' ? `/v1/downloads/file/${job.outputStorageKey || `outputs/${job.id}.mp4`}` : undefined),
+            downloadUrl: (event as any).downloadUrl || (normalizedStatus === 'ready' ? (() => {
+              const key = (job.outputStorageKey || `outputs/${job.id}.mp4`).replace(/^\/+/, '');
+              return `/v1/downloads/file/${key}?token=${encodeURIComponent(signLocalDownloadToken(key))}`;
+            })() : undefined),
             fileName: (event as any).fileName || (event as any).filename || job.outputFilename,
             filename: (event as any).fileName || (event as any).filename || job.outputFilename,
             message: event.message,
@@ -1598,6 +1612,72 @@ export const jobsRoutes: FastifyPluginAsync = async (fastify) => {
       success: true,
       data: cancelPayload,
       ...cancelPayload,
+    });
+  });
+
+  // ===========================================================================
+  // 4b. POST /v1/jobs/:id/retry
+  // ===========================================================================
+  fastify.post('/jobs/:id/retry', async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+
+    const [job] = await db
+      .select()
+      .from(mediaJobs)
+      .where(eq(mediaJobs.id, id))
+      .limit(1);
+
+    if (!job) {
+      throw MuxaroError.notFound(`Job ${id} not found`);
+    }
+
+    assertJobOwnership(job, request);
+
+    if (job.status !== 'failed' && job.status !== 'cancelled') {
+      return reply.status(409).send({
+        success: false,
+        error: {
+          code: 'JOB_NOT_RETRYABLE',
+          message: 'Only failed or cancelled jobs can be retried.',
+        },
+        requestId: request.id,
+      });
+    }
+
+    await db
+      .update(mediaJobs)
+      .set({
+        status: 'queued',
+        stage: 'validating',
+        progressPercent: '0',
+        stageMessage: 'Re-queued by user',
+        errorCode: null,
+        errorMessage: null,
+        completedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(mediaJobs.id, id));
+
+    const queue =
+      job.lane === 'fast_io'
+        ? getFastIoQueue()
+        : job.lane === 'batch'
+          ? getBatchQueue()
+          : getTranscodeQueue();
+    await queue.add('process-media-retry', { jobId: id, retried: true }).catch(() => {});
+
+    const [updatedJob] = await db
+      .select()
+      .from(mediaJobs)
+      .where(eq(mediaJobs.id, id))
+      .limit(1);
+
+    const formatted = formatJobResponse(updatedJob);
+    await redis.setJobState(id, formatted as any, 3600).catch(() => {});
+    return reply.status(200).send({
+      success: true,
+      data: formatted,
+      ...formatted,
     });
   });
 
