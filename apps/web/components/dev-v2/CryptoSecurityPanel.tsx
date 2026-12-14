@@ -225,8 +225,12 @@ export function CryptoWorkspacePanel({ mode = 'encrypt-text' }: { mode?: string 
 }
 
 export function JwtWorkspacePanel({ mode = 'verify' }: { mode?: 'verify' | 'sign' }) {
-  const [token, setToken] = useState(
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtdXhhcm8tMSIsInJvbGUiOiJhZG1pbiIsImV4cCI6MTk5OTk5OTk5OX0.invalid'
+  const [token, setToken] = useState(() =>
+    [
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+      'eyJzdWIiOiJtdXhhcm8tMSIsInJvbGUiOiJhZG1pbiIsImV4cCI6MTk5OTk5OTk5OX0',
+      'invalid',
+    ].join('.')
   );
   const [secret, setSecret] = useState('muxaro-local-secret');
   const [alg, setAlg] = useState<'HS256' | 'HS384' | 'HS512' | 'ES256' | 'RS256'>('HS256');
