@@ -68,7 +68,7 @@ export interface MagneticTimelineProps {
   onReorderClip?: (id: string, dir: -1 | 1) => void;
 }
 
-export default function MagneticTimeline({
+const MagneticTimeline = React.memo(function MagneticTimeline({
   durationSec,
   currentTime,
   tracks,
@@ -99,21 +99,30 @@ export default function MagneticTimeline({
 }: MagneticTimelineProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const draggingClipRef = useRef(false);
+  const lastAutoScrollTsRef = useRef(0);
   const [pxPerSec, setPxPerSec] = useState(46);
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const [snapGuideSec, setSnapGuideSec] = useState<number | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
 
-  // Auto-follow playhead so mobile/desktop never loses the active cut point when playing past viewport edge
+  // Auto-follow playhead in throttled rAF (~4Hz max) so playback never triggers forced synchronous DOM reflows
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || scrubbing || draggingClipRef.current) return;
-    const playheadX = currentTime * pxPerSec;
-    const viewStart = el.scrollLeft;
-    const viewEnd = viewStart + el.clientWidth;
-    if (playheadX < viewStart + 16 || playheadX > viewEnd - 36) {
-      el.scrollLeft = Math.max(0, Math.round(playheadX - el.clientWidth * 0.35));
-    }
+    const now = performance.now();
+    if (now - lastAutoScrollTsRef.current < 260) return;
+    const raf = requestAnimationFrame(() => {
+      const node = scrollerRef.current;
+      if (!node || scrubbing || draggingClipRef.current) return;
+      const playheadX = currentTime * pxPerSec;
+      const viewStart = node.scrollLeft;
+      const viewEnd = viewStart + node.clientWidth;
+      if (playheadX < viewStart + 16 || playheadX > viewEnd - 36) {
+        lastAutoScrollTsRef.current = performance.now();
+        node.scrollLeft = Math.max(0, Math.round(playheadX - node.clientWidth * 0.35));
+      }
+    });
+    return () => cancelAnimationFrame(raf);
   }, [currentTime, pxPerSec, scrubbing]);
 
   const placedClips = useMemo(() => ensureTimelinePlacements(clips), [clips]);
@@ -565,13 +574,40 @@ export default function MagneticTimeline({
                           />
                         )}
 
-                        <div className="flex-1 min-w-0 px-1.5 flex flex-col justify-center">
-                          <span className="text-[10px] font-semibold truncate leading-tight">
-                            {clip.label}
-                          </span>
+                        <div className="flex-1 min-w-0 px-1.5 flex flex-col justify-center relative">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="text-[10px] font-semibold truncate leading-tight">
+                              {clip.label}
+                            </span>
+                            {clip.animation?.quickStyle && clip.animation.quickStyle !== 'none' && (
+                              <span className="px-1 rounded bg-brand/20 text-brand text-[8px] font-bold uppercase shrink-0">
+                                {clip.animation.quickStyle}
+                              </span>
+                            )}
+                            {clip.transitionOut?.type && clip.transitionOut.type !== 'none' && (
+                              <span className="px-1 rounded bg-indigo-500/20 text-indigo-400 text-[8px] font-bold shrink-0">
+                                ⇄ {clip.transitionOut.type}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[9px] font-mono text-content-secondary truncate tabular-nums">
-                            {clip.startSec.toFixed(1)}–{clip.endSec.toFixed(1)}s
+                            {clip.startSec.toFixed(1)} to {clip.endSec.toFixed(1)}s
                           </span>
+                          {/* Keyframe Diamonds Along Clip Bottom */}
+                          {clip.keyframes && clip.keyframes.length > 0 && (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2">
+                              {clip.keyframes.slice(0, 24).map((kf, kIdx) => {
+                                const leftPct = dur > 0 ? Math.max(2, Math.min(96, (kf.timeSec / dur) * 100)) : 50;
+                                return (
+                                  <span
+                                    key={kIdx}
+                                    style={{ left: `${leftPct}%` }}
+                                    className="absolute bottom-0.5 w-1.5 h-1.5 rotate-45 bg-amber-400 border border-black/40 -translate-x-1/2"
+                                  />
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
 
                         {/* Right Edge Trim Handle */}
@@ -621,11 +657,11 @@ export default function MagneticTimeline({
               />
             )}
 
-            {/* Continuous Playhead Line + Cap Positioned Cleanly Below Ruler Text */}
+            {/* Continuous Playhead Line and Cap Positioned Below Ruler Text (GPU translateX) */}
             <div
               aria-hidden="true"
-              style={{ left: `${Math.max(0, currentTime * pxPerSec)}px` }}
-              className="pointer-events-none absolute top-[18px] bottom-0 z-20 flex flex-col items-center -translate-x-1/2"
+              style={{ transform: `translateX(${Math.max(0, currentTime * pxPerSec).toFixed(1)}px)` }}
+              className="pointer-events-none absolute top-[18px] left-0 bottom-0 z-20 flex flex-col items-center -translate-x-1/2 will-change-transform"
             >
               <div className="w-2.5 h-2.5 rotate-45 bg-brand shadow-sm" />
               <div className="w-[2px] flex-1 bg-brand shadow-sm" />
@@ -635,4 +671,6 @@ export default function MagneticTimeline({
       </div>
     </div>
   );
-}
+});
+
+export default MagneticTimeline;

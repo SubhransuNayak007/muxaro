@@ -204,7 +204,7 @@ export async function compressLosslessWithQpdf(input: Uint8Array): Promise<Uint8
     '--stream-data=compress',
     '--recompress-flate',
     '--object-streams=generate',
-    '--compression-level=9',
+    '--compression-level=6',
     '--',
     'input.pdf',
     'output.pdf',

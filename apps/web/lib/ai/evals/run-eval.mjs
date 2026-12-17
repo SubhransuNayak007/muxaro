@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-import { normalizeUserUtterance } from '../intent-normalizer.ts';
+import { normalizeUserUtterance, rewriteUtteranceWithState } from '../intent-normalizer.ts';
 import { resolveContextualTargets } from '../workspace-memory.ts';
 import { sanitizeDocumentTextForPrompt } from '../prompt-guard.ts';
 import { isPrivateOrReservedIp } from '../server/ssrf-guard.ts';
 import { computeReciprocalRankFusion } from '../v3/rrf.ts';
 import { selectActiveToolDefinitions } from '../v3/tool-dispatcher.ts';
+import { validateToolArgsWithHints } from '../v3/tool-contracts.ts';
+import { scoreSemanticRoutes } from '../semantic-router.ts';
 
 const suitePath = path.resolve(import.meta.dirname, 'frozen-suite.json');
 const suite = JSON.parse(fs.readFileSync(suitePath, 'utf8'));
@@ -64,6 +66,22 @@ for (const c of suite.cases) {
         hasConnectedMcp: true,
       });
       assert.ok(res.tools.length <= c.expectMaxTools, `Too many tools injected: ${res.tools.length}`);
+    } else if (c.category === 'coreference_rewrite') {
+      const rw = rewriteUtteranceWithState({
+        rawInput: c.input,
+        activeFileName: c.activeFileName,
+        lastAction: c.lastToolId ? { suite: 'pdf', toolId: c.lastToolId, targetFileName: c.activeFileName } : undefined,
+      });
+      assert.equal(rw.rewrittenFromState, true);
+      assert.match(rw.normalizedEnglish, new RegExp(c.expectEnglishRegex, 'i'));
+    } else if (c.category === 'tool_contract') {
+      const bad = validateToolArgsWithHints(c.toolName, c.badArgs);
+      assert.equal(bad.ok, false);
+      const good = validateToolArgsWithHints(c.toolName, c.goodArgs);
+      assert.equal(good.ok, true);
+    } else if (c.category === 'semantic_routing') {
+      const ranked = await scoreSemanticRoutes(c.input, c.suite, false);
+      assert.ok(ranked.length > 0 && ranked[0].score >= c.minScore, `Semantic score too low: ${ranked[0]?.score}`);
     }
     passed += 1;
   } catch (err) {

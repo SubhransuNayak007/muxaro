@@ -387,6 +387,10 @@ export class Fmp4Muxer {
 
   private writeAvcC(w: ByteWriter, vt: VideoTrackConfig): void {
     this.writeBox(w, 'avcC', () => {
+      if (vt.rawAvcC && vt.rawAvcC.byteLength >= 7) {
+        w.writeBytes(vt.rawAvcC);
+        return;
+      }
       w.writeU8(1); // configurationVersion
       w.writeU8(vt.sps && vt.sps.length > 1 ? vt.sps[1] : 0x64); // AVCProfileIndication
       w.writeU8(vt.sps && vt.sps.length > 2 ? vt.sps[2] : 0x00); // profile_compatibility

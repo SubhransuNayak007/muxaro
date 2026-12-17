@@ -277,8 +277,20 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
         confidence: 0.94,
       };
     }
-    if (prev.suite === 'pdf' && prev.toolId === 'compress_pdf' && primary && /\b(smaller|tighter|grayscale|gray|lossless)\b/i.test(text)) {
-      const mode = /\b(lossless)\b/i.test(text) ? 'lossless' : 'grayscale';
+    if (
+      prev.suite === 'pdf' &&
+      prev.toolId === 'compress_pdf' &&
+      primary &&
+      (normalized.extractedSizeKb ||
+        /\b(smaller|tighter|more|compress|grayscale|gray|lossless|max(?:imum)?|reduce|heavy)\b/i.test(text))
+    ) {
+      const targetKb = normalized.extractedSizeKb;
+      const mode = /\b(lossless)\b/i.test(text)
+        ? 'lossless'
+        : /\b(gray|grey|grayscale)\b/i.test(text)
+          ? 'grayscale'
+          : 'strong';
+      const label = targetKb ? `< ${targetKb} KB` : mode;
       return {
         kind: 'pdf_recipe',
         targetFile: primary.file,
@@ -286,16 +298,16 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
           {
             id: 'step-1-compress_pdf',
             toolId: 'compress_pdf',
-            title: `Compress PDF (${mode})`,
+            title: `Compress PDF (${label})`,
             description: `Re-run compression in ${mode} mode for tighter footprint`,
             destructive: false,
-            params: { mode },
+            params: { mode, ...(targetKb ? { targetSizeKb: targetKb } : {}) },
             status: 'pending',
           },
         ],
         requiresHandshake: false,
-        trace: buildTrace(normalized, primary, [`Switched PDF compression to ${mode} mode`]),
-        confidence: 0.93,
+        trace: buildTrace(normalized, primary, [`Adjusted PDF compression to ${label}`]),
+        confidence: 0.94,
       };
     }
   }
@@ -840,9 +852,10 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
     };
   }
 
-  // 11. Semantic Router fallback before pure Q&A
+  // 11. Calibrated Semantic Vector Router fallback before pure Q&A
   const topSemantic = ctx.semanticCandidates?.[0];
-  if (topSemantic && topSemantic.score >= 0.58 && primary && domain === 'pdf') {
+  if (topSemantic && topSemantic.score >= 0.48 && !hasNuancedAiAsk && primary && domain === 'pdf') {
+    const pct = Math.round(topSemantic.score * 100);
     if (topSemantic.id === 'redact') {
       return {
         kind: 'pdf_quick_action',
@@ -850,7 +863,7 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
         targetFile: primary.file,
         needsOcrFirst,
         requiresHandshake: false,
-        trace: buildTrace(normalized, primary, [`Semantic match: Hide Personal Info (${Math.round(topSemantic.score * 100)}%)`]),
+        trace: buildTrace(normalized, primary, [`Semantic match: Hide Personal Info (${pct}%)`]),
         confidence: topSemantic.score,
       };
     }
@@ -858,9 +871,66 @@ export function resolveAgentIntent(ctx: IntentRoutingContext): ResolvedIntent {
       return {
         kind: 'pdf_recipe',
         targetFile: primary.file,
-        steps: planRecipeFromPrompt('compress balanced', { scannedPagesCount: scannedPages }),
+        steps: planRecipeFromPrompt(
+          normalized.extractedSizeKb ? `compress under ${normalized.extractedSizeKb} kb` : 'compress balanced',
+          { scannedPagesCount: scannedPages }
+        ),
         requiresHandshake: false,
-        trace: buildTrace(normalized, primary, [`Semantic match: Compress PDF (${Math.round(topSemantic.score * 100)}%)`]),
+        trace: buildTrace(normalized, primary, [`Semantic match: Compress PDF (${pct}%)`]),
+        confidence: topSemantic.score,
+      };
+    }
+    if (topSemantic.id === 'extract-tables' && topSemantic.score >= 0.52) {
+      return {
+        kind: 'pdf_quick_action',
+        action: 'tables',
+        targetFile: primary.file,
+        needsOcrFirst,
+        requiresHandshake: false,
+        trace: buildTrace(normalized, primary, [`Semantic match: Extract Tables (${pct}%)`]),
+        confidence: topSemantic.score,
+      };
+    }
+    if (topSemantic.id === 'mindmap' && topSemantic.score >= 0.52) {
+      return {
+        kind: 'pdf_quick_action',
+        action: 'mindmap',
+        targetFile: primary.file,
+        needsOcrFirst,
+        requiresHandshake: false,
+        trace: buildTrace(normalized, primary, [`Semantic match: Build Mind Map (${pct}%)`]),
+        confidence: topSemantic.score,
+      };
+    }
+    if (topSemantic.id === 'pdf-to-excel' && topSemantic.score >= 0.54) {
+      return {
+        kind: 'make_excel',
+        mode: 'from_pdf',
+        targetFile: primary.file,
+        prompt: normalized.cleaned,
+        needsOcrFirst,
+        trace: buildTrace(normalized, primary, [`Semantic match: PDF to Excel (${pct}%)`]),
+        confidence: topSemantic.score,
+      };
+    }
+    if (topSemantic.id === 'pdf-to-word' && topSemantic.score >= 0.54) {
+      return {
+        kind: 'pdf_recipe',
+        targetFile: primary.file,
+        steps: planRecipeFromPrompt('convert pdf to word docx', { scannedPagesCount: scannedPages }),
+        requiresHandshake: false,
+        trace: buildTrace(normalized, primary, [`Semantic match: PDF to Word (${pct}%)`]),
+        confidence: topSemantic.score,
+      };
+    }
+    if (topSemantic.id === 'summarize' && topSemantic.score >= 0.56) {
+      return {
+        kind: 'pdf_quick_action',
+        action: 'summarize',
+        targetFile: primary.file,
+        needsOcrFirst,
+        requiresHandshake: false,
+        trace: buildTrace(normalized, primary, [`Semantic match: Summarize Document (${pct}%)`]),
         confidence: topSemantic.score,
       };
     }

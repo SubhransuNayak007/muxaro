@@ -1,6 +1,6 @@
 'use client';
 
-import { FILLER_WORDS_RE } from './video-studio-engine';
+import { FILLER_WORDS_RE } from './video-studio-engine.ts';
 
 export interface SpeakerCoachMetrics {
   elapsedSec: number;
@@ -84,19 +84,64 @@ export class SpeakerCoachTracker {
   }
 }
 
+function bufferContainsFourCc(buf: Uint8Array, ascii: string): boolean {
+  if (buf.length < 4 || ascii.length !== 4) return false;
+  const c0 = ascii.charCodeAt(0);
+  const c1 = ascii.charCodeAt(1);
+  const c2 = ascii.charCodeAt(2);
+  const c3 = ascii.charCodeAt(3);
+  for (let i = 0; i <= buf.length - 4; i += 1) {
+    if (buf[i] === c0 && buf[i + 1] === c1 && buf[i + 2] === c2 && buf[i + 3] === c3) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function probeIsobmffHasAudioAtom(blob: Blob): Promise<boolean | null> {
+  try {
+    const headLen = Math.min(blob.size, 2 * 1024 * 1024);
+    const head = new Uint8Array(await blob.slice(0, headLen).arrayBuffer());
+    const hasFtyp = bufferContainsFourCc(head.subarray(0, Math.min(head.length, 64)), 'ftyp');
+    if (!hasFtyp) return null;
+
+    if (bufferContainsFourCc(head, 'soun')) return true;
+    let sawVide = bufferContainsFourCc(head, 'vide');
+
+    if (blob.size > headLen) {
+      const tailStart = Math.max(headLen, blob.size - 2 * 1024 * 1024);
+      const tail = new Uint8Array(await blob.slice(tailStart).arrayBuffer());
+      if (bufferContainsFourCc(tail, 'soun')) return true;
+      sawVide = sawVide || bufferContainsFourCc(tail, 'vide');
+    }
+
+    // Confirmed ISOBMFF video container with moov/trak handler bytes and zero 'soun' audio tracks
+    return sawVide ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function probeVideoFileHasAudio(file: File): Promise<boolean> {
+  const atomResult = await probeIsobmffHasAudioAtom(file);
+  if (atomResult !== null) return atomResult;
+
+  // Non-MP4 containers larger than 40 MB skip heavy main-thread full-file AudioContext decode
+  if (file.size > 40 * 1024 * 1024) return true;
   try {
     const AC =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return true;
-    const slice = await file.slice(0, Math.min(file.size, 8 * 1024 * 1024)).arrayBuffer();
+    const slice = await file.slice(0, Math.min(file.size, 6 * 1024 * 1024)).arrayBuffer();
     const ctx = new AC();
     try {
-      const decoded = await ctx.decodeAudioData(slice);
-      return decoded.numberOfChannels > 0 && decoded.duration > 0.02;
-    } catch {
-      return false;
+      const decoded = await Promise.race<AudioBuffer | 'timeout'>([
+        ctx.decodeAudioData(slice).catch(() => null as unknown as AudioBuffer),
+        new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 2200)),
+      ]);
+      if (decoded === 'timeout') return true;
+      return Boolean(decoded && decoded.numberOfChannels > 0 && decoded.duration > 0.02);
     } finally {
       await ctx.close().catch(() => {});
     }

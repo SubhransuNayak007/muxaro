@@ -53,6 +53,28 @@
       "category": "context_engineering",
       "userGoal": "analyze csv with python, compress video to 10mb, and verify clauses in pdf online",
       "expectMaxTools": 9
+    },
+    {
+      "id": "p0-ellipsis-kb-rewrite",
+      "category": "coreference_rewrite",
+      "input": "under300 kb",
+      "activeFileName": "Physics.pdf",
+      "lastToolId": "compress_pdf",
+      "expectEnglishRegex": "compress\\s+Physics\\.pdf\\s+under\\s+300\\s+kb"
+    },
+    {
+      "id": "p0-bfcl-contract-check",
+      "category": "tool_contract",
+      "toolName": "compress_document",
+      "badArgs": { "targetSizeKb": 5 },
+      "goodArgs": { "targetSizeKb": 300, "mode": "grayscale" }
+    },
+    {
+      "id": "p1-semantic-centroid-tables",
+      "category": "semantic_routing",
+      "input": "pull numerical metrics and rows into a structured table",
+      "suite": "pdf",
+      "minScore": 0.48
     }
   ]
 }

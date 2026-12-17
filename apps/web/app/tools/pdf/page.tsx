@@ -4,6 +4,7 @@ import { ArrowLeft, ShieldCheck, History } from 'lucide-react';
 import { constructMetadata, buildBreadcrumbsJsonLd } from '@/lib/seo';
 import { PDF_EXTRA_CATALOG, PDF_TOOLS_CATALOG } from '@/lib/tools-catalog';
 import ToolsCatalogGrid from '@/components/ToolsCatalogGrid';
+import { RollText } from '@/components/motion/RollText';
 
 const TOTAL_PDF = PDF_TOOLS_CATALOG.length + PDF_EXTRA_CATALOG.length;
 
@@ -62,8 +63,8 @@ export default function PdfStudioIndexPage() {
           </div>
 
           <div className="space-y-1.5 max-w-2xl">
-            <h1 className="text-3xl sm:text-4xl font-display font-semibold text-content tracking-[-0.03em]">
-              PDF Tools
+            <h1 className="text-3xl sm:text-[42px] font-serif font-normal text-content tracking-[-0.025em] leading-[1.1]">
+              PDF Studio
             </h1>
             <p className="text-sm text-content-secondary">
               {TOTAL_PDF} free PDF tools that run privately on your device, with nothing uploaded.

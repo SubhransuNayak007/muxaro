@@ -94,6 +94,13 @@ export function hasVerifiedFileOperationEvidence(params: {
       ])
     : new Set(['query_workspace_docs', 'run_pdf_tool', 'python_exec', 'run_utility_tool']);
 
+  if (
+    !transformIntent &&
+    params.verifications.some((v) => v.checkName === 'hybrid_rag_retrieval' && v.passed)
+  ) {
+    return true;
+  }
+
   return params.events.some(
     (event) =>
       event.kind === 'tool_result' &&

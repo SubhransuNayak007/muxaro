@@ -116,6 +116,7 @@ export default function ToolsCatalogGrid({
   const [localOnly, setLocalOnly] = useState<boolean>(false);
   const [recentHrefs, setRecentHrefs] = useState<string[]>([]);
   const [pinnedHrefs, setPinnedHrefs] = useState<string[]>([]);
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
 
   const applySectionFilter = (nextSection: SectionFilter) => {
     setSection(nextSection);
@@ -619,13 +620,13 @@ export default function ToolsCatalogGrid({
           <span className="font-medium text-content-secondary">
             {filteredTools.length} {filteredTools.length === 1 ? 'tool' : 'tools'} shown
           </span>
-          <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
             Runs on your device
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Cloud className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-            Uses cloud helper for large files
+            Cloud helper when needed
           </span>
           {hasActiveFilters && (
             <button
@@ -779,188 +780,142 @@ export default function ToolsCatalogGrid({
         </div>
       )}
 
-      {/* Video Section */}
-      {videoTools.length > 0 && (
-        <section id="video-section" aria-labelledby="video-section-heading" className="muxaro-cv-section space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
-            <h2 id="video-section-heading" className="text-xl sm:text-[24px] font-serif font-normal text-content tracking-[-0.02em]">
-              Video &amp; Audio ({videoTools.length})
-            </h2>
-            {section === 'all' && (
-              <button
-                type="button"
-                onClick={() => applySectionFilter('video')}
-                className="text-xs font-semibold text-brand hover:underline whitespace-nowrap"
-              >
-                Filter Video only
-              </button>
-            )}
-          </div>
+      {(() => {
+        const catalogGroups: Array<{
+          id: string;
+          filterSection?: SectionFilter;
+          filterLabel?: string;
+          heading: string;
+          list: StudioToolMeta[];
+          actionHref?: string;
+          actionLabel?: string;
+          extraLink?: { href: string; label: string };
+        }> = [
+          {
+            id: 'video',
+            filterSection: 'video',
+            filterLabel: 'Video only',
+            heading: `Video & Audio (${videoTools.length})`,
+            list: videoTools,
+            actionHref: '/tools/video-editor',
+            actionLabel: 'Open Video Studio',
+          },
+          {
+            id: 'pdf',
+            filterSection: 'pdf',
+            heading: `PDF & Documents (${pdfTools.length})`,
+            list: pdfTools,
+            actionHref: '/tools/pdf',
+            actionLabel: 'Open PDF Hub',
+            extraLink: { href: '/tools/pdf/recent', label: 'Recent PDFs' },
+          },
+          {
+            id: 'audio',
+            filterSection: 'audio',
+            heading: `Audio & Speech (${audioStudioTools.length})`,
+            list: section === 'audio' || section === 'all' ? audioStudioTools : [],
+            actionHref: '/tools/audio-editor',
+            actionLabel: 'Open Audio Studio',
+          },
+          {
+            id: 'image',
+            filterSection: 'image',
+            heading: `Photos & Images (${imageTools.length})`,
+            list: imageTools,
+            actionHref: '/tools/image',
+            actionLabel: 'Open Image Studio',
+          },
+          {
+            id: 'utilities',
+            filterSection: 'utilities',
+            heading: `Utilities & Workflows (${utilityTools.length})`,
+            list: utilityTools,
+            actionHref: '/tools/workflows',
+            actionLabel: 'Open Workflows',
+          },
+          { id: 'data', filterSection: 'data', heading: `Data & Spreadsheets (${dataTools.length})`, list: dataTools },
+          { id: 'dev', filterSection: 'dev', heading: `Developer Tools (${devTools.length})`, list: devTools },
+          { id: 'design', filterSection: 'design', heading: `Design & Colors (${designTools.length})`, list: designTools },
+          { id: 'social', filterSection: 'social', heading: `Social (${socialTools.length})`, list: socialTools },
+          { id: 'text', filterSection: 'text', heading: `Text & Markdown (${textTools.length})`, list: textTools },
+          { id: 'calculators', filterSection: 'calculators', heading: `Calculators (${calcTools.length})`, list: calcTools },
+        ];
 
-          {prefs.viewMode === 'compact' ? (
-            <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-              {videoTools.map((tool) => renderToolRow(tool))}
-            </div>
-          ) : (
-            <div className="muxaro-stage-enter grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {videoTools.map((tool) => renderCard(tool))}
-            </div>
-          )}
-        </section>
-      )}
+        const collapseThreshold = prefs.viewMode === 'compact' ? 6 : 9;
+        const shouldCollapseAllMode = section === 'all' && !hasActiveFilters;
 
-      {/* PDF Section */}
-      {pdfTools.length > 0 && (
-        <section id="pdf-section" aria-labelledby="pdf-section-heading" className="muxaro-cv-section space-y-4 pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
-            <h2 id="pdf-section-heading" className="text-xl sm:text-[24px] font-serif font-normal text-content tracking-[-0.02em]">
-              PDF ({pdfTools.length})
-            </h2>
+        return catalogGroups.map((grp) => {
+          if (grp.list.length === 0) return null;
+          const isExpanded = Boolean(expandedSections[grp.id]) || !shouldCollapseAllMode;
+          const visibleItems = isExpanded ? grp.list : grp.list.slice(0, collapseThreshold);
+          const hiddenCount = grp.list.length - visibleItems.length;
 
-            <div className="flex items-center gap-3">
-              <Link
-                href="/tools/pdf/recent"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-content-secondary hover:text-content whitespace-nowrap"
-              >
-                <History className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>History</span>
-              </Link>
-              <Link
-                href="/tools/pdf"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
-              >
-                <span>Open PDF</span>
-                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
-
-          {prefs.viewMode === 'compact' ? (
-            <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-              {pdfTools.map((tool) => renderToolRow(tool))}
-            </div>
-          ) : (
-            <div className="muxaro-stage-enter grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {pdfTools.map((tool) => renderCard(tool))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Audio & Speech Studio */}
-      {audioStudioTools.length > 0 && (section === 'audio' || section === 'all') && (
-        <section id="audio-section" aria-labelledby="audio-section-heading" className="muxaro-cv-section space-y-4 pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
-            <h2 id="audio-section-heading" className="text-xl sm:text-[24px] font-serif font-normal text-content tracking-[-0.02em]">
-              Audio &amp; Speech ({audioStudioTools.length})
-            </h2>
-            <Link
-              href="/tools/audio-editor"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
-            >
-              <span>Audio Editor</span>
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-
-          {prefs.viewMode === 'compact' ? (
-            <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-              {audioStudioTools.map((tool) => renderToolRow(tool))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {audioStudioTools.map((tool) => renderCard(tool))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Image Studio */}
-      {imageTools.length > 0 && (
-        <section id="image-section" aria-labelledby="image-section-heading" className="muxaro-cv-section space-y-4 pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
-            <h2 id="image-section-heading" className="text-xl sm:text-[24px] font-serif font-normal text-content tracking-[-0.02em]">
-              Images ({imageTools.length})
-            </h2>
-            <Link
-              href="/tools/image"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
-            >
-              <span>Open Images</span>
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-
-          {prefs.viewMode === 'compact' ? (
-            <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-              {imageTools.map((tool) => renderToolRow(tool))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {imageTools.map((tool) => renderCard(tool))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Utilities, Batch & Workflows */}
-      {utilityTools.length > 0 && (
-        <section id="utilities-section" aria-labelledby="utilities-section-heading" className="muxaro-cv-section space-y-4 pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
-            <h2 id="utilities-section-heading" className="text-xl sm:text-[24px] font-serif font-normal text-content tracking-[-0.02em]">
-              Utilities &amp; Workflows ({utilityTools.length})
-            </h2>
-            <Link
-              href="/tools/workflows"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
-            >
-              <span>Workflows</span>
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-
-          {prefs.viewMode === 'compact' ? (
-            <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-              {utilityTools.map((tool) => renderToolRow(tool))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {utilityTools.map((tool) => renderCard(tool))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {(
-        [
-          { id: 'data', heading: `Data & Spreadsheets (${dataTools.length})`, list: dataTools },
-          { id: 'dev', heading: `Developer Tools (${devTools.length})`, list: devTools },
-          { id: 'design', heading: `Design & Colors (${designTools.length})`, list: designTools },
-          { id: 'social', heading: `Social (${socialTools.length})`, list: socialTools },
-          { id: 'text', heading: `Text & Markdown (${textTools.length})`, list: textTools },
-          { id: 'calculators', heading: `Calculators (${calcTools.length})`, list: calcTools },
-        ] as const
-      ).map(
-        (grp) =>
-          grp.list.length > 0 && (
+          return (
             <section key={grp.id} id={`${grp.id}-section`} aria-labelledby={`${grp.id}-heading`} className="muxaro-cv-section space-y-4 pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
                 <h2 id={`${grp.id}-heading`} className="text-xl sm:text-[24px] font-serif font-normal text-content tracking-[-0.02em]">
                   {grp.heading}
                 </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  {grp.extraLink && (
+                    <Link
+                      href={grp.extraLink.href}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-content-secondary hover:text-content whitespace-nowrap"
+                    >
+                      <History className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{grp.extraLink.label}</span>
+                    </Link>
+                  )}
+                  {grp.actionHref && grp.actionLabel && (
+                    <Link
+                      href={grp.actionHref}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
+                    >
+                      <span>{grp.actionLabel}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Link>
+                  )}
+                  {section === 'all' && grp.filterSection && (
+                    <button
+                      type="button"
+                      onClick={() => applySectionFilter(grp.filterSection!)}
+                      className="text-xs font-medium text-content-secondary hover:text-content whitespace-nowrap"
+                    >
+                      {grp.filterLabel ?? 'View suite'}
+                    </button>
+                  )}
+                </div>
               </div>
+
               {prefs.viewMode === 'compact' ? (
                 <div className="rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden">
-                  {grp.list.map((tool) => renderToolRow(tool))}
+                  {visibleItems.map((tool) => renderToolRow(tool))}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {grp.list.map((tool) => renderCard(tool))}
+                <div className="muxaro-stage-enter grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {visibleItems.map((tool) => renderCard(tool))}
+                </div>
+              )}
+
+              {shouldCollapseAllMode && grp.list.length > collapseThreshold && (
+                <div className="pt-1 flex items-center justify-center sm:justify-start">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedSections((prev) => ({ ...prev, [grp.id]: !prev[grp.id] }))
+                    }
+                    className="h-9 px-4 rounded-full border border-line bg-surface hover:border-line-hover text-xs font-semibold text-content transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    {isExpanded
+                      ? 'Show fewer'
+                      : `Show all ${grp.list.length} tools (+${hiddenCount} more)`}
+                  </button>
                 </div>
               )}
             </section>
-          )
-      )}
+          );
+        });
+      })()}
 
       {videoTools.length === 0 &&
         pdfTools.length === 0 &&

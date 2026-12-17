@@ -33,6 +33,7 @@ import {
   applyImageFiltersAndWatermark,
   batchProcessImages,
   compareImagesDiff,
+  compressImageToTargetKb,
   compressOrConvertImage,
   convertImagesToSinglePdf,
   createImageCollage,
@@ -315,47 +316,16 @@ export default function ImageStudioWorkspace({
 
       if (activeTool === 'compress' || activeTool === 'convert') {
         if (activeTool === 'compress' && useTargetKb) {
-          const targetBytes = Math.max(8, targetMaxKb) * 1024;
-          const fmt: ImageTargetFormat = targetFormat === 'png' ? 'webp' : targetFormat;
-          let lo = 0.12;
-          let hi = 0.96;
-          let best = await compressOrConvertImage(
+          const best = await compressImageToTargetKb(
             primaryFile,
-            { format: fmt, quality: 0.72, maxWidth: maxWidth > 0 ? maxWidth : undefined },
-            (pct, stage) => updateImageProgress(Math.round(pct * 0.15), stage || 'Sampling quality…'),
+            {
+              format: targetFormat,
+              targetMaxKb,
+              maxWidth: maxWidth > 0 ? maxWidth : undefined,
+            },
+            (pct, stage) => updateImageProgress(pct, stage),
             ctrl.signal
           );
-          updateImageProgress(15, 'Searching target KB quality…');
-          for (let step = 0; step < 6; step += 1) {
-            if (ctrl.signal.aborted) {
-              if (best.url.startsWith('blob:')) URL.revokeObjectURL(best.url);
-              throw new DOMException('Aborted', 'AbortError');
-            }
-            const mid = (lo + hi) / 2;
-            const probe = await compressOrConvertImage(
-              primaryFile,
-              {
-                format: fmt,
-                quality: mid,
-                maxWidth: maxWidth > 0 ? maxWidth : undefined,
-              },
-              undefined,
-              ctrl.signal
-            );
-            updateImageProgress(20 + Math.round(((step + 1) / 6) * 75), `Testing pass ${step + 1} / 6…`);
-            if (probe.sizeBytes <= targetBytes) {
-              if (best.url !== probe.url && best.url.startsWith('blob:')) {
-                URL.revokeObjectURL(best.url);
-              }
-              best = probe;
-              lo = mid;
-            } else {
-              if (probe.url.startsWith('blob:')) {
-                URL.revokeObjectURL(probe.url);
-              }
-              hi = mid;
-            }
-          }
           updateImageProgress(100, 'Complete');
           recordOutput(best, `Compress Image (Target ${targetMaxKb} KB)`);
         } else {
@@ -549,17 +519,17 @@ export default function ImageStudioWorkspace({
             <span aria-hidden="true">/</span>
             <span>Image Studio</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-display font-semibold text-content tracking-[-0.03em]">
-            Image Studio
+          <h1 className="text-3xl sm:text-4xl font-serif font-normal text-content tracking-[-0.025em] leading-[1.1]">
+            Photo &amp; Image Studio
           </h1>
           <p className="text-xs sm:text-sm text-content-secondary">
-            Compress, resize, convert formats, remove backgrounds, clean photo details, or create collages on your device.
+            Compress, resize, convert formats, remove backgrounds, clean camera details, or build collages privately on your device.
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-brand text-btn-fg text-xs font-semibold cursor-pointer hover:bg-brand-hover transition-colors focus-within:ring-2 focus-within:ring-focus">
+        <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-brand text-btn-fg text-xs font-semibold cursor-pointer hover:bg-brand-hover transition-[background-color,transform] active:scale-[0.98] focus-within:ring-2 focus-within:ring-focus">
           <Upload className="w-4 h-4" aria-hidden="true" />
-          <span>{activeTool === 'collage' || activeTool === 'batch' ? 'Add Images' : 'Select Image'}</span>
+          <span>{activeTool === 'collage' || activeTool === 'batch' ? 'Add Photos' : 'Choose Photo'}</span>
           <input
             type="file"
             multiple={activeTool === 'collage' || activeTool === 'batch'}

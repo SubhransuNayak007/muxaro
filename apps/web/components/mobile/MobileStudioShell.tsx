@@ -89,7 +89,7 @@ import {
 } from '@/lib/pdf/workspace';
 import { formatBytes } from '@/lib/formatters';
 
-const MuxaroCopilotPanel = dynamic(() => import('@/components/ai/MuxaroCopilotPanel'), {
+const ChatWorkspace = dynamic(() => import('@/components/chat-v2/ChatWorkspace'), {
   ssr: false,
 });
 
@@ -869,7 +869,7 @@ export default function MobileStudioShell() {
             })}
           </div>
 
-          <MuxaroCopilotPanel
+          <ChatWorkspace
             variant="embedded"
             compactMobile
             sessionId={activeChatId}

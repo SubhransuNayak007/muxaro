@@ -314,6 +314,7 @@ export default function JobProgress({
       };
 
       es.addEventListener('progress', handleProgressEvent);
+      es.addEventListener('message', handleProgressEvent);
       es.addEventListener('done', (e: MessageEvent) => {
         handleProgressEvent(e);
         if (es) {

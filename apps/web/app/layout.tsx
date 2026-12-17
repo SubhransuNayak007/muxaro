@@ -1,7 +1,7 @@
 import React, { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
-import { Aleo, Geist, Geist_Mono } from 'next/font/google';
+import { Aleo, Geist, Geist_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import '@fontsource/merriweather/latin-400.css';
 import '@fontsource/merriweather/latin-400-italic.css';
 import { Analytics } from '@vercel/analytics/next';
@@ -72,6 +72,13 @@ const geistSans = Geist({
   weight: ['400', '500', '600', '700'],
   display: 'optional',
   variable: '--font-sans',
+});
+
+const jakartaDisplay = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  display: 'swap',
+  variable: '--font-jakarta',
 });
 
 const geistMono = Geist_Mono({
@@ -153,7 +160,7 @@ export default function RootLayout({
       lang="en"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${aleoSerif.variable}`}
+      className={`${geistSans.variable} ${geistMono.variable} ${aleoSerif.variable} ${jakartaDisplay.variable}`}
     >
       <head>
         <meta name="application-name" content="Muxaro Tools" />

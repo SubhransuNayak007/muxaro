@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bot,
   Crop,
@@ -12,6 +12,7 @@ import {
   Sparkles,
   Type,
   Volume2,
+  Wand2,
   X,
 } from 'lucide-react';
 import VideoStudioPanelDeck, { type VideoStudioPanelDeckProps } from './VideoStudioPanelDeck';
@@ -32,7 +33,8 @@ export const STUDIO_TOOL_TABS: ReadonlyArray<{
   { id: 'captions', label: 'Captions', icon: MessageSquareText },
   { id: 'text', label: 'Text & HUD', icon: Type },
   { id: 'audio', label: 'Audio & TTS', icon: Volume2 },
-  { id: 'effects', label: 'FX & Key', icon: Sparkles },
+  { id: 'animate', label: 'Anim & FX', icon: Wand2 },
+  { id: 'effects', label: 'Color & Key', icon: Sparkles },
   { id: 'ratio', label: 'Ratio', icon: Crop },
   { id: 'speed', label: 'Speed', icon: Gauge },
   { id: 'brand', label: 'Brand Kit', icon: Palette },
@@ -45,6 +47,10 @@ export const STUDIO_TOOL_TABS: ReadonlyArray<{
  */
 export default function VideoBottomToolbar(props: VideoBottomToolbarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (props.forceShowKeyGate) setDrawerOpen(true);
+  }, [props.forceShowKeyGate]);
 
   const activeMeta = STUDIO_TOOL_TABS.find((t) => t.id === props.activePanel) || STUDIO_TOOL_TABS[0];
 

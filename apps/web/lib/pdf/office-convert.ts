@@ -126,7 +126,7 @@ export async function pdfToImagesZip(
       onProgress?.(Math.round(((i + 1) / pages.length) * 90));
     }
 
-    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
     onProgress?.(100);
     return {
       blob: zipBlob,

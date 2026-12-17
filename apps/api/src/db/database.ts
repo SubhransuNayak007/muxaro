@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS user_mfa (
   secret TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 0,
   backup_codes_json TEXT NOT NULL DEFAULT '[]',
+  last_accepted_step INTEGER,
   verified_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -530,6 +531,9 @@ CREATE TABLE IF NOT EXISTS copilot_memories (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   last_accessed_at INTEGER NOT NULL,
+  valid_from INTEGER,
+  invalid_at INTEGER,
+  superseded_by TEXT,
   expires_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_copilot_mem_owner_scope ON copilot_memories(owner_user_id, scope_type, scope_id, status);
@@ -645,6 +649,76 @@ CREATE TABLE IF NOT EXISTS copilot_traces (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_copilot_traces_owner ON copilot_traces(owner_user_id, conversation_id, created_at DESC);
+
+-- LangGraph Durable Checkpoints & Pending Writes
+CREATE TABLE IF NOT EXISTS langgraph_checkpoints (
+  thread_id TEXT NOT NULL,
+  checkpoint_ns TEXT NOT NULL DEFAULT '',
+  checkpoint_id TEXT NOT NULL,
+  parent_checkpoint_id TEXT,
+  type TEXT,
+  checkpoint_blob TEXT NOT NULL,
+  metadata_blob TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
+);
+CREATE INDEX IF NOT EXISTS idx_lg_checkpoints_thread ON langgraph_checkpoints(thread_id, checkpoint_ns, checkpoint_id DESC);
+
+CREATE TABLE IF NOT EXISTS langgraph_writes (
+  thread_id TEXT NOT NULL,
+  checkpoint_ns TEXT NOT NULL DEFAULT '',
+  checkpoint_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  task_path TEXT NOT NULL DEFAULT '',
+  idx INTEGER NOT NULL,
+  channel TEXT NOT NULL,
+  type TEXT,
+  value_blob TEXT NOT NULL,
+  PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, idx)
+);
+
+-- Persistent Actor-Isolated Hybrid RAG Store
+CREATE TABLE IF NOT EXISTS rag_documents (
+  id TEXT PRIMARY KEY,
+  owner_actor_id TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  page_count INTEGER NOT NULL DEFAULT 1,
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rag_docs_owner ON rag_documents(owner_actor_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS rag_chunks (
+  id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+  owner_actor_id TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  page_number INTEGER NOT NULL DEFAULT 1,
+  section_title TEXT NOT NULL DEFAULT 'Document',
+  chunk_index INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  terms_json TEXT NOT NULL,
+  term_freq_json TEXT NOT NULL,
+  embedding_json TEXT NOT NULL,
+  token_length INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_owner_doc ON rag_chunks(owner_actor_id, doc_id);
+
+-- Semantic & Exact RAG Query Cache
+CREATE TABLE IF NOT EXISTS ai_semantic_cache (
+  id TEXT PRIMARY KEY,
+  owner_actor_id TEXT NOT NULL,
+  corpus_fingerprint TEXT NOT NULL,
+  normalized_query TEXT NOT NULL,
+  query_vector_json TEXT NOT NULL,
+  response_json TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_sem_cache_lookup ON ai_semantic_cache(owner_actor_id, corpus_fingerprint, expires_at);
 `;
 
 let dbInstance: DatabaseSync | null = null;
@@ -681,6 +755,18 @@ export function getDb(customPath?: string): DatabaseSync {
     db.exec('ALTER TABLE ai_research_jobs ADD COLUMN owner_actor_id TEXT');
   } catch {
     // Column already exists on newer schemas
+  }
+  for (const alterSql of [
+    'ALTER TABLE copilot_memories ADD COLUMN valid_from INTEGER',
+    'ALTER TABLE copilot_memories ADD COLUMN invalid_at INTEGER',
+    'ALTER TABLE copilot_memories ADD COLUMN superseded_by TEXT',
+    'ALTER TABLE user_mfa ADD COLUMN last_accepted_step INTEGER',
+  ]) {
+    try {
+      db.exec(alterSql);
+    } catch {
+      // Column already exists
+    }
   }
   seedSystemSettings(db);
 

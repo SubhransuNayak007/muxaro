@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { spawn } from 'node:child_process';
 import { validateMediaUrl } from '@/lib/security-validator';
-import { assertSafePublicUrl, ssrfSafeNodeRequest } from '@/lib/ai/server/ssrf-guard';
+import { assertSafePublicUrl, ssrfSafeNodeRequest, startNodeSsrfStreamRelay } from '@/lib/ai/server/ssrf-guard';
 import { checkTrialRateLimit } from '@/lib/ai/server/provider-adapters';
 import { getSiteUrl } from '@/lib/seo';
 import {
@@ -208,19 +208,28 @@ export async function GET(req: NextRequest) {
     `muxaro-video.${effectiveExt}`
   );
 
-  const buildInputArgs = (inputUrl: string): string[] => {
-    const inputArgs = [
-      '-reconnect', '1',
-      '-reconnect_streamed', '1',
-      '-reconnect_delay_max', '4',
-      '-user_agent', resolveUpstreamUserAgent(inputUrl),
-    ];
+  const buildRelayHeaders = (inputUrl: string): Record<string, string> => {
+    const h: Record<string, string> = {
+      'User-Agent': resolveUpstreamUserAgent(inputUrl),
+    };
     if (isYouTubeMediaUrl(inputUrl)) {
-      inputArgs.push('-headers', 'Referer: https://www.youtube.com/\r\nOrigin: https://www.youtube.com\r\n');
+      h.Referer = 'https://www.youtube.com/';
+      h.Origin = 'https://www.youtube.com';
     }
-    inputArgs.push('-i', inputUrl);
-    return inputArgs;
+    return h;
   };
+  const relayTargets = [
+    { url: vUrl, headers: buildRelayHeaders(vUrl) },
+    ...(aUrl ? [{ url: aUrl, headers: buildRelayHeaders(aUrl) }] : []),
+  ];
+  const relay = await startNodeSsrfStreamRelay(relayTargets);
+
+  const buildInputArgs = (relayInputUrl: string): string[] => [
+    '-reconnect', '1',
+    '-reconnect_streamed', '1',
+    '-reconnect_delay_max', '4',
+    '-i', relayInputUrl,
+  ];
 
   // Cobalt zero-CPU remux strategy: copy video always (-c:v copy); only transcode audio to AAC
   // when outputting MP4 with WebM/Opus audio so playback never loses sound.
@@ -249,9 +258,9 @@ export async function GET(req: NextRequest) {
     '-nostdin',
     '-hide_banner',
     '-loglevel', 'error',
-    '-protocol_whitelist', 'http,https,tcp,tls',
-    ...buildInputArgs(vUrl),
-    ...(aUrl ? buildInputArgs(aUrl) : []),
+    '-protocol_whitelist', 'http,tcp',
+    ...buildInputArgs(relay.inputUrls[0]),
+    ...(relay.inputUrls[1] ? buildInputArgs(relay.inputUrls[1]) : []),
     ...(aUrl ? ['-map', '0:v:0', '-map', '1:a:0', '-shortest'] : ['-map', '0:v:0', '-map', '0:a?']),
     ...codecArgs,
     ...formatArgs,
@@ -266,10 +275,15 @@ export async function GET(req: NextRequest) {
   });
 
   let slotReleased = false;
+  let relayClosed = false;
   const releaseSlot = () => {
     if (!slotReleased) {
       slotReleased = true;
       activeMuxProcesses = Math.max(0, activeMuxProcesses - 1);
+    }
+    if (!relayClosed) {
+      relayClosed = true;
+      void relay.close();
     }
   };
   let killed = false;
@@ -286,6 +300,10 @@ export async function GET(req: NextRequest) {
     } catch {}
   };
   child.once('close', () => {
+    clearTimeout(wallTimer);
+    releaseSlot();
+  });
+  child.once('error', () => {
     clearTimeout(wallTimer);
     releaseSlot();
   });

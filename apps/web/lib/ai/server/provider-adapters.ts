@@ -47,6 +47,7 @@ export const ChatCompletionRequestSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.number().int().min(64).max(16384).optional(),
   jsonMode: z.boolean().optional(),
+  responseSchema: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type ChatCompletionRequest = z.infer<typeof ChatCompletionRequestSchema>;
@@ -244,7 +245,20 @@ function buildOpenAiPayload(req: ChatCompletionRequest, model: string, stream = 
     messages: msgs,
     temperature: req.temperature ?? 0.3,
     max_tokens: req.maxTokens ?? 2400,
-    ...(req.jsonMode && !req.tools?.length ? { response_format: { type: 'json_object' } } : {}),
+    ...(req.responseSchema && !req.tools?.length
+      ? {
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: 'muxaro_structured_output',
+              strict: false,
+              schema: req.responseSchema,
+            },
+          },
+        }
+      : req.jsonMode && !req.tools?.length
+        ? { response_format: { type: 'json_object' } }
+        : {}),
     ...(req.tools?.length
       ? {
           tools: req.tools.map((t) => ({
@@ -303,7 +317,11 @@ function buildGeminiPayload(req: ChatCompletionRequest) {
     generationConfig: {
       temperature: req.temperature ?? 0.3,
       maxOutputTokens: req.maxTokens ?? 2400,
-      ...(req.jsonMode && !req.tools?.length ? { responseMimeType: 'application/json' } : {}),
+      ...(req.responseSchema && !req.tools?.length
+        ? { responseMimeType: 'application/json', responseSchema: req.responseSchema }
+        : req.jsonMode && !req.tools?.length
+          ? { responseMimeType: 'application/json' }
+          : {}),
     },
     ...(req.tools?.length
       ? {

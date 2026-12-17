@@ -38,6 +38,8 @@ export interface MediaManifest {
   permitted: boolean;
   rightsNote: string;
   directStreamUrl?: string;
+  deliveryMode?: 'zero-hop' | 'tunnel';
+  extractedOnClient?: boolean;
   clientUserAgent?: string;
   capabilities?: {
     nativeMux?: boolean;

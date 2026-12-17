@@ -34,6 +34,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useLocale } from '@/components/LocaleContext';
 import { DooSearchIcon } from '@/components/icons/DooIcons';
 import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
+import { RollText } from '@/components/motion/RollText';
 interface MobileCategoryEntry {
   id: string;
   label: string;
@@ -80,7 +81,10 @@ export default function Navbar({
       setHomeScrolled(false);
       return;
     }
-    const onScroll = () => setHomeScrolled(window.scrollY > 24);
+    const onScroll = () => {
+      const scrolled = window.scrollY > 24;
+      setHomeScrolled((prev) => (prev === scrolled ? prev : scrolled));
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -119,11 +123,11 @@ export default function Navbar({
 
   const navLinks = React.useMemo(
     () => [
-      { href: '/ai', label: t.navAi },
-      { href: '/tools', label: t.navTools },
       { href: '/tools/pdf', label: t.navPdf },
+      { href: '/tools/video-editor', label: 'Video' },
+      { href: '/tools/image', label: 'Photos' },
+      { href: '/ai', label: t.navAi },
       { href: '/downloads', label: t.navDownloads },
-      { href: '/settings', label: t.navSettings },
     ],
     [t]
   );
@@ -448,36 +452,36 @@ export default function Navbar({
                   key={link.href}
                   href={link.href}
                   aria-current={active ? 'page' : undefined}
-                  className={`px-3 py-1.5 rounded-lg text-[14.5px] border whitespace-nowrap transition-[color,background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                  className={`relative px-3 py-1.5 rounded-lg text-[14.5px] border whitespace-nowrap transition-[color,background-color,border-color] duration-150 after:content-[''] after:absolute after:left-3 after:right-3 after:bottom-0.5 after:h-[1.5px] after:bg-brand after:origin-left after:scale-x-0 hover:after:scale-x-100 after:transition-transform after:duration-300 after:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:after:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                     active && !isHome
-                      ? 'font-medium text-content bg-surface border-line shadow-sm'
+                      ? 'font-medium text-content bg-surface border-line shadow-sm after:scale-x-100'
                       : 'border-transparent font-normal text-content-secondary hover:text-content'
                   }`}
                 >
-                  {link.label}
+                  <RollText text={link.label} />
                 </Link>
               );
             })}
           </nav>
         </div>
 
-        {/* Right Controls: Clean Paper Search Pill + Obsidian Action Button + Theme Toggle */}
-        <div className="flex items-center gap-2.5 shrink-0 relative">
+        {/* Right Controls: Quiet Search Trigger + Primary All Tools Action + Theme Toggle */}
+        <div className="flex items-center gap-2 shrink-0 relative">
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('muxaro:open-command'))}
-            aria-label="Search tools or open command palette"
-            className="hidden lg:inline-flex items-center gap-2 h-[38px] px-4 rounded-[11px] border border-line-hover bg-surface/95 hover:bg-surface text-content text-[13.5px] font-medium shadow-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            aria-label="Search tools"
+            className="hidden lg:inline-flex items-center gap-2 h-9 px-3.5 rounded-full border border-line bg-surface/80 hover:border-line-hover text-content-secondary hover:text-content text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <DooSearchIcon className="w-3.5 h-3.5 text-content-secondary" aria-hidden="true" />
-            <span>Search tools</span>
+            <DooSearchIcon className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Search</span>
           </button>
 
           <Link
             href="/tools"
-            className="hidden lg:inline-flex items-center justify-center h-[38px] px-4 rounded-[11px] bg-content hover:opacity-90 text-surface text-[13.5px] font-medium shadow-sm whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="hidden lg:inline-flex items-center justify-center h-9 px-4 rounded-full bg-content hover:opacity-90 active:scale-[0.98] text-surface text-[13px] font-medium whitespace-nowrap transition-[opacity,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <span>Browse all tools</span>
+            <RollText text="All tools" />
           </Link>
 
           <button

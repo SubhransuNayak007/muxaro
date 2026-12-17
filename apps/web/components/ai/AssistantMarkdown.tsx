@@ -108,7 +108,13 @@ function FencedCodeBlock({ lang, code }: { lang: string; code: string }) {
  * Cleanly renders structured Markdown in AI assistant bubbles (headings, tables,
  * fenced code blocks with copy, lists, safe links, while blocking external image beacons).
  */
-function AssistantMarkdown({ content }: { content: string }) {
+function AssistantMarkdown({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
   const lines = (content || '').split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let listItems: { ordered: boolean; text: string }[] = [];
@@ -227,17 +233,44 @@ function AssistantMarkdown({ content }: { content: string }) {
 
     if (!trimmed) return;
 
-    if (/^#{1,3}\s+/.test(trimmed)) {
+    if (trimmed.startsWith('>')) {
       blocks.push(
-        <div key={`h-${idx}`} className="font-semibold text-content text-[13.5px] pt-1">
-          {renderInlineSegments(trimmed.replace(/^#{1,3}\s+/, ''))}
-        </div>
+        <blockquote
+          key={`bq-${idx}`}
+          className="border-l-2 border-brand/45 pl-3.5 py-0.5 text-[14px] text-content-secondary my-1.5"
+        >
+          {renderInlineSegments(trimmed.replace(/^>\s*/, ''))}
+        </blockquote>
+      );
+      return;
+    }
+
+    if (/^##\s+/.test(trimmed) || /^#\s+/.test(trimmed)) {
+      blocks.push(
+        <h2
+          key={`h2-${idx}`}
+          className="font-semibold text-content text-[16.5px] leading-snug tracking-[-0.018em] pt-2.5 pb-0.5"
+        >
+          {renderInlineSegments(trimmed.replace(/^#{1,2}\s+/, ''))}
+        </h2>
+      );
+      return;
+    }
+
+    if (/^###\s+/.test(trimmed)) {
+      blocks.push(
+        <h3
+          key={`h3-${idx}`}
+          className="font-semibold text-content text-[14.5px] leading-snug tracking-[-0.01em] pt-1.5"
+        >
+          {renderInlineSegments(trimmed.replace(/^###\s+/, ''))}
+        </h3>
       );
       return;
     }
 
     blocks.push(
-      <p key={`p-${idx}`} className="leading-relaxed">
+      <p key={`p-${idx}`} className="leading-[1.72]">
         {renderInlineSegments(trimmed)}
       </p>
     );
@@ -249,7 +282,16 @@ function AssistantMarkdown({ content }: { content: string }) {
   flushTable('end');
   flushList('end');
 
-  return <div className="space-y-2 text-[13.5px] leading-relaxed">{blocks}</div>;
+  return (
+    <div
+      className={`space-y-2.5 text-[15px] leading-[1.72] ${
+        streaming ? 'muxaro-stream-fade' : ''
+      }`}
+    >
+      {blocks}
+      {streaming && <span className="muxaro-chatgpt-orb" aria-hidden="true" />}
+    </div>
+  );
 }
 
 export default React.memo(AssistantMarkdown);

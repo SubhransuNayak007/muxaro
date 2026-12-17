@@ -150,6 +150,7 @@ export default function ChatWorkspace({
           variant={variant}
           nativeAppSurface={nativeAppSurface}
           profile={engine.profile}
+          onChangeProfile={engine.toggleProfile}
           runtime={engine.runtime}
           busy={engine.busy || engine.indexing}
           harnessState={engine.liveHarness}

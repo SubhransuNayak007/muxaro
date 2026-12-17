@@ -4,12 +4,14 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowUp,
+  AudioLines,
   Camera,
   Cloud,
   FileCode2,
   FileText,
   Film,
   Globe,
+  Mic,
   Monitor,
   Paperclip,
   Plus,
@@ -25,7 +27,6 @@ import {
   AdaptiveGlassButtonGroup,
   AdaptiveGlassButtonGroupItem,
 } from '@/components/glass/AdaptiveGlass';
-import { DooAudioBarsIcon, DooMicIcon } from '@/components/icons/DooIcons';
 import { ALL_STUDIO_TOOLS, CREATOR_TOOLS_CATALOG, PDF_TOOLS_CATALOG } from '@/lib/tools-catalog';
 import { getToolIcon } from '@/lib/tool-icons';
 import { formatBytes } from '@/lib/formatters';
@@ -132,13 +133,13 @@ export default function ComposerDock({
   const canSend = prompt.trim().length > 0 || composerFiles.some((f) => f.active);
 
   return (
-    <div className="shrink-0 px-3 sm:px-5 pt-1 pb-3 relative">
-      {/* Raycast / Coss Command Palette */}
+    <div className="shrink-0 px-3 sm:px-6 pt-4 pb-3 relative bg-gradient-to-t from-base via-base/95 to-transparent">
+      {/* Command Palette */}
       {slashMatches.length > 0 && (
         <div
           role="listbox"
           aria-label="Slash commands"
-          className="max-w-3xl mx-auto mb-2 rounded-xl border border-line bg-surface shadow-xl overflow-hidden divide-y divide-line-subtle"
+          className="max-w-[740px] mx-auto mb-2.5 rounded-2xl border border-line bg-surface shadow-xl overflow-hidden divide-y divide-line-subtle"
         >
           <div className="px-3 py-1.5 bg-base/80 flex items-center justify-between text-[11px] font-mono text-content-tertiary">
             <span>Slash commands</span>
@@ -177,26 +178,26 @@ export default function ComposerDock({
         </div>
       )}
 
-      {/* Single-Surface Architectural Composer (Zero nested box-in-box, sharp 1px border on focus) */}
-      <div className="max-w-3xl mx-auto">
+      {/* Flagship Floating Pill-Squircle Composer (ChatGPT / Gemini craft) */}
+      <div className="max-w-[740px] mx-auto">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             onSend();
           }}
-          className="rounded-xl border border-line bg-surface shadow-soft transition-[border-color,box-shadow] duration-150 focus-within:border-line-focus focus-within:shadow-elevated"
+          className="rounded-[26px] border border-black/[0.08] dark:border-white/[0.11] bg-surface shadow-[0_6px_28px_-10px_rgba(0,0,0,0.09)] dark:shadow-[0_6px_28px_-10px_rgba(0,0,0,0.45)] transition-[border-color,box-shadow] duration-150 focus-within:border-line-focus focus-within:shadow-[0_8px_32px_-8px_rgba(0,0,0,0.12)]"
         >
           {/* Flush Attached Files Bar */}
           {composerFiles.length > 0 && (
-            <div className="px-3 py-2 border-b border-black/[0.06] dark:border-white/[0.08] flex flex-wrap gap-1.5">
+            <div className="px-4 pt-3 pb-1.5 flex flex-wrap gap-1.5">
               {composerFiles.map((item) => {
                 const isStructured = /\.(csv|json|txt|ts|js|py|md|docx?|xlsx?)$/i.test(item.file.name);
                 return (
                   <div
                     key={item.id}
-                    className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border text-xs transition-colors ${
+                    className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border text-xs transition-colors ${
                       item.active
-                        ? 'border-line-hover bg-surface-elevated text-content'
+                        ? 'border-line bg-base text-content'
                         : 'border-line-subtle text-content-tertiary opacity-65'
                     }`}
                   >
@@ -231,8 +232,8 @@ export default function ComposerDock({
             </div>
           )}
 
-          {/* Direct Clean Editor Field (No inner gray box) */}
-          <div className="px-3.5 pt-3 pb-1.5">
+          {/* Generous Clean Editor Field */}
+          <div className="px-4 pt-3.5 pb-1">
             <textarea
               ref={textareaRef}
               rows={2}
@@ -240,7 +241,7 @@ export default function ComposerDock({
               onChange={(e) => {
                 onChangePrompt(e.target.value);
                 e.target.style.height = 'auto';
-                e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`;
+                e.target.style.height = `${Math.min(180, e.target.scrollHeight)}px`;
               }}
               onKeyDown={(e) => {
                 if (slashMatches.length > 0) {
@@ -267,7 +268,7 @@ export default function ComposerDock({
               }}
               placeholder="Ask anything, type / for commands, or drop a file…"
               aria-label="Message MUXARO Copilot"
-              className="muxaro-bare-input w-full bg-transparent text-[14.5px] text-content placeholder:text-content-tertiary focus:outline-none resize-none leading-relaxed max-h-[160px] overflow-y-auto"
+              className="muxaro-bare-input w-full bg-transparent text-[15px] text-content placeholder:text-content-tertiary focus:outline-none resize-none leading-relaxed max-h-[180px] overflow-y-auto"
             />
           </div>
 
@@ -318,14 +319,14 @@ export default function ComposerDock({
                     onClick={() => onToggleMic(true, true)}
                     aria-label="Live voice conversation"
                   >
-                    <DooAudioBarsIcon aria-hidden="true" />
+                    <AudioLines aria-hidden="true" />
                   </AdaptiveGlassButtonGroupItem>
                   <AdaptiveGlassButtonGroupItem
                     onClick={() => onToggleMic(false, false)}
                     aria-label={listening ? 'Stop voice dictation' : 'Voice dictation'}
                     className={listening ? 'text-error font-semibold motion-safe:animate-pulse' : ''}
                   >
-                    <DooMicIcon aria-hidden="true" />
+                    <Mic aria-hidden="true" />
                   </AdaptiveGlassButtonGroupItem>
                 </AdaptiveGlassButtonGroup>
 
@@ -356,13 +357,13 @@ export default function ComposerDock({
               </div>
             </div>
           ) : (
-            <div className="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-0.5 sm:gap-1 flex-wrap">
+            <div className="px-3 pb-2.5 pt-1 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setAttachSheetOpen(true)}
                   aria-label="Attach document, camera scan, or Drive file"
-                  className="h-7 w-7 rounded-md flex items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -371,7 +372,7 @@ export default function ComposerDock({
                   type="button"
                   onClick={() => setToolsSheetOpen(true)}
                   aria-label="Browse studio tools"
-                  className="h-7 px-2 rounded-md text-xs font-medium text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="h-8 px-2.5 rounded-full text-xs font-medium text-content-secondary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Tools</span>
@@ -382,10 +383,10 @@ export default function ComposerDock({
                   onClick={onToggleResearch}
                   aria-pressed={deepResearchMode}
                   aria-label="Toggle web research"
-                  className={`h-7 px-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  className={`h-8 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     deepResearchMode
-                      ? 'bg-brand/10 text-brand'
-                      : 'text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06]'
+                      ? 'bg-brand/12 text-brand'
+                      : 'text-content-secondary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
                   }`}
                 >
                   <Globe className="w-3.5 h-3.5" aria-hidden="true" />
@@ -398,10 +399,10 @@ export default function ComposerDock({
                     onClick={onToggleDeepVerify}
                     aria-pressed={deepVerifyMode}
                     aria-label="Toggle step-by-step Plan & Verify mode"
-                    className={`h-7 px-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                    className={`h-8 px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                       deepVerifyMode
                         ? 'bg-success/12 text-success'
-                        : 'text-content-secondary hover:text-content hover:bg-surface-muted'
+                        : 'text-content-secondary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -410,27 +411,27 @@ export default function ComposerDock({
                 )}
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => onToggleMic(true, true)}
                   aria-label="Live voice conversation"
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-content-secondary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
-                  <DooAudioBarsIcon className="w-4 h-4" aria-hidden="true" />
+                  <AudioLines className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onToggleMic(false, false)}
                   aria-label={listening ? 'Stop voice dictation' : 'Voice dictation'}
-                  className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     listening
                       ? 'bg-error/15 text-error motion-safe:animate-pulse'
-                      : 'text-content-secondary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06]'
+                      : 'text-content-secondary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
                   }`}
                 >
-                  <DooMicIcon className="w-4 h-4" aria-hidden="true" />
+                  <Mic className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 {busy ? (
@@ -438,26 +439,27 @@ export default function ComposerDock({
                     type="button"
                     onClick={onStop}
                     aria-label="Stop generation"
-                    className="h-7 px-2.5 rounded-lg bg-error text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 active:translate-y-[1px] transition-[opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="w-8 h-8 rounded-full bg-content text-base inline-flex items-center justify-center hover:opacity-85 active:scale-95 transition-[opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
-                    <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
-                    <span>Stop</span>
+                    <Square className="w-3 h-3 fill-current" aria-hidden="true" />
                   </button>
                 ) : (
                   <button
                     type="submit"
                     disabled={!canSend}
                     aria-label="Send message"
-                    className="h-7 px-2.5 rounded-lg bg-content text-base text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 disabled:bg-surface-muted disabled:text-content-tertiary active:translate-y-[1px] transition-[background-color,color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="w-8 h-8 rounded-full bg-content text-base inline-flex items-center justify-center hover:opacity-85 disabled:opacity-20 disabled:cursor-not-allowed active:scale-95 transition-[opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
-                    <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="sr-only sm:not-sr-only">Send</span>
+                    <ArrowUp className="w-4 h-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
             </div>
           )}
         </form>
+        <p className="hidden sm:block text-center text-[11px] text-content-tertiary mt-2">
+          Processed privately on your device · Verify cited passages carefully.
+        </p>
       </div>
 
       {/* Attachment Action Sheet */}

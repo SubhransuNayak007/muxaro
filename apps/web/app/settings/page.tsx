@@ -831,12 +831,12 @@ export default function SettingsPage() {
                     }}
                     className="w-full px-3 py-2.5 rounded-xl border border-line bg-base text-xs font-medium text-content"
                   >
-                    <option value="auto">Auto Smart Routing</option>
+                    <option value="auto">Auto Smart Routing (Structured LangGraph + Cloud/Ollama)</option>
                     <option value="desktop-ollama">Desktop Ollama / LM Studio</option>
                     <option value="lan-mesh">PC Wi-Fi AI Mesh (Phone -&gt; PC)</option>
-                    <option value="webgpu-local">On-Device Browser AI (Free)</option>
+                    <option value="webgpu-local">On-Device Browser WebGPU (Experimental · High RAM)</option>
                     <option value="byok-cloud">Connected API Key</option>
-                    <option value="tier0-offline">Offline File Tasks Only</option>
+                    <option value="tier0-offline">Structured Local AI (LangGraph · 0 MB VRAM)</option>
                   </select>
                 </div>
 

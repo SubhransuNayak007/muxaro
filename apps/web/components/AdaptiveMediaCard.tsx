@@ -31,6 +31,11 @@ import {
   isClientOnlyAssetId,
 } from '@/lib/api-client';
 import { startZeroWaitStream } from '@/lib/stream-engine';
+import {
+  fetchChunkViaDirectBridge,
+  isMuxaroDirectActive,
+  triggerMuxaroDirectDownload,
+} from '@/lib/background-download';
 import { FFmpegWorkerClient } from '@/lib/ffmpeg/ffmpeg-client';
 import { sanitizeSafeNavigationUrl } from '@/lib/url-utils';
 import { isCapacitorApp, isNativeAppRuntime, saveOrShareArtifact } from '@/lib/native-bridge';
@@ -889,9 +894,17 @@ export default function AdaptiveMediaCard({
       isDirectMediaStreamUrl(manifest.directStreamUrl);
 
     const hasConfiguredRemoteWorker = getApiBaseUrl() !== '/api/v1';
+    const useClientResidentialBridge = Boolean(
+      manifest.extractedOnClient && hasDirectPlayableStreams && isMuxaroDirectActive()
+    );
 
-    // Submit real tracked job when a native worker is available; otherwise go directly to free browser/proxy stream & WASM mux
+    // Submit real tracked job when a native worker is available (unless URLs were extracted on residential client IP)
     try {
+      if (useClientResidentialBridge) {
+        const directOnlyErr = new Error('Client-extracted residential streams bypass datacenter worker.');
+        (directOnlyErr as any).code = 'ERR_BACKEND_NOT_CONFIGURED';
+        throw directOnlyErr;
+      }
       const shouldMute = !isAudioOnly && muteVideo;
       const jobSnap = activeJobSnapshotRef.current || buildChoiceSnapshot();
       updateActiveJobSnapshot(jobSnap);
@@ -956,6 +969,20 @@ export default function AdaptiveMediaCard({
                 ? 'm4a'
                 : targetFormat || 'mp3';
             const downloadName = `${cleanTitle}.${inferredExt}`;
+            if (useClientResidentialBridge) {
+              setFallbackDownloadUrl(audioUrl);
+              autoTriggeredRef.current = true;
+              triggerMuxaroDirectDownload(audioUrl, downloadName);
+              saveToDownloadsHistory(
+                `direct_${Date.now()}`,
+                audioUrl,
+                manifest.title || downloadName,
+                inferredExt,
+                activeJobSnapshotRef.current?.estimatedSizeBytes || 0
+              );
+              setSubmitting(false);
+              return;
+            }
             const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(audioUrl)}&filename=${encodeURIComponent(downloadName)}`;
             setFallbackDownloadUrl(proxyUrl);
             autoTriggeredRef.current = true;
@@ -994,6 +1021,20 @@ export default function AdaptiveMediaCard({
           if (chosenStream && !isAdaptiveStream(chosenStream) && isDirectMediaStreamUrl(chosenStream.url)) {
             const inferredExt = /\.webm/i.test(chosenStream.url) ? 'webm' : videoContainer || 'mp4';
             const downloadName = `${cleanTitle}.${inferredExt}`;
+            if (useClientResidentialBridge) {
+              setFallbackDownloadUrl(chosenStream.url);
+              autoTriggeredRef.current = true;
+              triggerMuxaroDirectDownload(chosenStream.url, downloadName);
+              saveToDownloadsHistory(
+                `direct_${Date.now()}`,
+                chosenStream.url,
+                manifest.title || downloadName,
+                inferredExt,
+                selectedVideoOption?.estimatedSizeBytes || manifest.fileSizeBytes || 0
+              );
+              setSubmitting(false);
+              return;
+            }
             const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(chosenStream.url)}&filename=${encodeURIComponent(downloadName)}`;
             setFallbackDownloadUrl(proxyUrl);
             autoTriggeredRef.current = true;
@@ -1030,7 +1071,7 @@ export default function AdaptiveMediaCard({
             try {
               const downloadName = `${cleanTitle}_${chosenStream.height || reqHeight}p.${targetExt}`;
 
-              if (manifest.capabilities?.nativeMux) {
+              if (manifest.capabilities?.nativeMux && !useClientResidentialBridge) {
                 const muxParams = new URLSearchParams({
                   v: chosenStream.url,
                   ext: targetExt,
@@ -1085,6 +1126,28 @@ export default function AdaptiveMediaCard({
                 const clenMatch = streamUrl.match(/[?&]clen=(\d+)/i);
                 const hintedTotal = clenMatch ? Number(clenMatch[1]) : 0;
 
+                const fetchRangeChunk = async (
+                  rangeHeader: string
+                ): Promise<{ status: number; contentType: string; contentRange: string | null; buffer: ArrayBuffer }> => {
+                  if (useClientResidentialBridge) {
+                    const res = await fetchChunkViaDirectBridge(streamUrl, { range: rangeHeader });
+                    const ct = res.headers['content-type'] || 'application/octet-stream';
+                    const cr = res.headers['content-range'] || null;
+                    return { status: res.status, contentType: ct, contentRange: cr, buffer: res.data };
+                  }
+                  const res = await fetch(baseProxy, { headers: { Range: rangeHeader } });
+                  if (!res.ok) {
+                    throw new Error(`Stream fetch failed (${res.status})`);
+                  }
+                  const ab = await res.arrayBuffer();
+                  return {
+                    status: res.status,
+                    contentType: res.headers.get('content-type') || 'application/octet-stream',
+                    contentRange: res.headers.get('content-range'),
+                    buffer: ab,
+                  };
+                };
+
                 if (hintedTotal > 450 * 1024 * 1024) {
                   throw new Error(
                     'This HD stream exceeds 450 MB browser memory limit. Run with native server FFmpeg for unlimited 4K/8K streaming mux.'
@@ -1092,21 +1155,16 @@ export default function AdaptiveMediaCard({
                 }
 
                 // Fetch in 4x parallel 3.5 MiB HTTP Range chunks for googlevideo.com so iOS/Android URLs never 403 or stall
-                if (isGoogleVideo) {
+                if (isGoogleVideo || useClientResidentialBridge) {
                   const CHUNK_SIZE = 3_670_016; // 3.5 MiB (safely inside serverless response limits)
                   const CONCURRENCY = 4;
 
                   const firstEnd =
                     hintedTotal > 0 ? Math.min(CHUNK_SIZE - 1, hintedTotal - 1) : CHUNK_SIZE - 1;
-                  const firstRes = await fetch(baseProxy, {
-                    headers: { Range: `bytes=0-${firstEnd}` },
-                  });
-                  if (!firstRes.ok) {
-                    throw new Error(`Stream fetch failed (${firstRes.status})`);
-                  }
-                  const detectedMime = firstRes.headers.get('content-type') || 'application/octet-stream';
+                  const firstRes = await fetchRangeChunk(`bytes=0-${firstEnd}`);
+                  const detectedMime = firstRes.contentType;
                   let totalBytes = hintedTotal;
-                  const crFirst = firstRes.headers.get('content-range');
+                  const crFirst = firstRes.contentRange;
                   if (crFirst) {
                     const totalMatch = crFirst.match(/\/(\d+)$/);
                     if (totalMatch) {
@@ -1119,7 +1177,7 @@ export default function AdaptiveMediaCard({
                     }
                   }
 
-                  const firstBuf = await firstRes.arrayBuffer();
+                  const firstBuf = firstRes.buffer;
                   if (
                     firstBuf.byteLength === 0 ||
                     firstRes.status === 200 ||
@@ -1161,15 +1219,9 @@ export default function AdaptiveMediaCard({
                     const worker = async () => {
                       while (cursor < ranges.length) {
                         const job = ranges[cursor++];
-                        const r = await fetch(baseProxy, {
-                          headers: { Range: `bytes=${job.start}-${job.end}` },
-                        });
-                        if (!r.ok) {
-                          throw new Error(`Stream fetch failed (${r.status})`);
-                        }
-                        const ab = await r.arrayBuffer();
-                        chunkBuffers[job.index] = ab;
-                        downloadedBytes += ab.byteLength;
+                        const r = await fetchRangeChunk(`bytes=${job.start}-${job.end}`);
+                        chunkBuffers[job.index] = r.buffer;
+                        downloadedBytes += r.buffer.byteLength;
                         reportProgress();
                       }
                     };
@@ -1184,13 +1236,8 @@ export default function AdaptiveMediaCard({
                   const seqBuffers: ArrayBuffer[] = [firstBuf];
                   let offset = firstBuf.byteLength;
                   while (true) {
-                    const res = await fetch(baseProxy, {
-                      headers: { Range: `bytes=${offset}-${offset + CHUNK_SIZE - 1}` },
-                    });
-                    if (!res.ok) {
-                      throw new Error(`Stream fetch failed (${res.status})`);
-                    }
-                    const buf = await res.arrayBuffer();
+                    const res = await fetchRangeChunk(`bytes=${offset}-${offset + CHUNK_SIZE - 1}`);
+                    const buf = res.buffer;
                     if (buf.byteLength === 0) break;
                     seqBuffers.push(buf);
                     offset += buf.byteLength;
@@ -1287,14 +1334,20 @@ export default function AdaptiveMediaCard({
 
               // Video-only muted request when user explicitly checked Mute audio
               if (muteVideo) {
-                const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(chosenStream.url)}&filename=${encodeURIComponent(downloadName)}`;
+                const downloadTarget = useClientResidentialBridge
+                  ? chosenStream.url
+                  : `/api/v1/media/download?url=${encodeURIComponent(chosenStream.url)}&filename=${encodeURIComponent(downloadName)}`;
                 setClientStreamProgress(null);
-                setFallbackDownloadUrl(proxyUrl);
+                setFallbackDownloadUrl(downloadTarget);
                 autoTriggeredRef.current = true;
-                triggerBrowserDownload(proxyUrl, downloadName);
+                if (useClientResidentialBridge) {
+                  triggerMuxaroDirectDownload(chosenStream.url, downloadName);
+                } else {
+                  triggerBrowserDownload(downloadTarget, downloadName);
+                }
                 saveToDownloadsHistory(
                   `direct_${Date.now()}`,
-                  proxyUrl,
+                  downloadTarget,
                   manifest.title || downloadName,
                   targetExt,
                   selectedVideoOption?.estimatedSizeBytes || 0
@@ -1316,13 +1369,19 @@ export default function AdaptiveMediaCard({
           // Only if reqHeight was <= 360 or no explicit resolution was selected should directStreamUrl fallback fire
           if ((!reqHeight || reqHeight <= 360) && isDirectMediaStreamUrl(manifest.directStreamUrl)) {
             const downloadName = `${cleanTitle}.mp4`;
-            const proxyUrl = `/api/v1/media/download?url=${encodeURIComponent(manifest.directStreamUrl)}&filename=${encodeURIComponent(downloadName)}`;
-            setFallbackDownloadUrl(proxyUrl);
+            const downloadTarget = useClientResidentialBridge
+              ? manifest.directStreamUrl
+              : `/api/v1/media/download?url=${encodeURIComponent(manifest.directStreamUrl)}&filename=${encodeURIComponent(downloadName)}`;
+            setFallbackDownloadUrl(downloadTarget);
             autoTriggeredRef.current = true;
-            triggerBrowserDownload(proxyUrl, downloadName);
+            if (useClientResidentialBridge) {
+              triggerMuxaroDirectDownload(manifest.directStreamUrl, downloadName);
+            } else {
+              triggerBrowserDownload(downloadTarget, downloadName);
+            }
             saveToDownloadsHistory(
               `direct_${Date.now()}`,
-              proxyUrl,
+              downloadTarget,
               manifest.title || downloadName,
               'mp4',
               manifest.fileSizeBytes || 0

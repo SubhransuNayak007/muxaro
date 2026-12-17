@@ -1,9 +1,10 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, FileText, Film, Image as ImageIcon, Music2, Sparkles, Table2 } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, FileText, Film, Image as ImageIcon, Laptop, Music2, Sparkles, Table2 } from 'lucide-react';
 import { constructMetadata, buildBreadcrumbsJsonLd } from '@/lib/seo';
 import { ALL_STUDIO_TOOLS } from '@/lib/tools-catalog';
 import ToolsCatalogGrid from '@/components/ToolsCatalogGrid';
+import { RollText } from '@/components/motion/RollText';
 
 export const metadata = constructMetadata({
   title: `${ALL_STUDIO_TOOLS.length} Video, PDF, Audio, Image & Utility Tools | MUXARO`,
@@ -20,12 +21,12 @@ export const metadata = constructMetadata({
 });
 
 const DISCOVERY_INTENTS = [
-  { href: '/tools/video-compressor', title: 'Compress video', tag: '10 MB or 16 MB limit', icon: Film },
-  { href: '/tools/pdf/compress', title: 'Work with PDFs', tag: 'Merge, edit, sign, convert', icon: FileText },
-  { href: '/tools/image/compress', title: 'Optimize images', tag: 'Compress, resize, clean', icon: ImageIcon },
-  { href: '/tools/audio-editor', title: 'Clean audio', tag: 'Trim, normalize, export', icon: Music2 },
-  { href: '/tools/data/csv-studio', title: 'Inspect data', tag: 'CSV, JSON, tables', icon: Table2 },
-  { href: '/ai', title: 'Ask Assistant', tag: 'Plan and finish multi-step tasks', icon: Sparkles },
+  { href: '/tools/video-editor', title: 'Video Studio', tag: 'Timeline, cut & 9:16 resize', icon: Film },
+  { href: '/tools/pdf/compress', title: 'PDF Studio', tag: 'Compress, merge, edit & sign', icon: FileText },
+  { href: '/tools/image', title: 'Photo Studio', tag: 'Cutout, resize & optimize', icon: ImageIcon },
+  { href: '/tools/audio-editor', title: 'Audio Studio', tag: 'Trim, clean voice & export', icon: Music2 },
+  { href: '/tools/data/csv-studio', title: 'Tables & CSV', tag: 'Inspect, clean & export sheets', icon: Table2 },
+  { href: '/ai', title: 'Ask AI', tag: 'Summarize files & extract tables', icon: Sparkles },
 ] as const;
 
 export default function ToolsIndexPage() {
@@ -52,17 +53,26 @@ export default function ToolsIndexPage() {
               </p>
             </div>
 
-            <Link
-              href="/all-tools"
-              className="inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-[11px] border border-line bg-surface px-4 text-xs font-medium text-content transition-colors hover:border-line-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <span>A to Z index</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/app"
+                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-full bg-content px-4 text-xs font-semibold text-surface transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+                <RollText text="Open Studio app" />
+              </Link>
+              <Link
+                href="/all-tools"
+                className="group inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-4 text-xs font-medium text-content transition-colors hover:border-line-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <RollText text="A to Z index" />
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
 
           <p className="text-xs font-medium text-content-tertiary">
-            Common starting points
+            Flagship studios &amp; starting points
           </p>
           <div className="tools-discovery-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
             {DISCOVERY_INTENTS.map((item) => {

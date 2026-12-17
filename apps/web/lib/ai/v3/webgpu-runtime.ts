@@ -19,6 +19,24 @@ export interface WebGpuProgress {
 let cachedEngine: any = null;
 let loadedModelId: string | null = null;
 let loadPromise: Promise<any> | null = null;
+let idleUnloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+const WEBGPU_IDLE_UNLOAD_MS = 90_000;
+
+function resetWebGpuIdleTimer() {
+  if (idleUnloadTimer) clearTimeout(idleUnloadTimer);
+  if (typeof window === 'undefined') return;
+  idleUnloadTimer = setTimeout(() => {
+    void unloadWebGpuEngine();
+  }, WEBGPU_IDLE_UNLOAD_MS);
+}
+
+function isWebGpuCrashOrOomError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /device\s*lost|out\s*of\s*memory|oom|allocation|failed\s*to\s*allocate|shader|buffer\s*size|gpu|memory/i.test(
+    msg
+  );
+}
 
 export async function listCachedWebGpuModels(): Promise<string[]> {
   if (typeof window === 'undefined' || !('caches' in window)) return [];
@@ -120,6 +138,12 @@ export async function ensureWebGpuEngine(
   modelId: string,
   onProgress?: (p: WebGpuProgress) => void
 ): Promise<any> {
+  const navMem = typeof navigator !== 'undefined' ? (navigator as any).deviceMemory : undefined;
+  if (typeof navMem === 'number' && navMem < 4) {
+    throw new Error(
+      `Device reports ${navMem} GB RAM (< 4 GB minimum for WebGPU LLM). Switching cleanly to Structured LangGraph (0 MB VRAM).`
+    );
+  }
   onProgress?.({ progressPct: 1, text: 'Preparing WebGPU runtime…' });
   const webllm = await import('@mlc-ai/web-llm');
   const effectiveModelId = await resolveCompatibleWebGpuModelId(modelId, webllm);
@@ -172,6 +196,10 @@ export async function ensureWebGpuEngine(
 }
 
 export async function unloadWebGpuEngine(): Promise<void> {
+  if (idleUnloadTimer) {
+    clearTimeout(idleUnloadTimer);
+    idleUnloadTimer = null;
+  }
   if (cachedEngine && typeof cachedEngine.unload === 'function') {
     await cachedEngine.unload().catch(() => {});
   }
@@ -307,12 +335,15 @@ export async function runWebGpuChatTurn(params: {
   };
   params.signal?.addEventListener('abort', onAbort, { once: true });
 
+  const totalPromptChars = formattedMessages.reduce((acc, m) => acc + m.content.length, 0);
+  const safeMaxTokens = totalPromptChars > 4_800 ? 900 : 1200;
+
   let acc = '';
   try {
     const chunks = await engine.chat.completions.create({
       messages: formattedMessages,
       temperature: 0.25,
-      max_tokens: 1400,
+      max_tokens: safeMaxTokens,
       stream: true,
     });
 
@@ -328,6 +359,13 @@ export async function runWebGpuChatTurn(params: {
         }
       }
     }
+    resetWebGpuIdleTimer();
+  } catch (err) {
+    if (isWebGpuCrashOrOomError(err)) {
+      // Immediately release GPU buffers if WebGPU ran out of memory or lost the adapter
+      await unloadWebGpuEngine().catch(() => {});
+    }
+    throw err;
   } finally {
     params.signal?.removeEventListener('abort', onAbort);
   }

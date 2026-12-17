@@ -9,20 +9,28 @@ export function HomeHeroCopy() {
   const { t, locale } = useLocale();
 
   return (
-    <header className="home-hero-copy max-w-[780px] mx-auto text-center space-y-5">
+    <header className="home-hero-copy max-w-[760px] mx-auto text-center space-y-3.5">
       <h1 className="home-hero-heading text-content text-balance mx-auto">
         {locale === 'en' ? (
           <>
-            <span className="block">Every file tool</span>
-            <span className="block">built for your device.</span>
+            <span className="motion-mask-block">
+              <span className="motion-reveal-block motion-stagger-1">Edit PDFs, videos, and photos.</span>
+            </span>
+            <span className="motion-mask-block">
+              <span className="motion-reveal-block motion-stagger-2 font-serif font-normal tracking-[-0.025em] text-content-secondary">
+                All in one place.
+              </span>
+            </span>
           </>
         ) : (
-          <span>{t.heroTitle}</span>
+          <span className="motion-mask-block">
+            <span className="motion-reveal-block motion-stagger-1">{t.heroTitle}</span>
+          </span>
         )}
       </h1>
 
-      <p className="home-hero-subtitle text-[15px] sm:text-[17px] text-content leading-[1.55] max-w-[48ch] mx-auto text-pretty">
-        PDF, video, photo, audio, and spreadsheet tools processed directly in your browser.
+      <p className="motion-fade-up motion-delay-180 home-hero-subtitle text-[15px] sm:text-[16.5px] text-content-secondary leading-[1.55] max-w-[50ch] mx-auto text-pretty">
+        Shrink files, clean up backgrounds, and convert formats in seconds — free, private, and ready with no sign-up.
       </p>
     </header>
   );

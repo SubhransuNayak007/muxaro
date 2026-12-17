@@ -408,6 +408,16 @@ export const uploadsRoutes: FastifyPluginAsync = async (fastify) => {
         assertSessionOwnership(session, request);
       }
 
+      const maxAllowedPart = Math.min(
+        MAX_MULTIPART_PARTS,
+        Math.max(1, Number(session.totalChunks) || MAX_MULTIPART_PARTS)
+      );
+      if (partNum > maxAllowedPart) {
+        throw MuxaroError.badRequest(
+          `partNumber ${partNum} exceeds allowed part limit (${maxAllowedPart})`
+        );
+      }
+
       if (session.status === 'aborted' || session.status === 'expired' || session.status === 'completed') {
         throw MuxaroError.badRequest(`Cannot upload parts for ${session.status} upload session`);
       }
@@ -416,14 +426,26 @@ export const uploadsRoutes: FastifyPluginAsync = async (fastify) => {
       fs.mkdirSync(sessionDir, { recursive: true });
       const partPath = path.join(sessionDir, `part_${partNum}`);
 
+      let existingOtherPartsBytes = 0;
+      for (const entry of fs.readdirSync(sessionDir)) {
+        if (!entry.startsWith('part_') || entry === `part_${partNum}`) continue;
+        try {
+          existingOtherPartsBytes += fs.statSync(path.join(sessionDir, entry)).size;
+        } catch {}
+      }
+      const maxRemainingBytes = Math.max(0, request.tierLimits.maxUploadSizeBytes - existingOtherPartsBytes);
+
       const rawPayload = request.body as Readable | Buffer | string | undefined;
       const hash = crypto.createHash('md5');
       let writtenBytes = 0;
 
       if (Buffer.isBuffer(rawPayload) || typeof rawPayload === 'string') {
         const buf = Buffer.isBuffer(rawPayload) ? rawPayload : Buffer.from(rawPayload);
-        if (buf.length > request.tierLimits.maxUploadSizeBytes) {
-          throw MuxaroError.fileTooLarge(buf.length, request.tierLimits.maxUploadSizeBytes);
+        if (buf.length > maxRemainingBytes) {
+          throw MuxaroError.fileTooLarge(
+            existingOtherPartsBytes + buf.length,
+            request.tierLimits.maxUploadSizeBytes
+          );
         }
         hash.update(buf);
         fs.writeFileSync(partPath, buf);
@@ -435,11 +457,16 @@ export const uploadsRoutes: FastifyPluginAsync = async (fastify) => {
           stream.on('data', (chunk: string | Buffer) => {
             const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
             writtenBytes += buf.length;
-            if (writtenBytes > request.tierLimits.maxUploadSizeBytes) {
+            if (writtenBytes > maxRemainingBytes) {
               stream.destroy();
               out.destroy();
               try { fs.unlinkSync(partPath); } catch {}
-              reject(MuxaroError.fileTooLarge(writtenBytes, request.tierLimits.maxUploadSizeBytes));
+              reject(
+                MuxaroError.fileTooLarge(
+                  existingOtherPartsBytes + writtenBytes,
+                  request.tierLimits.maxUploadSizeBytes
+                )
+              );
               return;
             }
             hash.update(buf);
@@ -530,20 +557,38 @@ export const uploadsRoutes: FastifyPluginAsync = async (fastify) => {
     let magicCheck: { valid: boolean; detectedMime?: string; reason?: string };
 
     if (hasLocalParts) {
+      if (body.parts.length > MAX_MULTIPART_PARTS) {
+        throw MuxaroError.badRequest(`Too many multipart parts (max ${MAX_MULTIPART_PARTS}).`);
+      }
+      const seenPartNumbers = new Set<number>();
+      for (const p of body.parts) {
+        const partNum = Number(p?.partNumber);
+        if (!Number.isInteger(partNum) || partNum < 1 || partNum > MAX_MULTIPART_PARTS) {
+          throw MuxaroError.badRequest('Invalid multipart part number.');
+        }
+        if (seenPartNumbers.has(partNum)) {
+          throw MuxaroError.badRequest(`Duplicate multipart part number ${partNum}.`);
+        }
+        seenPartNumbers.add(partNum);
+      }
+
       const sortedParts = [...body.parts].sort((a, b) => a.partNumber - b.partNumber);
       const assembledPath = path.join(sessionDir, sanitizeFilename(session.filename));
       const out = fs.createWriteStream(assembledPath);
+      let assembledBytes = 0;
 
       try {
         for (const p of sortedParts) {
-          const partNum = Number(p?.partNumber);
-          if (!Number.isInteger(partNum) || partNum < 1 || partNum > MAX_MULTIPART_PARTS) {
-            throw MuxaroError.badRequest('Invalid multipart part number.');
-          }
+          const partNum = Number(p.partNumber);
           const partPath = path.join(sessionDir, `part_${partNum}`);
           const resolvedCheck = validateSafePath(partPath, [sessionDir], { mustExist: true });
           if (!resolvedCheck.isSafe || !resolvedCheck.resolvedPath) {
             throw MuxaroError.badRequest(`Missing or unsafe uploaded part ${partNum}`);
+          }
+          const partSize = fs.statSync(resolvedCheck.resolvedPath).size;
+          assembledBytes += partSize;
+          if (assembledBytes > request.tierLimits.maxUploadSizeBytes) {
+            throw MuxaroError.fileTooLarge(assembledBytes, request.tierLimits.maxUploadSizeBytes);
           }
           await new Promise<void>((resolve, reject) => {
             const rs = fs.createReadStream(resolvedCheck.resolvedPath!);
@@ -558,6 +603,7 @@ export const uploadsRoutes: FastifyPluginAsync = async (fastify) => {
         });
       } catch (err) {
         out.destroy();
+        try { fs.unlinkSync(assembledPath); } catch {}
         if (err instanceof MuxaroError) throw err;
         throw MuxaroError.internal('Failed to assemble local multipart upload', { error: String(err) });
       }

@@ -243,7 +243,8 @@ export async function splitPdfBufferOp(
         for (let k = cursor; k <= mid; k += 1) slice.push(k);
         const copied = await testDoc.copyPages(src, slice);
         for (const p of copied) testDoc.addPage(p);
-        const testBytes = await testDoc.save({ useObjectStreams: true });
+        // Fast probe save without object-stream compression; final part uses full object streams
+        const testBytes = await testDoc.save({ useObjectStreams: false });
         if (testBytes.length <= maxBytes) {
           bestEnd = mid;
           lo = mid + 1;
@@ -285,22 +286,41 @@ export async function splitPdfBufferOp(
 async function reencodeJpegInsideWorker(
   origBytes: Uint8Array,
   scale: number,
-  quality: number
+  quality: number,
+  rawW?: number,
+  rawH?: number
 ): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
   if (typeof createImageBitmap !== 'function') return null;
   const copy = new Uint8Array(origBytes.length);
   copy.set(origBytes);
   const srcBlob = new Blob([copy], { type: 'image/jpeg' });
-  const bmp = await createImageBitmap(srcBlob);
+  let bmp: ImageBitmap;
+  if (scale < 0.99 && rawW && rawH && rawW > 0 && rawH > 0) {
+    const rw = Math.max(64, Math.round(rawW * scale));
+    const rh = Math.max(64, Math.round(rawH * scale));
+    try {
+      bmp = await createImageBitmap(srcBlob, {
+        resizeWidth: rw,
+        resizeHeight: rh,
+        resizeQuality: 'high',
+      });
+    } catch {
+      bmp = await createImageBitmap(srcBlob);
+    }
+  } else {
+    bmp = await createImageBitmap(srcBlob);
+  }
   try {
-    const tw = Math.max(64, Math.round(bmp.width * scale));
-    const th = Math.max(64, Math.round(bmp.height * scale));
+    const tw = rawW && scale < 0.99 ? Math.max(64, Math.round(rawW * scale)) : Math.max(64, Math.round(bmp.width * scale));
+    const th = rawH && scale < 0.99 ? Math.max(64, Math.round(rawH * scale)) : Math.max(64, Math.round(bmp.height * scale));
     if (typeof OffscreenCanvas !== 'undefined') {
       const canvas = new OffscreenCanvas(tw, th);
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
       ctx.drawImage(bmp, 0, 0, tw, th);
       const reBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+      canvas.width = 0;
+      canvas.height = 0;
       if (!reBlob || reBlob.size >= origBytes.length) return null;
       return { bytes: new Uint8Array(await reBlob.arrayBuffer()), width: tw, height: th };
     }
@@ -431,43 +451,51 @@ export async function compressPdfStructOp(
     const effectiveQuality = options.mode === 'less' ? Math.max(0.88, options.quality) : options.quality;
     const scale = Math.min(1, effectiveDpi / 150);
     const objs = doc.context.enumerateIndirectObjects();
-    const reportEvery = Math.max(1, Math.floor(objs.length / 30));
 
+    const imageTargets: Array<{ obj: PDFRawStream; dict: PDFDict; w: number; h: number }> = [];
     for (let idx = 0; idx < objs.length; idx += 1) {
       const [, obj] = objs[idx];
-      if (obj instanceof PDFRawStream) {
-        const dict = obj.dict;
-        if (
-          dict.lookup(PDFName.of('Subtype')) === PDFName.of('Image') &&
-          !dict.has(PDFName.of('SMask')) &&
-          !dict.has(PDFName.of('Mask'))
-        ) {
-          const width = Number(dict.lookup(PDFName.of('Width'))?.toString() || 0);
-          const height = Number(dict.lookup(PDFName.of('Height'))?.toString() || 0);
-          const filterStr = dict.lookup(PDFName.of('Filter'))?.toString() || '';
-          if (width >= 120 && height >= 120 && filterStr.includes('DCTDecode') && !filterStr.includes('[')) {
-            try {
-              const outImg = await reencodeJpegInsideWorker(obj.getContents(), scale, effectiveQuality);
-              if (outImg) {
-                dict.set(PDFName.of('Width'), doc.context.obj(outImg.width));
-                dict.set(PDFName.of('Height'), doc.context.obj(outImg.height));
-                dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
-                dict.set(PDFName.of('BitsPerComponent'), doc.context.obj(8));
-                dict.delete(PDFName.of('Decode'));
-                dict.delete(PDFName.of('DecodeParms'));
-                dict.set(PDFName.of('Length'), doc.context.obj(outImg.bytes.length));
-                (obj as unknown as { contents: Uint8Array }).contents = outImg.bytes;
-              }
-            } catch {}
-          }
+      if (!(obj instanceof PDFRawStream)) continue;
+      const dict = obj.dict;
+      if (
+        dict.lookup(PDFName.of('Subtype')) === PDFName.of('Image') &&
+        !dict.has(PDFName.of('SMask')) &&
+        !dict.has(PDFName.of('Mask'))
+      ) {
+        const w = Number(dict.lookup(PDFName.of('Width'))?.toString() || 0);
+        const h = Number(dict.lookup(PDFName.of('Height'))?.toString() || 0);
+        const filterStr = dict.lookup(PDFName.of('Filter'))?.toString() || '';
+        if (w >= 120 && h >= 120 && filterStr.includes('DCTDecode') && !filterStr.includes('[')) {
+          imageTargets.push({ obj, dict, w, h });
         }
       }
-      if (idx % reportEvery === 0 || idx === objs.length - 1) {
-        onProgress?.(
-          10 + Math.round(((idx + 1) / Math.max(1, objs.length)) * 60),
-          `Optimizing PDF objects (${idx + 1}/${objs.length})…`
-        );
-      }
+    }
+
+    const CONCURRENCY = 6;
+    for (let idx = 0; idx < imageTargets.length; idx += CONCURRENCY) {
+      const batch = imageTargets.slice(idx, idx + CONCURRENCY);
+      await Promise.all(
+        batch.map(async ({ obj, dict, w, h }) => {
+          try {
+            const outImg = await reencodeJpegInsideWorker(obj.getContents(), scale, effectiveQuality, w, h);
+            if (outImg) {
+              dict.set(PDFName.of('Width'), doc.context.obj(outImg.width));
+              dict.set(PDFName.of('Height'), doc.context.obj(outImg.height));
+              dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
+              dict.set(PDFName.of('BitsPerComponent'), doc.context.obj(8));
+              dict.delete(PDFName.of('Decode'));
+              dict.delete(PDFName.of('DecodeParms'));
+              dict.set(PDFName.of('Length'), doc.context.obj(outImg.bytes.length));
+              (obj as unknown as { contents: Uint8Array }).contents = outImg.bytes;
+            }
+          } catch {}
+        })
+      );
+      const done = Math.min(imageTargets.length, idx + CONCURRENCY);
+      onProgress?.(
+        10 + Math.round((done / Math.max(1, imageTargets.length)) * 62),
+        `Optimizing embedded images (${done}/${imageTargets.length})…`
+      );
     }
   }
 
@@ -678,4 +706,141 @@ export async function sanitizePdfStructOp(
   const rawSaved = await doc.save({ useObjectStreams: true, updateFieldAppearances: false });
   onProgress?.(85, 'Purging orphaned objects…');
   return { savedBytes: toResultBuffer(rawSaved), pageCount: pages.length };
+}
+
+export async function extractPagesBufferOp(
+  inputBytes: ArrayBuffer,
+  fileName: string,
+  selectedPages: number[],
+  separateFiles = false,
+  onProgress?: PdfOpProgress
+): Promise<PdfBinaryOpResult> {
+  const t0 = performance.now();
+  const src = await loadPdfStrictBytes(inputBytes, fileName);
+  const total = src.getPageCount();
+  const valid = selectedPages.filter((p) => p >= 1 && p <= total);
+  if (valid.length === 0) {
+    throw new PdfToolError('Select at least one valid page to extract.', 'validation');
+  }
+  const stem = sanitizeFilenameStem(fileName, 'document');
+
+  if (separateFiles) {
+    const zip = new JSZip();
+    for (let i = 0; i < valid.length; i += 1) {
+      const pNo = valid[i];
+      const out = await PDFDocument.create();
+      const [copied] = await out.copyPages(src, [pNo - 1]);
+      out.addPage(copied);
+      const bytes = await out.save({ useObjectStreams: true });
+      zip.file(`${stem}-page-${String(pNo).padStart(3, '0')}.pdf`, bytes);
+      onProgress?.(Math.round(((i + 1) / valid.length) * 90), `Extracting page ${pNo}…`);
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
+    onProgress?.(100, 'Complete');
+    return {
+      bytes: await zipBlob.arrayBuffer(),
+      fileName: `${stem}-extracted-pages.zip`,
+      mimeType: 'application/zip',
+      pageCount: valid.length,
+      summary: `Extracted ${valid.length} page(s) as separate PDFs`,
+      elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+    };
+  }
+
+  onProgress?.(35, `Extracting ${valid.length} page(s)…`);
+  const out = await PDFDocument.create();
+  const copied = await out.copyPages(
+    src,
+    valid.map((p) => p - 1)
+  );
+  for (const p of copied) out.addPage(p);
+  onProgress?.(85, 'Serializing extracted PDF…');
+  const bytes = await out.save({ useObjectStreams: true });
+  onProgress?.(100, 'Complete');
+  return {
+    bytes: toResultBuffer(bytes),
+    fileName: `${stem}-extracted.pdf`,
+    mimeType: 'application/pdf',
+    pageCount: valid.length,
+    summary: `Extracted ${valid.length} of ${total} pages`,
+    elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+  };
+}
+
+export async function deletePagesBufferOp(
+  inputBytes: ArrayBuffer,
+  fileName: string,
+  pagesToDelete: number[],
+  onProgress?: PdfOpProgress
+): Promise<PdfBinaryOpResult> {
+  const t0 = performance.now();
+  onProgress?.(15, 'Loading PDF pages…');
+  const src = await loadPdfStrictBytes(inputBytes, fileName);
+  const total = src.getPageCount();
+  const removeSet = new Set(pagesToDelete);
+  const keepIndices: number[] = [];
+  for (let i = 1; i <= total; i += 1) {
+    if (!removeSet.has(i)) keepIndices.push(i - 1);
+  }
+  if (keepIndices.length === 0) {
+    throw new PdfToolError('Cannot delete every page in the document.', 'validation');
+  }
+  onProgress?.(45, `Removing ${total - keepIndices.length} page(s)…`);
+  const out = await PDFDocument.create();
+  const copied = await out.copyPages(src, keepIndices);
+  for (const p of copied) out.addPage(p);
+  onProgress?.(85, 'Saving trimmed PDF…');
+  const bytes = await out.save({ useObjectStreams: true });
+  onProgress?.(100, 'Complete');
+  const stem = sanitizeFilenameStem(fileName, 'document');
+  return {
+    bytes: toResultBuffer(bytes),
+    fileName: `${stem}-trimmed.pdf`,
+    mimeType: 'application/pdf',
+    pageCount: keepIndices.length,
+    summary: `Removed ${total - keepIndices.length} page(s); ${keepIndices.length} remaining`,
+    elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+  };
+}
+
+export async function reorderPagesBufferOp(
+  inputBytes: ArrayBuffer,
+  fileName: string,
+  newOrderOneBased: number[],
+  rotationsByIndex: Record<number, number> = {},
+  onProgress?: PdfOpProgress
+): Promise<PdfBinaryOpResult> {
+  const t0 = performance.now();
+  onProgress?.(15, 'Reordering PDF pages…');
+  const src = await loadPdfStrictBytes(inputBytes, fileName);
+  const total = src.getPageCount();
+  const valid = newOrderOneBased.filter((p) => p >= 1 && p <= total);
+  if (valid.length === 0) {
+    throw new PdfToolError('Page order cannot be empty.', 'validation');
+  }
+  const out = await PDFDocument.create();
+  const copied = await out.copyPages(
+    src,
+    valid.map((p) => p - 1)
+  );
+  copied.forEach((p, idx) => {
+    const delta = rotationsByIndex[idx] || 0;
+    if (delta !== 0) {
+      const cur = p.getRotation().angle || 0;
+      p.setRotation(degrees((cur + delta + 360) % 360));
+    }
+    out.addPage(p);
+  });
+  onProgress?.(85, 'Saving reordered PDF…');
+  const bytes = await out.save({ useObjectStreams: true });
+  onProgress?.(100, 'Complete');
+  const stem = sanitizeFilenameStem(fileName, 'document');
+  return {
+    bytes: toResultBuffer(bytes),
+    fileName: `${stem}-reordered.pdf`,
+    mimeType: 'application/pdf',
+    pageCount: valid.length,
+    summary: `Saved ${valid.length} reordered pages`,
+    elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+  };
 }

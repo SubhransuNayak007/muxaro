@@ -23,11 +23,14 @@ import fontkit from '@pdf-lib/fontkit';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
 import { assertValidPdfFile, classifyPdfError, PdfToolError, sanitizeFilenameStem } from './errors.ts';
-import { createWorkerRpcClient, type WorkerRpcClient } from '../processing/worker-rpc.ts';
+import { createWorkerPool, type WorkerRpcClient } from '../processing/worker-rpc.ts';
 import {
   compressPdfStructOp,
+  deletePagesBufferOp,
+  extractPagesBufferOp,
   flattenStructuralPdfOp,
   mergePdfBuffersOp,
+  reorderPagesBufferOp,
   rotatePdfBufferOp,
   sanitizePdfStructOp,
   splitPdfBufferOp,
@@ -54,29 +57,34 @@ import type {
   PdfStandardFontChoice,
 } from './types.ts';
 
-let pdfWorkerClient: WorkerRpcClient | null = null;
+let pdfWorkerPool: ReturnType<typeof createWorkerPool> | null = null;
 
 function canUsePdfWorker(): boolean {
   return typeof window !== 'undefined' && typeof Worker !== 'undefined';
 }
 
-function getPdfWorkerClient(): WorkerRpcClient {
-  if (!pdfWorkerClient) {
-    pdfWorkerClient = createWorkerRpcClient(
+function getPdfWorkerPool() {
+  if (!pdfWorkerPool) {
+    pdfWorkerPool = createWorkerPool(
       () => new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' }),
+      undefined,
       'PdfWorker'
     );
   }
-  return pdfWorkerClient;
+  return pdfWorkerPool;
+}
+
+function getPdfWorkerClient(): WorkerRpcClient {
+  return getPdfWorkerPool().nextClient();
 }
 
 /**
- * Eagerly spawns and warms the PDF Web Worker on file selection.
+ * Eagerly spawns and warms the PDF Web Worker pool on file selection.
  */
 export function prewarmPdfWorker(): void {
   if (!canUsePdfWorker()) return;
   try {
-    getPdfWorkerClient().prewarm();
+    getPdfWorkerPool().prewarmAll();
   } catch {
     // Non-fatal prewarm failure
   }
@@ -371,47 +379,19 @@ export async function extractPagesFromPdf(
   onProgress?: (pct: number) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
-  const t0 = performance.now();
-  const src = await loadPdfLibStrict(file);
-  const total = src.getPageCount();
-  const valid = selectedPages.filter((p) => p >= 1 && p <= total);
-  if (valid.length === 0) {
-    throw new PdfToolError('Select at least one valid page to extract.', 'validation');
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  await assertValidPdfFile(file);
+  const bytes = await file.arrayBuffer();
+  if (canUsePdfWorker()) {
+    const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+      'extractPages',
+      { bytes, fileName: file.name, selectedPages, separateFiles },
+      { transfer: [bytes], onProgress: (p) => onProgress?.(p), signal }
+    );
+    return binaryOpToPdfResult(res);
   }
-  const stem = sanitizeFilenameStem(file.name, 'document');
-
-  if (separateFiles) {
-    const zip = new JSZip();
-    for (let i = 0; i < valid.length; i += 1) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const pNo = valid[i];
-      const out = await PDFDocument.create();
-      const [copied] = await out.copyPages(src, [pNo - 1]);
-      out.addPage(copied);
-      const bytes = await out.save({ useObjectStreams: true });
-      zip.file(`${stem}-page-${String(pNo).padStart(3, '0')}.pdf`, bytes);
-      onProgress?.(Math.round(((i + 1) / valid.length) * 90));
-    }
-    const zipBlob = await zip.generateAsync({ type: 'blob' });
-    onProgress?.(100);
-    return makeResult(zipBlob, `${stem}-extracted-pages.zip`, 'application/zip', t0, {
-      pageCount: valid.length,
-      summary: `Extracted ${valid.length} page(s) as separate PDFs`,
-    });
-  }
-
-  const out = await PDFDocument.create();
-  const copied = await out.copyPages(
-    src,
-    valid.map((p) => p - 1)
-  );
-  for (const p of copied) out.addPage(p);
-  const bytes = await out.save({ useObjectStreams: true });
-  onProgress?.(100);
-  return makeResult(bytes, `${stem}-extracted.pdf`, 'application/pdf', t0, {
-    pageCount: valid.length,
-    summary: `Extracted ${valid.length} of ${total} pages`,
-  });
+  const res = await extractPagesBufferOp(bytes, file.name, selectedPages, separateFiles, (p) => onProgress?.(p));
+  return binaryOpToPdfResult(res);
 }
 
 export async function deletePagesFromPdf(
@@ -420,29 +400,19 @@ export async function deletePagesFromPdf(
   onProgress?: (pct: number) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
-  const t0 = performance.now();
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const src = await loadPdfLibStrict(file);
-  const total = src.getPageCount();
-  const removeSet = new Set(pagesToDelete);
-  const keepIndices: number[] = [];
-  for (let i = 1; i <= total; i += 1) {
-    if (!removeSet.has(i)) keepIndices.push(i - 1);
+  await assertValidPdfFile(file);
+  const bytes = await file.arrayBuffer();
+  if (canUsePdfWorker()) {
+    const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+      'deletePages',
+      { bytes, fileName: file.name, pagesToDelete },
+      { transfer: [bytes], onProgress: (p) => onProgress?.(p), signal }
+    );
+    return binaryOpToPdfResult(res);
   }
-  if (keepIndices.length === 0) {
-    throw new PdfToolError('Cannot delete every page in the document.', 'validation');
-  }
-  const out = await PDFDocument.create();
-  const copied = await out.copyPages(src, keepIndices);
-  for (const p of copied) out.addPage(p);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const bytes = await out.save({ useObjectStreams: true });
-  onProgress?.(100);
-  const stem = sanitizeFilenameStem(file.name, 'document');
-  return makeResult(bytes, `${stem}-trimmed.pdf`, 'application/pdf', t0, {
-    pageCount: keepIndices.length,
-    summary: `Removed ${total - keepIndices.length} page(s); ${keepIndices.length} remaining`,
-  });
+  const res = await deletePagesBufferOp(bytes, file.name, pagesToDelete, (p) => onProgress?.(p));
+  return binaryOpToPdfResult(res);
 }
 
 export async function reorderPdfPages(
@@ -452,35 +422,19 @@ export async function reorderPdfPages(
   onProgress?: (pct: number) => void,
   signal?: AbortSignal
 ): Promise<PdfProcessResult> {
-  const t0 = performance.now();
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const src = await loadPdfLibStrict(file);
-  const total = src.getPageCount();
-  const valid = newOrderOneBased.filter((p) => p >= 1 && p <= total);
-  if (valid.length === 0) {
-    throw new PdfToolError('Page order cannot be empty.', 'validation');
+  await assertValidPdfFile(file);
+  const bytes = await file.arrayBuffer();
+  if (canUsePdfWorker()) {
+    const res = await getPdfWorkerClient().call<Record<string, unknown>, PdfBinaryOpResult>(
+      'reorderPages',
+      { bytes, fileName: file.name, newOrderOneBased, rotationsByIndex },
+      { transfer: [bytes], onProgress: (p) => onProgress?.(p), signal }
+    );
+    return binaryOpToPdfResult(res);
   }
-  const out = await PDFDocument.create();
-  const copied = await out.copyPages(
-    src,
-    valid.map((p) => p - 1)
-  );
-  copied.forEach((p, idx) => {
-    const delta = rotationsByIndex[idx] || 0;
-    if (delta !== 0) {
-      const cur = p.getRotation().angle || 0;
-      p.setRotation(degrees((cur + delta + 360) % 360));
-    }
-    out.addPage(p);
-  });
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const bytes = await out.save({ useObjectStreams: true });
-  onProgress?.(100);
-  const stem = sanitizeFilenameStem(file.name, 'document');
-  return makeResult(bytes, `${stem}-reordered.pdf`, 'application/pdf', t0, {
-    pageCount: valid.length,
-    summary: `Saved ${valid.length} reordered pages`,
-  });
+  const res = await reorderPagesBufferOp(bytes, file.name, newOrderOneBased, rotationsByIndex, (p) => onProgress?.(p));
+  return binaryOpToPdfResult(res);
 }
 
 export async function rotatePdfPages(
@@ -1908,13 +1862,7 @@ export async function compressPdfSmart(
         );
 
     pageCount = structRes.pageCount;
-    const saved = new Uint8Array(structRes.savedBytes);
-    onProgress?.(88, 'Running final QPDF stream polish…');
-    try {
-      candidateBytes = await compressLosslessWithQpdf(saved);
-    } catch {
-      candidateBytes = saved;
-    }
+    candidateBytes = new Uint8Array(structRes.savedBytes);
     onProgress?.(98, 'Finalizing compressed PDF…');
   } else {
     const pdf = await loadPdfJsDocument(rawBytes);
@@ -1922,31 +1870,44 @@ export async function compressPdfSmart(
     const out = await PDFDocument.create();
     const renderScale = Math.max(0.75, Math.min(3.1, options.targetDpi / 72));
     try {
-      for (let i = 1; i <= pdf.numPages; i += 1) {
+      const BATCH = 2;
+      for (let start = 1; start <= pdf.numPages; start += BATCH) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        const page = await pdf.getPage(i);
-        const vp = page.getViewport({ scale: 1 });
-        page.cleanup();
-        const blob =
-          options.mode === 'grayscale'
-            ? await renderPageToGrayscaleJpegBlob(
-                pdf,
-                i,
-                renderScale,
-                options.quality,
-                Boolean(options.invertColors)
-              )
-            : (
-                await renderPdfPageToBlob(pdf, i, {
-                  scale: renderScale,
-                  format: 'jpeg',
-                  quality: options.quality,
-                })
-              ).blob;
-        const img = await out.embedJpg(await blob.arrayBuffer());
-        const p = out.addPage([vp.width, vp.height]);
-        p.drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height });
-        onProgress?.(Math.round((i / pdf.numPages) * 90), `Compressing page ${i} of ${pdf.numPages}…`);
+        const pageNums = Array.from(
+          { length: Math.min(BATCH, pdf.numPages - start + 1) },
+          (_, k) => start + k
+        );
+        const renderedBatch = await Promise.all(
+          pageNums.map(async (pageNo) => {
+            const page = await pdf.getPage(pageNo);
+            const vp = page.getViewport({ scale: 1 });
+            page.cleanup();
+            const blob =
+              options.mode === 'grayscale'
+                ? await renderPageToGrayscaleJpegBlob(
+                    pdf,
+                    pageNo,
+                    renderScale,
+                    options.quality,
+                    Boolean(options.invertColors)
+                  )
+                : (
+                    await renderPdfPageToBlob(pdf, pageNo, {
+                      scale: renderScale,
+                      format: 'jpeg',
+                      quality: options.quality,
+                    })
+                  ).blob;
+            return { vp, bytes: await blob.arrayBuffer() };
+          })
+        );
+        for (const item of renderedBatch) {
+          const img = await out.embedJpg(item.bytes);
+          const p = out.addPage([item.vp.width, item.vp.height]);
+          p.drawImage(img, { x: 0, y: 0, width: item.vp.width, height: item.vp.height });
+        }
+        const done = Math.min(pdf.numPages, start + BATCH - 1);
+        onProgress?.(Math.round((done / pdf.numPages) * 90), `Compressing page ${done} of ${pdf.numPages}…`);
       }
       onProgress?.(94, 'Writing compressed PDF…');
       candidateBytes = await out.save({ useObjectStreams: true });

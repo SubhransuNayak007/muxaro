@@ -25,6 +25,7 @@ export * from './v3/event-stream';
 export * from './v3/tool-dispatcher';
 export * from './v3/unified-executor';
 export * from './v3/agent-harness';
+export * from './v3/langgraph-agent';
 export * from './v3/agent-loop';
 export * from './v3/webgpu-runtime';
 export * from './v3/mcp-client';

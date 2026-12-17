@@ -1,4 +1,5 @@
 import type { AudioSilenceRegion } from '@/lib/audio/audio-engine';
+import { TRANSITION_OPTIONS } from './studio-effects-and-ai.ts';
 import type {
   AspectFitMode,
   AspectGuide,
@@ -641,6 +642,7 @@ export interface FfmpegGraphInputSpec {
   muteAudio: boolean;
   audioGain: number;
   cleanAudio: boolean;
+  duckBgmUnderVoice?: boolean;
   eqPreset?: AudioEqPreset;
   audioLayers: AudioTrackLayer[];
   pipLayer: PipOverlayLayer | null;
@@ -812,30 +814,82 @@ export function buildVideoStudioFfmpegArgs(spec: FfmpegGraphInputSpec): {
   else if (spec.color.preset === 'cinema') presetFilter = ',eq=contrast=1.16:brightness=-0.02:saturation=0.92';
   else if (spec.color.preset === 'crisp') presetFilter = ',unsharp=5:5:0.8:5:5:0.0';
 
+  let lutFilter = '';
+  if (spec.color.lutPreset === 'teal-orange') {
+    lutFilter = ',colorbalance=rs=-0.06:gs=0.02:bs=0.14:rh=0.14:gh=0.04:bh=-0.12,eq=contrast=1.12:saturation=1.18';
+  } else if (spec.color.lutPreset === 'kodachrome') {
+    lutFilter = ',colorbalance=rs=0.09:gs=0.02:bs=-0.07,eq=contrast=1.16:saturation=1.14';
+  } else if (spec.color.lutPreset === 'fuji-velvia') {
+    lutFilter = ',eq=contrast=1.10:saturation=1.34:brightness=0.02';
+  } else if (spec.color.lutPreset === 'cyberpunk') {
+    lutFilter = ',colorbalance=rs=0.10:gs=-0.08:bs=0.18,eq=contrast=1.20:saturation=1.38';
+  } else if (spec.color.lutPreset === 'editorial') {
+    lutFilter = ',eq=contrast=1.05:saturation=0.95:brightness=0.02';
+  } else if (spec.color.lutPreset === 'bleach-bypass') {
+    lutFilter = ',eq=contrast=1.38:saturation=0.45:brightness=-0.03';
+  } else if (spec.color.lutPreset === 'film-fade') {
+    lutFilter = ',eq=contrast=0.88:saturation=0.90:brightness=0.05,colorbalance=rs=0.06:bs=-0.05';
+  } else if (spec.color.lutPreset === 'warm-daylight') {
+    lutFilter = ',eq=contrast=1.08:saturation=1.14:brightness=0.04,colorbalance=rs=0.05:bs=-0.05';
+  } else if (spec.color.lutPreset === 'night-lift') {
+    lutFilter = ',eq=brightness=0.12:contrast=1.06:saturation=1.06';
+  }
+
+  const effBrightness = Number(spec.color.brightness || 0) + Number(spec.color.shadows || 0) * 0.12 + Number(spec.color.highlights || 0) * 0.08;
+  const effContrast = Number(spec.color.contrast || 1) + (Number(spec.color.highlights || 0) - Number(spec.color.shadows || 0)) * 0.1;
+  const effSat = Number(spec.color.saturation ?? 1);
   const hasCustomEq =
-    Math.abs(spec.color.brightness) > 0.01 ||
-    Math.abs(spec.color.contrast - 1) > 0.02 ||
-    Math.abs(spec.color.saturation - 1) > 0.02;
+    Math.abs(effBrightness) > 0.01 ||
+    Math.abs(effContrast - 1) > 0.02 ||
+    Math.abs(effSat - 1) > 0.02;
   const customEqFilter = hasCustomEq
-    ? `,eq=brightness=${spec.color.brightness.toFixed(2)}:contrast=${spec.color.contrast.toFixed(2)}:saturation=${spec.color.saturation.toFixed(2)}`
+    ? `,eq=brightness=${Math.max(-0.5, Math.min(0.5, effBrightness)).toFixed(2)}:contrast=${Math.max(0.5, Math.min(2, effContrast)).toFixed(2)}:saturation=${Math.max(0, Math.min(2.2, effSat)).toFixed(2)}`
     : '';
+
+  const tempShift = Number(spec.color.temperature || 0);
+  const tintShift = Number(spec.color.tint || 0);
+  const balanceFilter =
+    Math.abs(tempShift) > 0.02 || Math.abs(tintShift) > 0.02
+      ? `,colorbalance=rs=${(tempShift * 0.18).toFixed(2)}:bs=${(-tempShift * 0.18).toFixed(2)}:gs=${(-tintShift * 0.14).toFixed(2)}`
+      : '';
+
+  const fxStyle = spec.color.fxStyle || 'none';
+  const fxInt = Math.max(0.1, Math.min(1, Number(spec.color.fxIntensity ?? 0.65)));
+  const vigLevel = Math.max(
+    Number(spec.color.vignette || 0),
+    fxStyle === 'vignette' || fxStyle === 'cinematic-depth' ? fxInt : 0
+  );
+  const vignetteFilter = vigLevel > 0.03 ? `,vignette=PI/${Math.max(2.6, 5.2 - vigLevel * 2.2).toFixed(2)}` : '';
+
+  const grainLevel = Math.max(Number(spec.color.grain || 0), fxStyle === 'film-grain' ? fxInt * 0.55 : 0);
+  const grainFilter = grainLevel > 0.03 ? `,noise=alls=${Math.round(4 + grainLevel * 22)}:allf=t+u` : '';
+
+  const sharpAmt = Number(spec.color.sharpness || 0);
+  const sharpFilter = sharpAmt > 0.05 ? `,unsharp=5:5:${Math.min(2, sharpAmt).toFixed(2)}:5:5:0` : '';
+
+  let fxFilter = '';
+  if (fxStyle === 'chromatic-rgb') fxFilter = `,chromashift=cbh=${Math.max(2, Math.round(fxInt * 8))}:crh=-${Math.max(2, Math.round(fxInt * 8))}`;
+  else if (fxStyle === 'bloom') fxFilter = `,gblur=sigma=${(0.4 + fxInt * 0.6).toFixed(2)}`;
+  else if (fxStyle === 'ink-bleed') fxFilter = `,eq=contrast=${(1.25 + fxInt * 0.35).toFixed(2)}:saturation=${(1 - fxInt * 0.4).toFixed(2)}`;
+  else if (fxStyle === 'pixelate') fxFilter = `,scale=iw/${Math.max(6, Math.round(8 + fxInt * 18))}:ih/${Math.max(6, Math.round(8 + fxInt * 18))}:flags=neighbor,scale=iw*${Math.max(6, Math.round(8 + fxInt * 18))}:ih*${Math.max(6, Math.round(8 + fxInt * 18))}:flags=neighbor`;
+  else if (fxStyle === 'vhs-tape') fxFilter = `,chromashift=cbh=3:crh=-3,eq=contrast=1.08:saturation=0.92`;
 
   const chromaFilter = spec.chromaKey.enabled
     ? `,colorkey=${spec.chromaKey.hexColor.replace('#', '0x')}:${spec.chromaKey.similarity.toFixed(2)}:${spec.chromaKey.blend.toFixed(2)}`
     : '';
 
-  const motionFilterFor = (motion?: ClipMotionPreset): string => {
-    if (!motion || motion === 'none') return '';
-    if (motion === 'ken-burns-in') {
+  const motionFilterFor = (motion?: ClipMotionPreset, quick?: string): string => {
+    const m = !motion || motion === 'none' ? (quick === 'push' ? 'ken-burns-in' : quick === 'smooth-zoom' ? 'ken-burns-in' : 'none') : motion;
+    if (m === 'ken-burns-in') {
       return ",zoompan=z='min(zoom+0.0015,1.25)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720";
     }
-    if (motion === 'ken-burns-out') {
+    if (m === 'ken-burns-out') {
       return ",zoompan=z='if(lte(zoom,1.0),1.22,max(1.0,zoom-0.0015))':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720";
     }
-    if (motion === 'pan-left') {
+    if (m === 'pan-left') {
       return ",zoompan=z='1.12':d=1:x='max(0,(iw-iw/zoom)*(1-on/120))':y='ih/2-(ih/zoom/2)':s=1280x720";
     }
-    if (motion === 'pan-right') {
+    if (m === 'pan-right') {
       return ",zoompan=z='1.12':d=1:x='min(iw-iw/zoom,(iw-iw/zoom)*(on/120))':y='ih/2-(ih/zoom/2)':s=1280x720";
     }
     return '';
@@ -853,6 +907,7 @@ export function buildVideoStudioFfmpegArgs(spec: FfmpegGraphInputSpec): {
   };
 
   const concatInputs: string[] = [];
+  const clipDurations: number[] = [];
   let totalOutputDurationSec = 0;
   const anySourceHasAudio = kept.some((c) => spec.sources[sourceIndexById.get(c.sourceId) ?? 0]?.hasAudio);
   const hasFinalAudio =
@@ -863,16 +918,17 @@ export function buildVideoStudioFfmpegArgs(spec: FfmpegGraphInputSpec): {
     const srcObj = spec.sources[srcIdx];
     const clipSpeed = Math.max(0.25, Math.min(4, c.speed ?? spec.playbackSpeed));
     const clipDur = Math.max(0.1, (c.endSec - c.startSec) / clipSpeed);
+    clipDurations.push(clipDur);
     totalOutputDurationSec += clipDur;
 
     const ptsExpr = clipSpeed !== 1 ? `/(${clipSpeed.toFixed(3)})` : '';
     const revV = spec.reverseClip ? ',reverse' : '';
     const fpsFilter = spec.fps > 0 ? `,fps=${spec.fps}` : '';
-    const clipMotion = motionFilterFor(c.motion);
+    const clipMotion = motionFilterFor(c.motion, c.animation?.quickStyle);
 
     if (spec.exportFormat !== 'mp3') {
       filters.push(
-        `[${srcIdx}:v]trim=start=${c.startSec}:end=${c.endSec},setpts=(PTS-STARTPTS)${ptsExpr}${freeCropFilter}${rotFilter}${flipFilter}${aspectFilter}${normalizeScale}${clipMotion}${presetFilter}${customEqFilter}${chromaFilter}${revV}${fpsFilter},setsar=1[v${idx}]`
+        `[${srcIdx}:v]trim=start=${c.startSec}:end=${c.endSec},setpts=(PTS-STARTPTS)${ptsExpr}${freeCropFilter}${rotFilter}${flipFilter}${aspectFilter}${normalizeScale}${clipMotion}${presetFilter}${lutFilter}${customEqFilter}${balanceFilter}${fxFilter}${vignetteFilter}${grainFilter}${sharpFilter}${chromaFilter}${revV}${fpsFilter},setsar=1[v${idx}]`
       );
     }
 
@@ -932,7 +988,36 @@ export function buildVideoStudioFfmpegArgs(spec: FfmpegGraphInputSpec): {
   let curVTag = '[vconcat]';
   let curATag = '[aconcat]';
 
-  if (hasFinalAudio) {
+  const hasTransitions =
+    kept.length > 1 &&
+    kept.slice(0, -1).some((c) => c.transitionOut && c.transitionOut.type !== 'none');
+
+  if (hasTransitions) {
+    let runningOffset = clipDurations[0] || 0;
+    let prevV = '[v0]';
+    let prevA = '[a0]';
+    for (let i = 0; i < kept.length - 1; i += 1) {
+      const c = kept[i];
+      const nextDur = clipDurations[i + 1] || 1;
+      const transMeta = TRANSITION_OPTIONS.find((t) => t.id === c.transitionOut?.type);
+      const transDur =
+        c.transitionOut && c.transitionOut.type !== 'none'
+          ? Math.max(0.15, Math.min(c.transitionOut.durationSec || 0.4, Math.min(clipDurations[i] || 1, nextDur) * 0.45))
+          : 0.05;
+      const xfadeName = transMeta?.ffmpegXfade || 'fade';
+      const offset = Math.max(0.05, runningOffset - transDur);
+      const outV = i === kept.length - 2 ? curVTag : `[vxf_${i}]`;
+      filters.push(`${prevV}[v${i + 1}]xfade=transition=${xfadeName}:duration=${transDur.toFixed(2)}:offset=${offset.toFixed(2)}${outV}`);
+      prevV = outV;
+      if (hasFinalAudio) {
+        const outA = i === kept.length - 2 ? curATag : `[axf_${i}]`;
+        filters.push(`${prevA}[a${i + 1}]acrossfade=d=${transDur.toFixed(2)}${outA}`);
+        prevA = outA;
+      }
+      runningOffset = offset + nextDur;
+    }
+    totalOutputDurationSec = Math.max(0.2, runningOffset);
+  } else if (hasFinalAudio) {
     filters.push(`${concatInputs.join('')}concat=n=${kept.length}:v=1:a=1${curVTag}${curATag}`);
   } else {
     filters.push(`${concatInputs.join('')}concat=n=${kept.length}:v=1:a=0${curVTag}`);
@@ -949,20 +1034,43 @@ export function buildVideoStudioFfmpegArgs(spec: FfmpegGraphInputSpec): {
     }
   }
 
-  // Mix external music/voiceover tracks
+  // Mix external music/voiceover tracks with HyperFrames Voiceover Carve + Sidechain Ducking
   if (hasFinalAudio && spec.audioLayers.length > 0) {
-    const mixInputs = [curATag];
-    audioLayerIndices.forEach((aIdx, i) => {
-      const layer = spec.audioLayers[i];
-      const delayMs = Math.max(0, Math.round((layer.startOffsetSec || 0) * 1000));
-      const delayFilter = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : '';
-      filters.push(
-        `[${aIdx}:a]atrim=start=0:end=${totalOutputDurationSec.toFixed(2)},asetpts=PTS-STARTPTS${delayFilter},volume=${layer.volume.toFixed(2)}[mus_${i}]`
-      );
-      mixInputs.push(`[mus_${i}]`);
-    });
-    filters.push(`${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=2[amixed]`);
-    curATag = '[amixed]';
+    const canDuck = Boolean(spec.duckBgmUnderVoice && anySourceHasAudio);
+    if (canDuck) {
+      filters.push(`${curATag}asplit=2[avoice][asc]`);
+      const mixInputs = ['[avoice]'];
+      audioLayerIndices.forEach((aIdx, i) => {
+        const layer = spec.audioLayers[i];
+        const delayMs = Math.max(0, Math.round((layer.startOffsetSec || 0) * 1000));
+        const delayFilter = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : '';
+        // Speech presence carve (dips 1.6kHz & 3kHz voice bands on BGM) + sidechain duck
+        filters.push(
+          `[${aIdx}:a]atrim=start=0:end=${totalOutputDurationSec.toFixed(2)},asetpts=PTS-STARTPTS${delayFilter},volume=${layer.volume.toFixed(2)},equalizer=f=1600:width_type=h:width=900:g=-3.5,equalizer=f=3000:width_type=h:width=1400:g=-3.0[mus_raw_${i}]`
+        );
+        if (i === 0) {
+          filters.push(`[mus_raw_0][asc]sidechaincompress=threshold=0.03:ratio=5:attack=25:release=320[mus_0]`);
+          mixInputs.push('[mus_0]');
+        } else {
+          mixInputs.push(`[mus_raw_${i}]`);
+        }
+      });
+      filters.push(`${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=2[amixed]`);
+      curATag = '[amixed]';
+    } else {
+      const mixInputs = [curATag];
+      audioLayerIndices.forEach((aIdx, i) => {
+        const layer = spec.audioLayers[i];
+        const delayMs = Math.max(0, Math.round((layer.startOffsetSec || 0) * 1000));
+        const delayFilter = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : '';
+        filters.push(
+          `[${aIdx}:a]atrim=start=0:end=${totalOutputDurationSec.toFixed(2)},asetpts=PTS-STARTPTS${delayFilter},volume=${layer.volume.toFixed(2)}[mus_${i}]`
+        );
+        mixInputs.push(`[mus_${i}]`);
+      });
+      filters.push(`${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=2[amixed]`);
+      curATag = '[amixed]';
+    }
   }
 
   const eqChain = eqFilterFor(spec.eqPreset);

@@ -33,7 +33,6 @@
     "*://*.vimeo.com/*",
     "*://*.vimeocdn.com/*",
     "*://muxaro.vercel.app/*",
-    "*://*.vercel.app/*",
     "*://muxaro.app/*",
     "*://*.muxaro.app/*",
     "http://localhost/*",
@@ -59,7 +58,6 @@
     {
       "matches": [
         "*://muxaro.vercel.app/*",
-        "*://*.vercel.app/*",
         "*://muxaro.app/*",
         "*://*.muxaro.app/*",
         "http://localhost/*",
@@ -96,7 +94,6 @@
       ],
       "matches": [
         "*://muxaro.vercel.app/*",
-        "*://*.vercel.app/*",
         "*://muxaro.app/*",
         "*://*.muxaro.app/*",
         "http://localhost/*",

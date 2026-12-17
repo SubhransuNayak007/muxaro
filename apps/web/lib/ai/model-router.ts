@@ -1,7 +1,13 @@
 import { getRuntimePlatform, isDesktopApp, isCapacitorApp } from '@/lib/native-bridge';
 import { maskPromptWithPiiMap, unmaskResponseWithPiiMap } from './pii-detector';
 import { buildGroundedSystemAndUserPrompt } from './prompt-guard';
-import { buildTier0ExtractiveAnswer, isBroadDocumentRequest, queryRagSpace, queryRagSpaceHybrid } from './local-rag';
+import {
+  buildTier0ExtractiveAnswer,
+  isBroadDocumentRequest,
+  queryRagSpace,
+  queryRagSpaceHybrid,
+  workspaceRagCache,
+} from './local-rag';
 import {
   PROVIDER_DEFAULT_MODELS,
   loadAiV3Settings,
@@ -260,6 +266,32 @@ async function probeLoopbackLocalEngines(force = false): Promise<{
       ollama: { reachable: false, url: 'http://127.0.0.1:11434', models: [], latencyMs: 0 },
       lmStudio: { reachable: false, url: 'http://127.0.0.1:1234', models: [], latencyMs: 0 },
     };
+  }
+
+  // On localhost web dev, probe via Node server route so stopped daemons never spam ERR_CONNECTION_REFUSED in browser console
+  if (
+    typeof window !== 'undefined' &&
+    !isDesktopApp() &&
+    !isCapacitorApp() &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ) {
+    try {
+      const origin = resolveAiHttpOrigin();
+      const srv = await fetch(`${origin}/api/v1/ai/local-probe`, { cache: 'no-store' });
+      if (srv.ok) {
+        const data: any = await srv.json().catch(() => null);
+        if (data?.ok && data.ollama && data.lmStudio) {
+          if (!data.ollama.reachable && !data.lmStudio.reachable) {
+            loopbackNegativeUntil = Date.now() + 60_000;
+          } else {
+            loopbackNegativeUntil = 0;
+          }
+          return { ollama: data.ollama, lmStudio: data.lmStudio };
+        }
+      }
+    } catch {
+      // Fall through cleanly
+    }
   }
 
   const [ollRes, lmRes] = await Promise.all([
@@ -1027,6 +1059,8 @@ export async function executeUnifiedModelTurn(params: {
   messages: NormalizedChatMessage[];
   tools: ChatToolDef[];
   maskPii?: boolean;
+  jsonMode?: boolean;
+  responseSchema?: Record<string, unknown>;
   onToken?: (partial: string) => void;
   onWebGpuProgress?: (pct: number, text: string) => void;
   signal?: AbortSignal;
@@ -1134,9 +1168,32 @@ export async function executeUnifiedModelTurn(params: {
   if (localBase && (params.mode !== 'byok-cloud' || isDesktopApp())) {
     const lastUser = [...preparedMessages].reverse().find((m) => m.role === 'user')?.content || '';
     const isLanRemote = localBase === savedLanUrl && !isDesktopApp();
+    const isNativeLlmPort = /:(?:11434|1234|8080)(?:$|\/)/.test(localBase);
 
-    if (isLanRemote && !isCapacitorApp()) {
-      const probedKind = await probeLocalAiEndpoint(localBase, settings.lanMeshPin).catch(() => null);
+    if ((isLanRemote || isNativeLlmPort) && !isCapacitorApp()) {
+      const isLoopbackTarget = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/i.test(localBase);
+      let probedKind: Awaited<ReturnType<typeof probeLocalAiEndpoint>> | null = null;
+      if (isLoopbackTarget) {
+        const lp = await probeLoopbackLocalEngines().catch(() => null);
+        if (lp?.ollama.reachable) {
+          probedKind = {
+            kind: 'ollama',
+            reachable: true,
+            models: lp.ollama.models,
+            latencyMs: lp.ollama.latencyMs,
+          };
+        } else if (lp?.lmStudio.reachable) {
+          probedKind = {
+            kind: 'lm-studio',
+            reachable: true,
+            models: lp.lmStudio.models,
+            latencyMs: lp.lmStudio.latencyMs,
+          };
+        }
+      } else {
+        probedKind = await probeLocalAiEndpoint(localBase, settings.lanMeshPin).catch(() => null);
+      }
+
       if (probedKind?.reachable && probedKind.kind === 'ollama') {
         const chosenModel = params.modelName || settings.localModelName || probedKind.models[0];
         if (!chosenModel) throw new Error('Ollama is reachable, but no models are pulled yet.');
@@ -1164,6 +1221,11 @@ export async function executeUnifiedModelTurn(params: {
           onToken: params.onToken,
           signal: params.signal,
         });
+      }
+      if (isNativeLlmPort) {
+        throw new Error(
+          `No local AI server reachable at ${localBase}. Start Ollama/LM Studio or switch to Local AI model.`
+        );
       }
     }
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1295,6 +1357,8 @@ export async function executeUnifiedModelTurn(params: {
           messages: preparedMessages,
           tools: params.tools,
           maxTokens,
+          ...(params.jsonMode ? { jsonMode: true } : {}),
+          ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
         }),
       });
     } catch {
@@ -1331,6 +1395,8 @@ export async function executeUnifiedModelTurn(params: {
           messages: preparedMessages,
           tools: params.tools,
           maxTokens,
+          ...(params.jsonMode ? { jsonMode: true } : {}),
+          ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
         },
         apiKey: byok.apiKey,
         signal: params.signal,
@@ -1387,8 +1453,8 @@ export async function executeUnifiedModelTurn(params: {
     }
   }
 
-  // 3. Browser WebGPU Local SLM (`@mlc-ai/web-llm`)
-  if (settings.runtimePreference === 'webgpu-local' || params.mode === 'local-slm') {
+  // 3. Browser WebGPU Local SLM (`@mlc-ai/web-llm`) — opt-in only to prevent high-VRAM browser crashes
+  if (settings.runtimePreference === 'webgpu-local') {
     const gpuAvail = await probeWebGpuAvailability();
     if (gpuAvail.supported) {
       return await runWebGpuChatTurn({
@@ -1423,8 +1489,22 @@ export async function runGroundedRagAnswer(params: {
   citations: CitationRef[];
   usedEngineLabel: string;
   piiMaskedCount: number;
+  cacheHit?: boolean;
 }> {
   const { index, question, mode, modelName } = params;
+  const cacheFingerprint = index.fingerprint || index.spaceId;
+  const cacheKey = `${mode}:${modelName || 'default'}:${question}`;
+  const cached = workspaceRagCache.get(cacheFingerprint, cacheKey);
+  if (cached) {
+    return {
+      answer: cached.answer,
+      citations: cached.citations,
+      usedEngineLabel: `${cached.engineLabel} (cached)`,
+      piiMaskedCount: 0,
+      cacheHit: true,
+    };
+  }
+
   const isBroadAnalysis = isBroadDocumentRequest(question);
   // Broad asks need representative document passages, not lexical matches for
   // words such as "analyze" or "PDF" that may never appear in the file.
@@ -1435,10 +1515,24 @@ export async function runGroundedRagAnswer(params: {
     : question;
 
   if (mode === 'tier0-offline' || !citations.length) {
-    const out = buildTier0ExtractiveAnswer(index, groundedQuestion, citations);
+    const { buildStructuredDocumentReport } = await import('./v3/structured-langgraph.ts');
+    const structured = buildStructuredDocumentReport({
+      index,
+      question: groundedQuestion,
+      citations,
+    });
+    if (!structured.insufficientEvidence) {
+      workspaceRagCache.set(cacheFingerprint, cacheKey, {
+        answer: structured.markdown,
+        citations: structured.citations,
+        engineLabel: 'LangGraph Structured AI (0 MB VRAM)',
+        createdAt: Date.now(),
+      });
+    }
     return {
-      ...out,
-      usedEngineLabel: 'Tier-0 Offline Engine (0ms)',
+      answer: structured.markdown,
+      citations: structured.citations,
+      usedEngineLabel: 'LangGraph Structured AI (0 MB VRAM)',
       piiMaskedCount: 0,
     };
   }
@@ -1458,10 +1552,17 @@ export async function runGroundedRagAnswer(params: {
     });
     const finalText = res.text ? res.text.trim() : '';
     if (finalText) {
+      const usedEngineLabel = res.engineLabel || 'MUXARO AI';
+      workspaceRagCache.set(cacheFingerprint, cacheKey, {
+        answer: finalText,
+        citations,
+        engineLabel: usedEngineLabel,
+        createdAt: Date.now(),
+      });
       return {
         answer: finalText,
         citations,
-        usedEngineLabel: res.engineLabel || 'MUXARO AI',
+        usedEngineLabel,
         piiMaskedCount: piiCount,
       };
     }

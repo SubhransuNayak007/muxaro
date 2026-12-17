@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   Film,
+  KeyRound,
   Minimize2,
   Monitor,
   Redo2,
@@ -63,6 +64,15 @@ import {
   stripFillerPhrases,
   synthesizeRoyaltyFreeWav,
 } from '@/lib/video/video-studio-engine';
+import {
+  buildDeterministicDirectorPlan,
+  buildQuickMotionKeyframes,
+  buildVideoDirectorSystemPrompt,
+  computeLocalViralityAudit,
+  DEFAULT_CLIP_ANIMATION,
+  sanitizeAndNormalizeDirectorPlan,
+  type DirectorEditPlan,
+} from '@/lib/video/studio-effects-and-ai';
 import MagneticTimeline, { type TimelineToolMode } from './MagneticTimeline';
 import ProjectMediaBin from './ProjectMediaBin';
 import StudioRecorderModal from './StudioRecorderModal';
@@ -71,20 +81,24 @@ import VideoBottomToolbar from './VideoBottomToolbar';
 import VideoPreviewStage from './VideoPreviewStage';
 import VideoStudioPanelDeck from './VideoStudioPanelDeck';
 import type {
+  AiChatMessage,
   AspectFitMode,
   AspectGuide,
   AudioEqPreset,
   AudioTrackLayer,
   BrandKitConfig,
+  CalloutOverlay,
   CaptionPosition,
   CaptionStylePreset,
   ChromaKeyConfig,
+  ClipTransitionType,
   ColorAdjustments,
   CropMarginsPct,
   HardwareCodecCapability,
   MediaSourceAsset,
   MotionCardTemplate,
   PipOverlayLayer,
+  SpeedRampPreset,
   StickerBadgeKind,
   TimelineClip,
   TimelineTrack,
@@ -93,6 +107,7 @@ import type {
   VideoRenderResult,
   VideoResolutionTier,
   VideoToolPanel,
+  ViralityAuditResult,
   ViralHighlightCandidate,
 } from './types';
 
@@ -163,6 +178,7 @@ export default function VideoStudioShell() {
   // Studio Inspector Active Panel
   const [activePanel, setActivePanel] = useState<VideoToolPanel>('agent');
   const [recorderOpen, setRecorderOpen] = useState(false);
+  const [launchDragActive, setLaunchDragActive] = useState(false);
 
   // Transform, Crop, Speed & Ratio
   const [aspectGuide, setAspectGuide] = useState<AspectGuide>('original');
@@ -172,6 +188,7 @@ export default function VideoStudioShell() {
   const [flipH, setFlipH] = useState(false);
   const [flipV, setFlipV] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
+  const [speedRamp, setSpeedRamp] = useState<SpeedRampPreset>('none');
   const [reverseClip, setReverseClip] = useState(false);
   const [targetFps, setTargetFps] = useState<0 | 24 | 30 | 60>(0);
 
@@ -203,6 +220,7 @@ export default function VideoStudioShell() {
   const [muteAudio, setMuteAudio] = useState(false);
   const [audioGain, setAudioGain] = useState(1.0);
   const [cleanAudio, setCleanAudio] = useState(false);
+  const [duckBgmUnderVoice, setDuckBgmUnderVoice] = useState(true);
   const [eqPreset, setEqPreset] = useState<AudioEqPreset>('flat');
   const [motionCardBusy, setMotionCardBusy] = useState(false);
   const [hardwareCaps, setHardwareCaps] = useState<HardwareCodecCapability | null>(null);
@@ -222,7 +240,33 @@ export default function VideoStudioShell() {
   const [captionPosition, setCaptionPosition] = useState<CaptionPosition>('bottom');
 
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiMessages, setAiMessages] = useState<AiChatMessage[]>([]);
   const [aiLogs, setAiLogs] = useState<string[]>([]);
+  const [calloutOverlays, setCalloutOverlays] = useState<CalloutOverlay[]>([]);
+  const [viralityAudit, setViralityAudit] = useState<ViralityAuditResult | null>(null);
+  const [viralityBusy, setViralityBusy] = useState(false);
+  const [aiKeyGateOpen, setAiKeyGateOpen] = useState(false);
+  const [aiConnectionLabel, setAiConnectionLabel] = useState('Offline Smart AI');
+  const [aiSnapshotStack, setAiSnapshotStack] = useState<
+    Array<{
+      aspectGuide: AspectGuide;
+      aspectFitMode: AspectFitMode;
+      playbackSpeed: number;
+      color: ColorAdjustments;
+      showCaptions: boolean;
+      burnCaptionsOnExport: boolean;
+      captionStyle: CaptionStylePreset;
+      captionPosition: CaptionPosition;
+      overlayText: string;
+      stickerBadge: StickerBadgeKind;
+      progressBarEnabled: boolean;
+      visualizerEnabled: boolean;
+      cleanAudio: boolean;
+      eqPreset: AudioEqPreset;
+      clips: TimelineClip[];
+      callouts: CalloutOverlay[];
+    }>
+  >([]);
   const [viralHighlights, setViralHighlights] = useState<ViralHighlightCandidate[]>([]);
   const [viralBusy, setViralBusy] = useState(false);
   const [generatedScript, setGeneratedScript] = useState('');
@@ -652,48 +696,296 @@ export default function VideoStudioShell() {
     }
   };
 
+  const applyDirectorPlan = (plan: DirectorEditPlan): string[] => {
+    setAiSnapshotStack((prev) => [
+      ...prev.slice(-12),
+      {
+        aspectGuide,
+        aspectFitMode,
+        playbackSpeed,
+        color,
+        showCaptions,
+        burnCaptionsOnExport,
+        captionStyle,
+        captionPosition,
+        overlayText,
+        stickerBadge,
+        progressBarEnabled,
+        visualizerEnabled,
+        cleanAudio,
+        eqPreset,
+        clips,
+        callouts: calloutOverlays,
+      },
+    ]);
+
+    const actions: string[] = [];
+    if (plan.aspectGuide) {
+      setAspectGuide(plan.aspectGuide);
+      actions.push(`Aspect ${plan.aspectGuide}`);
+    }
+    if (plan.aspectFitMode) {
+      setAspectFitMode(plan.aspectFitMode);
+    }
+    if (plan.playbackSpeed) {
+      setPlaybackSpeed(plan.playbackSpeed);
+      actions.push(`Speed ${plan.playbackSpeed}x`);
+    }
+    if (plan.colorPreset || plan.lutPreset || plan.fxStyle || plan.vignette !== undefined || plan.grain !== undefined) {
+      setColor((c) => ({
+        ...c,
+        ...(plan.colorPreset ? { preset: plan.colorPreset } : {}),
+        ...(plan.lutPreset ? { lutPreset: plan.lutPreset, customLutName: undefined } : {}),
+        ...(plan.fxStyle ? { fxStyle: plan.fxStyle } : {}),
+        ...(plan.fxIntensity !== undefined ? { fxIntensity: plan.fxIntensity } : {}),
+        ...(plan.vignette !== undefined ? { vignette: plan.vignette } : {}),
+        ...(plan.grain !== undefined ? { grain: plan.grain } : {}),
+      }));
+      if (plan.lutPreset && plan.lutPreset !== 'none') actions.push(`LUT: ${plan.lutPreset}`);
+      else if (plan.colorPreset && plan.colorPreset !== 'none') actions.push(`Look: ${plan.colorPreset}`);
+      if (plan.fxStyle && plan.fxStyle !== 'none') actions.push(`FX: ${plan.fxStyle}`);
+    }
+    if (plan.captionStyle) {
+      setCaptionStyle(plan.captionStyle);
+      actions.push(`Captions: ${plan.captionStyle}`);
+    }
+    if (plan.captionPosition) setCaptionPosition(plan.captionPosition);
+    if (plan.burnCaptions !== undefined) {
+      setShowCaptions(plan.burnCaptions);
+      setBurnCaptionsOnExport(plan.burnCaptions);
+    }
+    if (plan.cleanAudio !== undefined) {
+      setCleanAudio(plan.cleanAudio);
+      if (plan.cleanAudio) actions.push('Clean Audio');
+    }
+    if (plan.duckBgm !== undefined) {
+      setDuckBgmUnderVoice(plan.duckBgm);
+      if (plan.duckBgm) actions.push('Duck BGM');
+    }
+    if (plan.speedRamp) {
+      setSpeedRamp(plan.speedRamp);
+      actions.push(`Ramp: ${plan.speedRamp}`);
+    }
+    if (plan.eqPreset) setEqPreset(plan.eqPreset);
+    if (plan.overlayText) {
+      setOverlayText(plan.overlayText);
+      actions.push('Banner Text');
+    }
+    if (plan.stickerBadge) setStickerBadge(plan.stickerBadge);
+    if (plan.progressBarEnabled !== undefined) setProgressBarEnabled(plan.progressBarEnabled);
+    if (plan.visualizerEnabled !== undefined) setVisualizerEnabled(plan.visualizerEnabled);
+    if (plan.callouts.length > 0) {
+      setCalloutOverlays(plan.callouts);
+      actions.push(`${plan.callouts.length} Callout${plan.callouts.length === 1 ? '' : 's'}`);
+    }
+
+    if (plan.quickMotion || plan.animationIn || plan.animationOut || plan.transitionOut) {
+      pushClipsWithUndo((prev) =>
+        prev.map((clip, idx) => {
+          const clipDur = getClipDurationSec(clip);
+          const cueTimes = transcriptLines
+            .filter((l) => !l.excluded && l.startSec >= (clip.timelineStartSec ?? 0))
+            .map((l) => Number((l.startSec - (clip.timelineStartSec ?? 0)).toFixed(2)));
+          const nextAnim = {
+            ...DEFAULT_CLIP_ANIMATION,
+            ...(clip.animation || {}),
+            ...(plan.quickMotion ? { quickStyle: plan.quickMotion } : {}),
+            ...(plan.animationIn ? { inId: plan.animationIn } : {}),
+            ...(plan.animationOut ? { outId: plan.animationOut } : {}),
+          };
+          const nextKeyframes = plan.quickMotion
+            ? buildQuickMotionKeyframes(plan.quickMotion, clipDur, cueTimes)
+            : clip.keyframes;
+          const nextTrans =
+            plan.transitionOut && idx < prev.length - 1
+              ? { type: plan.transitionOut, durationSec: clip.transitionOut?.durationSec || 0.45 }
+              : clip.transitionOut;
+          return {
+            ...clip,
+            animation: nextAnim,
+            keyframes: nextKeyframes,
+            transitionOut: nextTrans,
+          };
+        })
+      );
+      if (plan.quickMotion && plan.quickMotion !== 'none') actions.push(`Motion: ${plan.quickMotion}`);
+      if (plan.animationIn && plan.animationIn !== 'none') actions.push(`In: ${plan.animationIn}`);
+      if (plan.transitionOut && plan.transitionOut !== 'none') actions.push(`Trans: ${plan.transitionOut}`);
+    }
+
+    if (plan.runTranscribe) void handleSyncTranscript();
+    if (plan.runMagicCut) {
+      void handleMagicCut();
+      actions.push('Magic Cut');
+    }
+    return actions;
+  };
+
+  const handleUndoAiEdit = () => {
+    setAiSnapshotStack((prev) => {
+      if (!prev.length) return prev;
+      const snap = prev[prev.length - 1];
+      setAspectGuide(snap.aspectGuide);
+      setAspectFitMode(snap.aspectFitMode);
+      setPlaybackSpeed(snap.playbackSpeed);
+      setColor(snap.color);
+      setShowCaptions(snap.showCaptions);
+      setBurnCaptionsOnExport(snap.burnCaptionsOnExport);
+      setCaptionStyle(snap.captionStyle);
+      setCaptionPosition(snap.captionPosition);
+      setOverlayText(snap.overlayText);
+      setStickerBadge(snap.stickerBadge);
+      setProgressBarEnabled(snap.progressBarEnabled);
+      setVisualizerEnabled(snap.visualizerEnabled);
+      setCleanAudio(snap.cleanAudio);
+      setEqPreset(snap.eqPreset);
+      setClips(snap.clips);
+      setCalloutOverlays(snap.callouts);
+      return prev.slice(0, -1);
+    });
+  };
+
+  const handleRunViralityAudit = async () => {
+    setViralityBusy(true);
+    try {
+      const local = computeLocalViralityAudit({
+        durationSec: timelineTotalDuration,
+        clips: placedClips,
+        transcriptLines,
+        showCaptions,
+        aspectGuide,
+        cleanAudio,
+        progressBarEnabled,
+      });
+      setViralityAudit(local);
+
+      if (getSavedAiMode() !== 'tier0-offline') {
+        const snippet = transcriptLines
+          .filter((l) => !l.excluded && l.text.trim())
+          .slice(0, 8)
+          .map((l) => `[${l.startSec.toFixed(1)}s] ${l.text}`)
+          .join('\n');
+        const reply = await runStudioAiPrompt(
+          'Rate short-form retention briefly in 2 sharp bullet tips and return JSON {"verdict":"...","tips":["...","..."]} only.',
+          `Duration: ${timelineTotalDuration.toFixed(1)}s, Aspect: ${aspectGuide}, Captions: ${transcriptLines.length}\nTranscript:\n${snippet || 'Visual-only video'}`
+        ).catch(() => '');
+        const match = reply.match(/\{[\s\S]*\}/);
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[0]) as { verdict?: string; tips?: string[] };
+            setViralityAudit((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    verdict: parsed.verdict ? String(parsed.verdict).slice(0, 32) : prev.verdict,
+                    improvements: Array.isArray(parsed.tips) && parsed.tips.length ? parsed.tips.slice(0, 3) : prev.improvements,
+                  }
+                : prev
+            );
+          } catch {}
+        }
+      }
+    } finally {
+      setViralityBusy(false);
+    }
+  };
+
   const handleRunAiPrompt = async (prompt: string) => {
     setAiBusy(true);
     setErrorMsg(null);
+    const userMsg: AiChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: prompt,
+      timestamp: Date.now(),
+    };
+    setAiMessages((prev) => [...prev.slice(-14), userMsg]);
+
     try {
-      const parsedActions = parseAiEditPrompt(prompt);
-      if (parsedActions.length > 0) {
-        const applied: string[] = [];
-        for (const act of parsedActions) {
-          applied.push(act.summary);
-          if (act.type === 'set_aspect') setAspectGuide(act.value);
-          else if (act.type === 'set_speed') setPlaybackSpeed(act.value);
-          else if (act.type === 'set_mute') setMuteAudio(act.value);
-          else if (act.type === 'set_color_preset') setColor((c) => ({ ...c, preset: act.value }));
-          else if (act.type === 'set_fade') setColor((c) => ({ ...c, fadeSec: act.value }));
-          else if (act.type === 'set_progress_bar') setProgressBarEnabled(act.value);
-          else if (act.type === 'set_visualizer') setVisualizerEnabled(act.value);
-          else if (act.type === 'set_audio_clean') setCleanAudio(act.value);
-          else if (act.type === 'set_burn_captions') {
-            setShowCaptions(act.value);
-            setBurnCaptionsOnExport(act.value);
-          } else if (act.type === 'set_export_format') setExportFormat(act.value);
-          else if (act.type === 'set_overlay') setOverlayText(act.value);
-          else if (act.type === 'run_transcribe') void handleSyncTranscript();
-          else if (act.type === 'run_magic_cut') void handleMagicCut();
-          else if (act.type === 'run_viral_highlights') void handleScanViralHighlights();
+      const hasLiveAi = getSavedAiMode() !== 'tier0-offline';
+      let directorPlan: DirectorEditPlan | null = null;
+      let rawModelNote = '';
+
+      if (hasLiveAi) {
+        try {
+          const cuesContext = transcriptLines
+            .filter((l) => !l.excluded && l.text.trim())
+            .slice(0, 14)
+            .map((l) => `[${l.startSec.toFixed(1)}-${l.endSec.toFixed(1)}s] ${l.text}`)
+            .join('\n');
+          const replyText = await runStudioAiPrompt(
+            buildVideoDirectorSystemPrompt(timelineTotalDuration),
+            `User edit request: "${prompt}"\nCurrent state: clips=${keptClips.length}, aspect=${aspectGuide}, speed=${playbackSpeed}x\nTranscript:\n${cuesContext || 'No speech transcript yet.'}`
+          );
+          if (replyText) {
+            directorPlan = sanitizeAndNormalizeDirectorPlan(replyText, timelineTotalDuration);
+            if (!directorPlan) rawModelNote = replyText;
+          }
+        } catch {
+          // Graceful fallback to deterministic multi-pass engine below
         }
-        setAiLogs((l) => [...applied, ...l.slice(0, 6)]);
+      }
+
+      if (!directorPlan) {
+        const deterministic = buildDeterministicDirectorPlan(prompt, timelineTotalDuration);
+        const ruleActions = parseAiEditPrompt(prompt);
+        const appliedRules: string[] = [];
+
+        if (ruleActions.length > 0) {
+          for (const act of ruleActions) {
+            appliedRules.push(act.summary);
+            if (act.type === 'set_aspect') deterministic.aspectGuide = act.value;
+            else if (act.type === 'set_speed') deterministic.playbackSpeed = act.value;
+            else if (act.type === 'set_mute') setMuteAudio(act.value);
+            else if (act.type === 'set_color_preset') deterministic.colorPreset = act.value;
+            else if (act.type === 'set_fade') setColor((c) => ({ ...c, fadeSec: act.value }));
+            else if (act.type === 'set_progress_bar') deterministic.progressBarEnabled = act.value;
+            else if (act.type === 'set_visualizer') deterministic.visualizerEnabled = act.value;
+            else if (act.type === 'set_audio_clean') deterministic.cleanAudio = act.value;
+            else if (act.type === 'set_burn_captions') deterministic.burnCaptions = act.value;
+            else if (act.type === 'set_export_format') setExportFormat(act.value);
+            else if (act.type === 'set_overlay') deterministic.overlayText = act.value;
+            else if (act.type === 'run_transcribe') deterministic.runTranscribe = true;
+            else if (act.type === 'run_magic_cut') deterministic.runMagicCut = true;
+            else if (act.type === 'run_viral_highlights') void handleScanViralHighlights();
+          }
+        }
+
+        const dirApplied = applyDirectorPlan(deterministic);
+        const mergedBadges = Array.from(new Set([...dirApplied, ...appliedRules]));
+        const assistantText =
+          rawModelNote && !mergedBadges.length
+            ? rawModelNote.slice(0, 260)
+            : mergedBadges.length
+              ? deterministic.summary
+              : 'No direct parameter changed. Try "Crazy viral edit", "Teal & Orange LUT", "Glitch transition", or add an AI API key above.';
+
+        setAiMessages((prev) => [
+          ...prev.slice(-14),
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            text: assistantText,
+            appliedActions: mergedBadges,
+            timestamp: Date.now(),
+          },
+        ]);
+        if (mergedBadges.length) setAiLogs((l) => [...mergedBadges, ...l.slice(0, 6)]);
         return;
       }
 
-      const replyText = await runStudioAiPrompt(
-        'You are an expert video editor inside MUXARO Studio. Reply concisely with actionable editing steps or hooks.',
-        `For this video editing task: "${prompt}"`
-      );
-      if (replyText) {
-        setAiLogs((l) => [replyText.slice(0, 180), ...l.slice(0, 5)]);
-      }
-    } catch {
-      setAiLogs((l) => [
-        'Tip: Try keywords like "add subtitles and format for reels", "remove silence", "cinema look", or "speed 1.5x".',
-        ...l.slice(0, 5),
+      const appliedBadges = applyDirectorPlan(directorPlan);
+      setAiMessages((prev) => [
+        ...prev.slice(-14),
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: directorPlan!.summary,
+          appliedActions: appliedBadges,
+          timestamp: Date.now(),
+        },
       ]);
+      setAiLogs((l) => [directorPlan!.summary, ...l.slice(0, 6)]);
     } finally {
       setAiBusy(false);
     }
@@ -963,6 +1255,7 @@ export default function VideoStudioShell() {
         muteAudio,
         audioGain,
         cleanAudio,
+        duckBgmUnderVoice,
         eqPreset,
         audioLayers,
         pipLayer,
@@ -1039,9 +1332,25 @@ export default function VideoStudioShell() {
     onAddSourceFiles: (fl: FileList | File[], autoComp?: boolean) =>
       void ingestFiles(fl, sources.length === 0, Boolean(autoComp)),
     onAppendSourceToTimeline: (srcId: string) => handleDropSourceAsset(srcId, 'V1', currentTime),
+    currentTime,
     aiBusy,
+    aiMessages,
     aiLogs,
+    canUndoAi: aiSnapshotStack.length > 0,
+    onUndoAi: handleUndoAiEdit,
     onRunAiPrompt: (p: string) => void handleRunAiPrompt(p),
+    viralityAudit,
+    viralityBusy,
+    onRunViralityAudit: () => void handleRunViralityAudit(),
+    onAiConnectionChange: setAiConnectionLabel,
+    forceShowKeyGate: aiKeyGateOpen,
+    onCloseKeyGate: () => setAiKeyGateOpen(false),
+    onApplyTransitionToAllClips: (type: ClipTransitionType, durationSec: number) =>
+      pushClipsWithUndo((prev) =>
+        prev.map((c, idx) => (idx < prev.length - 1 ? { ...c, transitionOut: { type, durationSec } } : c))
+      ),
+    callouts: calloutOverlays,
+    onRemoveCallout: (id: string) => setCalloutOverlays((prev) => prev.filter((c) => c.id !== id)),
     silenceThresholdDb,
     onChangeSilenceThresholdDb: setSilenceThresholdDb,
     onRunMagicCut: () => void handleMagicCut(),
@@ -1086,6 +1395,8 @@ export default function VideoStudioShell() {
     onChangeAspectFitMode: setAspectFitMode,
     playbackSpeed,
     onChangePlaybackSpeed: setPlaybackSpeed,
+    speedRamp,
+    onChangeSpeedRamp: setSpeedRamp,
     reverseClip,
     onToggleReverseClip: () => setReverseClip((v) => !v),
     targetFps,
@@ -1129,6 +1440,8 @@ export default function VideoStudioShell() {
     onChangeAudioGain: setAudioGain,
     cleanAudio,
     onToggleCleanAudio: () => setCleanAudio((v) => !v),
+    duckBgmUnderVoice,
+    onToggleDuckBgm: () => setDuckBgmUnderVoice((v) => !v),
     eqPreset,
     onChangeEqPreset: setEqPreset,
     motionCardBusy,
@@ -1267,31 +1580,69 @@ export default function VideoStudioShell() {
               <span>Studio</span>
             </Link>
           }
-          center={<span className="text-xs font-semibold text-content">Premiere Multi-Track Video Studio</span>}
+          center={<span className="text-xs font-semibold text-content">Muxaro Video Studio</span>}
           right={
-            <button
-              type="button"
-              onClick={() => setRecorderOpen(true)}
-              className="px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-xs font-semibold text-content inline-flex items-center gap-1.5 hover:border-brand"
-            >
-              <Camera className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-              <span>Record</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePanel('agent');
+                  setAiKeyGateOpen(true);
+                }}
+                title={`Configure AI API Key (${aiConnectionLabel})`}
+                className="h-8 px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content inline-flex items-center gap-1 hover:border-brand"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                <span className="hidden md:inline truncate max-w-[125px]">{aiConnectionLabel}</span>
+                <span className="md:hidden">AI Key</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRecorderOpen(true)}
+                className="px-3 py-1.5 rounded-xl border border-line bg-surface-elevated text-xs font-semibold text-content inline-flex items-center gap-1.5 hover:border-brand"
+              >
+                <Camera className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                <span>Record</span>
+              </button>
+            </div>
           }
         />
 
         <div className="flex-1 flex items-center justify-center p-4 py-8 sm:p-8">
-          <div className="max-w-2xl w-full rounded-[28px] border border-line bg-surface p-6 sm:p-10 space-y-6 shadow-workbench">
+          <div
+            onDragOver={(e) => {
+              if (e.dataTransfer?.types?.includes('Files')) {
+                e.preventDefault();
+                setLaunchDragActive(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setLaunchDragActive(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setLaunchDragActive(false);
+              if (e.dataTransfer?.files?.length) {
+                void ingestFiles(e.dataTransfer.files, true);
+              }
+            }}
+            className={`muxaro-stage-enter max-w-2xl w-full rounded-[28px] border bg-surface p-6 sm:p-10 space-y-6 shadow-workbench transition-[border-color,box-shadow] duration-200 ${
+              launchDragActive ? 'border-brand ring-4 ring-brand/15' : 'border-line'
+            }`}
+          >
             <div className="w-12 h-12 rounded-2xl bg-brand/12 border border-brand/25 flex items-center justify-center">
               <Film className="w-6 h-6 text-brand" aria-hidden="true" />
             </div>
-            <div className="space-y-3 max-w-xl">
-              <p className="text-xs font-medium text-content-secondary">Watermark-free 1080p / 4K NLE workspace</p>
-              <h1 className="text-[clamp(1.9rem,4.5vw,3.1rem)] font-display font-medium leading-[1.06] tracking-[-0.03em] text-content text-balance">
-                Edit, subtitle, dub, and publish locally.
+            <div className="space-y-2.5 max-w-xl">
+              <p className="text-xs font-medium text-content-secondary">Watermark-free HD &amp; 4K studio</p>
+              <h1 className="text-3xl sm:text-[42px] font-serif font-normal leading-[1.08] tracking-[-0.025em] text-content text-balance">
+                Edit, subtitle, and export privately.
               </h1>
-              <p className="text-sm sm:text-base text-content-secondary leading-relaxed">
-                Drag-to-timeline multi-track NLE, Razor &amp; Magnetic Snap editing, AI Magic Cut, text-based script editing, webcam teleprompter + Speaker Coach, Chroma key, royalty-free audio, and private MP4 / GIF / WebM exports.
+              <p className="text-sm sm:text-[15px] text-content-secondary leading-relaxed">
+                Drop a clip or screen recording to trim on a clean timeline, cut silent pauses automatically, add crisp captions, and save directly to your device.
               </p>
             </div>
 
@@ -1307,10 +1658,10 @@ export default function VideoStudioShell() {
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-dashed border-line bg-surface-elevated/40 p-4 space-y-3">
+              <div className="rounded-2xl border border-dashed border-line hover:border-brand/50 bg-surface-elevated/40 p-4 space-y-3 transition-colors duration-200">
                 <div>
                   <p className="text-sm font-semibold text-content">Open Video or Photos</p>
-                  <p className="mt-0.5 text-xs text-content-secondary">MP4, WebM, MOV, MKV, or multi-clip</p>
+                  <p className="mt-0.5 text-xs text-content-secondary">Drop here or browse MP4, MOV, MKV</p>
                 </div>
                 <AdaptiveGlassButton
                   size="lg"
@@ -1324,10 +1675,10 @@ export default function VideoStudioShell() {
                 </AdaptiveGlassButton>
               </div>
 
-              <div className="rounded-2xl border border-line bg-surface-elevated/40 p-4 space-y-3">
+              <div className="rounded-2xl border border-line hover:border-line-hover bg-surface-elevated/40 p-4 space-y-3 transition-colors duration-200">
                 <div>
                   <p className="text-sm font-semibold text-content">Record Camera or Screen</p>
-                  <p className="mt-0.5 text-xs text-content-secondary">Built-in Teleprompter &amp; Speaker Coach</p>
+                  <p className="mt-0.5 text-xs text-content-secondary">Built-in teleprompter &amp; pacing coach</p>
                 </div>
                 <AdaptiveGlassButton
                   size="lg"
@@ -1369,6 +1720,17 @@ export default function VideoStudioShell() {
           onInsertPipLayer={(f) => panelDeckProps.onSetPipFile(f)}
           onInsertAudioLayer={(f) => panelDeckProps.onAddAudioFiles([f])}
         />
+
+        <BottomSheet
+          overlayId="video-ai-key-sheet"
+          open={aiKeyGateOpen}
+          onClose={() => setAiKeyGateOpen(false)}
+          title="Connect AI Studio API Key"
+        >
+          <div className="p-3">
+            <VideoStudioPanelDeck {...panelDeckProps} activePanel="agent" />
+          </div>
+        </BottomSheet>
       </div>
     );
   }
@@ -1436,11 +1798,43 @@ export default function VideoStudioShell() {
 
             <button
               type="button"
+              onClick={() => {
+                setActivePanel('agent');
+                setAiKeyGateOpen(true);
+              }}
+              title={`Configure AI API Key (${aiConnectionLabel})`}
+              className="h-8 px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content inline-flex items-center gap-1 hover:border-brand"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+              <span className="hidden md:inline whitespace-nowrap">{aiConnectionLabel}</span>
+              <span className="md:hidden">AI Key</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setRecorderOpen(true)}
               className="h-8 px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content inline-flex items-center gap-1 hover:border-brand"
             >
               <Camera className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
               <span className="hidden sm:inline">Record</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                setSources([]);
+                setClips([]);
+                setAudioLayers([]);
+                setTranscriptLines([]);
+                setCalloutOverlays([]);
+                setViralityAudit(null);
+                setErrorMsg(null);
+              }}
+              className="hidden sm:inline-flex h-8 px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-content-secondary hover:text-content items-center gap-1"
+              title="Clear workspace and start a blank project"
+            >
+              <span>New</span>
             </button>
 
             <AdaptiveGlassButton
@@ -1500,7 +1894,7 @@ export default function VideoStudioShell() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActivePanel(tab.id)}
-                  className={`py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  className={`py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     active
                       ? 'bg-brand/12 text-brand'
                       : 'text-content-secondary hover:text-content hover:bg-surface-elevated'
@@ -1537,6 +1931,9 @@ export default function VideoStudioShell() {
               playing={playing}
               currentTime={currentTime}
               durationSec={timelineTotalDuration}
+              clips={placedClips}
+              activeClip={activeMonitorClip}
+              callouts={calloutOverlays}
               aspectGuide={aspectGuide}
               aspectFitMode={aspectFitMode}
               cropMargins={cropMargins}
@@ -1557,6 +1954,7 @@ export default function VideoStudioShell() {
               pipLayer={pipLayer}
               brandKit={brandKit}
               playbackSpeed={playbackSpeed}
+              speedRamp={speedRamp}
               muteAudio={muteAudio}
               onToggleMute={() => setMuteAudio((m) => !m)}
               onTogglePlay={togglePlay}

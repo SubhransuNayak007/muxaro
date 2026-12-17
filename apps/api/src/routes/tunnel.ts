@@ -11,7 +11,12 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
-import { assertSafeMediaUrl, ssrfSafeFetch } from '@muxaro/shared';
+import {
+  assertSafeMediaUrl,
+  ssrfSafeFetch,
+  startSsrfStreamRelay,
+  startSsrfSafeProxyServer,
+} from '@muxaro/shared';
 import { sanitizeFilename } from '@vyro/security';
 import { egressPoolManager } from '../services/egress-pool.service.js';
 import { getYtDlpBaseArgs } from '../services/turboflow.service.js';
@@ -21,20 +26,13 @@ import { resolveCobaltStream } from './jobs.js';
 async function resolveVerifiedStreamUrl(rawUrl: string): Promise<string> {
   const initial = await assertSafeMediaUrl(rawUrl);
   const safeUrl = initial.canonicalUrl || rawUrl;
-  try {
-    const resp = await ssrfSafeFetch(safeUrl, {
-      method: 'HEAD',
-      timeoutMs: 4500,
-      maxRedirects: 4,
-    });
-    return resp.url || safeUrl;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '';
-    if (/SSRF|blocked|private|loopback|protocol|redirect/i.test(msg)) {
-      throw err;
-    }
-    return safeUrl;
-  }
+  const resp = await ssrfSafeFetch(safeUrl, {
+    method: 'HEAD',
+    timeoutMs: 4500,
+    maxRedirects: 4,
+  });
+  await resp.body?.cancel().catch(() => {});
+  return resp.url || safeUrl;
 }
 
 export interface TunnelTokenPayload {
@@ -375,25 +373,32 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
           });
         }
 
+        const buildHeaders = (inputUrl: string): Record<string, string> => ({
+          'User-Agent': resolveTunnelUserAgent(inputUrl),
+          ...(isTunnelYouTubeUrl(inputUrl)
+            ? { Referer: 'https://www.youtube.com/', Origin: 'https://www.youtube.com' }
+            : {}),
+        });
+        const relay = await startSsrfStreamRelay([
+          { url: verifiedVideoUrl, headers: buildHeaders(verifiedVideoUrl) },
+          { url: verifiedAudioUrl, headers: buildHeaders(verifiedAudioUrl) },
+        ]);
+
         const ffmpegBin = process.env.FFMPEG_PATH?.trim() || 'ffmpeg';
-        const buildInput = (inputUrl: string): string[] => [
+        const buildInput = (relayUrl: string): string[] => [
           '-reconnect', '1',
           '-reconnect_streamed', '1',
           '-reconnect_delay_max', '4',
-          '-user_agent', resolveTunnelUserAgent(inputUrl),
-          ...(isTunnelYouTubeUrl(inputUrl)
-            ? ['-headers', 'Referer: https://www.youtube.com/\r\nOrigin: https://www.youtube.com\r\n']
-            : []),
-          '-i', inputUrl,
+          '-i', relayUrl,
         ];
         const needsAac = payload.ext === 'mp4' && isTunnelWebmOrOpusAudio(verifiedAudioUrl);
         const args = [
           '-nostdin',
           '-hide_banner',
           '-loglevel', 'error',
-          '-protocol_whitelist', 'http,https,tcp,tls',
-          ...buildInput(verifiedVideoUrl),
-          ...buildInput(verifiedAudioUrl),
+          '-protocol_whitelist', 'http,tcp',
+          ...buildInput(relay.inputUrls[0]),
+          ...buildInput(relay.inputUrls[1]),
           '-map', '0:v:0',
           '-map', '1:a:0',
           '-shortest',
@@ -409,12 +414,23 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
 
         const child = spawn(ffmpegBin, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
         child.stderr?.resume();
+        const closeMuxRelay = () => {
+          void relay.close();
+        };
         const procTimer = setTimeout(() => {
           try { if (!child.killed) child.kill('SIGTERM'); } catch {}
         }, 15 * 60 * 1000);
-        child.once('close', () => clearTimeout(procTimer));
+        child.once('close', () => {
+          clearTimeout(procTimer);
+          closeMuxRelay();
+        });
+        child.once('error', () => {
+          clearTimeout(procTimer);
+          closeMuxRelay();
+        });
         request.raw.on('close', () => {
           clearTimeout(procTimer);
+          closeMuxRelay();
           try {
             if (!child.killed) child.kill('SIGTERM');
           } catch {}
@@ -429,10 +445,11 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
       // Mode 2: Pinned egress yt-dlp stdout pipe (preserves proxy + PO token + cookie tuple)
       if (payload.mode === 'ytdlp') {
         const profile = egressPoolManager.selectProfile({ preferredId: payload.egressProfileId });
+        const ssrfProxy = profile.proxyUrl ? null : await startSsrfSafeProxyServer();
         const baseArgs = getYtDlpBaseArgs({
           includeProgress: false,
           playerClient: profile.playerClients,
-          proxy: profile.proxyUrl,
+          proxy: profile.proxyUrl || ssrfProxy?.proxyUrl,
           poTokenBaseUrl: profile.bgutilUrl,
           poToken: profile.poToken,
           visitorData: profile.visitorData,
@@ -457,14 +474,21 @@ export const tunnelRoutes: FastifyPluginAsync = async (fastify) => {
         }, 15 * 60 * 1000);
         child.on('close', (code) => {
           clearTimeout(procTimer);
+          if (ssrfProxy) void ssrfProxy.close();
           if (code === 0) {
             egressPoolManager.markSuccess(profile.id);
           } else {
             egressPoolManager.releaseProfile(profile.id);
           }
         });
+        child.on('error', () => {
+          clearTimeout(procTimer);
+          if (ssrfProxy) void ssrfProxy.close();
+          egressPoolManager.releaseProfile(profile.id);
+        });
         request.raw.on('close', () => {
           clearTimeout(procTimer);
+          if (ssrfProxy) void ssrfProxy.close();
           egressPoolManager.releaseProfile(profile.id);
           try {
             if (!child.killed) child.kill('SIGTERM');

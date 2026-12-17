@@ -113,6 +113,7 @@ export default function VideoCompressorPage() {
             targetSizeMb,
             maxResolution,
             muteVideo: isAudioOnly ? false : muteVideo,
+            durationSec: probedMedia?.durationSec || estDurationSec,
           },
           onProgress,
           signal

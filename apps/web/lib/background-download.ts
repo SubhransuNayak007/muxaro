@@ -491,6 +491,108 @@ export function triggerMuxaroDirectDownload(streamUrl: string, filename?: string
   }
 }
 
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export interface DirectBridgeChunkResult {
+  status: number;
+  headers: Record<string, string>;
+  data: ArrayBuffer;
+}
+
+/**
+ * Fetches an arbitrary HTTP Range chunk on the user's residential IP via the active
+ * MUXARO Direct Extension (`MUXARO_FETCH_CHUNK`), bypassing datacenter IP blocks & CORS.
+ */
+export function fetchChunkViaDirectBridge(
+  targetUrl: string,
+  options: { range?: string; headers?: Record<string, string>; timeoutMs?: number } = {}
+): Promise<DirectBridgeChunkResult> {
+  if (typeof window === 'undefined' || !targetUrl || !isMuxaroDirectActive()) {
+    return Promise.reject(new Error('MUXARO Direct Extension is not active.'));
+  }
+
+  return new Promise((resolve, reject) => {
+    const requestId = generateSecureId('chunk_');
+    const timeoutMs = options.timeoutMs ?? 25_000;
+    const targetOrigin =
+      window.location.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : '*';
+
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      window.removeEventListener('message', onMessage);
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Direct bridge chunk fetch timed out.'));
+    }, timeoutMs);
+
+    const onMessage = (event: MessageEvent) => {
+      try {
+        if (event.source !== window || !event.data || typeof event.data !== 'object') return;
+        if (event.origin && event.origin !== 'null' && event.origin !== window.location.origin) return;
+        if (
+          event.data.source === 'MUXARO_BRIDGE' &&
+          event.data.type === 'CHUNK_RESPONSE' &&
+          event.data.requestId === requestId
+        ) {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (event.data.success && typeof event.data.data === 'string') {
+            resolve({
+              status: Number(event.data.status || 200),
+              headers: (event.data.headers || {}) as Record<string, string>,
+              data: base64ToArrayBuffer(event.data.data),
+            });
+          } else {
+            reject(new Error(String(event.data.error || `Direct fetch failed (${event.data.status || 'unknown'})`)));
+          }
+        }
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err instanceof Error ? err : new Error('Direct chunk decode error.'));
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    try {
+      window.postMessage(
+        {
+          source: 'MUXARO_APP',
+          type: 'MUXARO_FETCH_CHUNK',
+          url: targetUrl,
+          range: options.range,
+          headers: options.headers || {},
+          requestId,
+        },
+        targetOrigin
+      );
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject(err instanceof Error ? err : new Error('Failed to post chunk request to bridge.'));
+      }
+    }
+  });
+}
+
 /**
  * Requests client-side residential URL extraction through an active MUXARO Direct
  * Chrome Extension or Userscript bridge when server egress is unconfigured or blocked.

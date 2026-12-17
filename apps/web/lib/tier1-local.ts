@@ -6,6 +6,7 @@
 
 import JSZip from 'jszip';
 import { FFmpegWorkerClient } from './ffmpeg/ffmpeg-client';
+import { tryLoopbackNativeMedia } from './media/loopback-native';
 import { scrubIsobmffMetadataFast } from './stream-engine/isom-scrub';
 import type { ContainerFormat, AudioFormat } from './ffmpeg/types';
 
@@ -856,22 +857,120 @@ export async function runLocalStudioJobFallback(
     ];
   } else if (tool.includes('compress')) {
     const targetMb = Math.max(1, Number(params.targetSizeMb) || 10);
-    const actualDur = Math.max(2, (await probeLocalMediaDurationSec(file)) || 30);
-    const audioKbps = params.muteVideo ? 0 : 96;
+    const paramDur = Number(params.durationSec);
+    const actualDur = Math.max(
+      2,
+      Number.isFinite(paramDur) && paramDur > 0 ? paramDur : (await probeLocalMediaDurationSec(file)) || 30
+    );
+    const targetFormat = targetExt === 'mp3' ? 'mp3' : 'mp4';
+    const maxRes = String(params.maxResolution || 'auto') as 'auto' | '1080p' | '720p' | '480p';
+    const muteVideo = Boolean(params.muteVideo);
+
+    // Tier-1A: Loopback native multi-core FFmpeg (~1-5s instead of 3-4 min WASM) when running locally
+    const nativeCompress = await tryLoopbackNativeMedia(
+      file,
+      file.name,
+      {
+        tool: 'compress',
+        targetSizeMb: String(targetMb),
+        maxResolution: maxRes,
+        muteVideo: muteVideo ? '1' : '0',
+        durationSec: String(actualDur),
+        targetFormat,
+      },
+      targetFormat,
+      targetFormat === 'mp3' ? 'audio/mpeg' : 'video/mp4',
+      onProgress,
+      signal
+    );
+    if (nativeCompress) return nativeCompress;
+
+    // Tier-1B: Browser Hardware GPU WebCodecs (0 server upload, ~4-12s on Chromium/Edge/Safari GPU)
+    if (targetFormat === 'mp4' && /\.(mp4|m4v|mov)$/i.test(file.name)) {
+      try {
+        const { tryWebCodecsCompressMp4 } = await import('./media/webcodecs-compressor');
+        const gpuRes = await tryWebCodecsCompressMp4(file, {
+          targetSizeMb: targetMb,
+          maxResolution: maxRes,
+          muteVideo,
+          onProgress,
+          signal,
+        });
+        if (gpuRes) {
+          return {
+            blob: gpuRes.blob,
+            url: URL.createObjectURL(gpuRes.blob),
+            filename: gpuRes.filename,
+            mimeType: 'video/mp4',
+            sizeBytes: gpuRes.sizeBytes,
+            command: `webcodecs-gpu (${gpuRes.width}x${gpuRes.height}, ${gpuRes.videoKbps} kbps, ${gpuRes.elapsedMs}ms)`,
+          };
+        }
+      } catch (gpuErr) {
+        if ((gpuErr as Error)?.name === 'AbortError') throw gpuErr;
+      }
+    }
+
+    // Tier-1C: Optimized Multi-Thread WASM fallback
+    const audioKbps = muteVideo ? 0 : 96;
     const estKbps = Math.max(160, Math.min(8000, Math.round((targetMb * 8192 * 0.90) / actualDur - audioKbps)));
-    const maxRes = String(params.maxResolution || 'auto');
+    const resolvedRes =
+      maxRes === 'auto'
+        ? estKbps < 380
+          ? '480p'
+          : estKbps < 1100
+            ? '720p'
+            : '1080p'
+        : maxRes;
     const scaleVf =
-      maxRes === '480p'
-        ? 'scale=-2:480:flags=lanczos'
-        : maxRes === '720p'
-        ? 'scale=-2:720:flags=lanczos'
-        : maxRes === '1080p'
-        ? 'scale=-2:min(ih\\,1080):flags=lanczos'
-        : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
-    args = ['-y', '-i', inName, '-vf', scaleVf, '-c:v', 'libx264', '-b:v', `${estKbps}k`, '-preset', 'ultrafast'];
-    if (params.muteVideo) args.push('-an');
+      resolvedRes === '480p'
+        ? 'scale=-2:min(ih\\,480):flags=fast_bilinear'
+        : resolvedRes === '720p'
+          ? 'scale=-2:min(ih\\,720):flags=fast_bilinear'
+          : 'scale=-2:min(ih\\,1080):flags=fast_bilinear';
+    args = [
+      '-y',
+      '-i',
+      inName,
+      '-vf',
+      scaleVf,
+      '-c:v',
+      'libx264',
+      '-b:v',
+      `${estKbps}k`,
+      '-maxrate',
+      `${Math.round(estKbps * 1.15)}k`,
+      '-bufsize',
+      `${Math.round(estKbps * 1.6)}k`,
+      '-preset',
+      'ultrafast',
+      '-tune',
+      'zerolatency',
+      '-threads',
+      '0',
+    ];
+    if (muteVideo) args.push('-an');
     else args.push('-c:a', 'aac', '-b:a', '96k');
     args.push('-movflags', '+faststart', outName);
+
+    const wasmRes = await client.runTask({
+      action: 'exec',
+      inputFiles: [{ name: inName, data: file }],
+      args,
+      outputFileName: outName,
+      outputMimeType: mimeType,
+      durationSec: actualDur,
+      signal,
+      onProgress: (p) => onProgress?.(p.percent),
+    });
+    return {
+      blob: wasmRes.blob,
+      url: wasmRes.url,
+      filename: `${stem}-${targetMb}mb.${targetExt}`,
+      mimeType: wasmRes.mimeType,
+      sizeBytes: wasmRes.sizeBytes,
+      command: `ffmpeg ${args.join(' ')}`,
+    };
   } else if (tool.includes('gif_to_video')) {
     args = [
       '-y',
@@ -892,22 +991,61 @@ export async function runLocalStudioJobFallback(
   } else if (tool.includes('gif')) {
     const fps = Math.max(5, Math.min(24, Number(params.fps) || 12));
     const width = Number(params.width) > 0 ? Number(params.width) : 480;
+    mimeType = targetExt === 'webp' ? 'image/webp' : 'image/gif';
+    const nativeGif = await tryLoopbackNativeMedia(
+      file,
+      file.name,
+      {
+        tool: 'gif',
+        targetFormat: targetExt === 'webp' ? 'webp' : 'gif',
+        fps: String(fps),
+        width: String(width),
+        ...(params.startTime ? { startTime: String(params.startTime) } : {}),
+        ...(params.durationSec ? { durationSec: String(params.durationSec) } : {}),
+      },
+      targetExt === 'webp' ? 'webp' : 'gif',
+      mimeType,
+      onProgress,
+      signal
+    );
+    if (nativeGif) return nativeGif;
+
     const ss = params.startTime ? ['-ss', String(params.startTime)] : [];
     const tt = params.durationSec ? ['-t', String(params.durationSec)] : [];
-    mimeType = targetExt === 'webp' ? 'image/webp' : 'image/gif';
     const vf =
       targetExt === 'webp'
-        ? `fps=${fps},scale=${width}:-1:flags=lanczos`
-        : `fps=${fps},scale=${width}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer`;
-    args = ['-y', ...ss, ...tt, '-i', inName, '-vf', vf, '-loop', String(params.loop ?? 0), outName];
+        ? `fps=${fps},scale=${width}:-1:flags=bilinear`
+        : `fps=${fps},scale=${width}:-1:flags=bilinear,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer`;
+    args = ['-y', ...ss, ...tt, '-i', inName, '-vf', vf, '-loop', String(params.loop ?? 0), '-threads', '0', outName];
   } else if (tool.includes('normalizer') || tool.includes('loudnorm')) {
     const lufs = Number(params.targetLufs) || -14;
     const isAudioOnly = ['mp3', 'flac', 'wav', 'm4a', 'opus'].includes(targetExt);
     mimeType = isAudioOnly ? `audio/${targetExt === 'mp3' ? 'mpeg' : targetExt}` : 'video/mp4';
-    args = ['-y', '-i', inName, ...(isAudioOnly ? ['-vn'] : ['-c:v', 'copy']), '-af', `loudnorm=I=${lufs}:TP=-1:LRA=11`, outName];
+    const normFmt = ['mp3', 'flac', 'wav', 'm4a', 'mp4'].includes(targetExt) ? targetExt : 'mp4';
+    const nativeNorm = await tryLoopbackNativeMedia(
+      file,
+      file.name,
+      { tool: 'normalizer', targetFormat: normFmt, targetLufs: String(lufs) },
+      normFmt,
+      mimeType,
+      onProgress,
+      signal
+    );
+    if (nativeNorm) return nativeNorm;
+    args = ['-y', '-i', inName, ...(isAudioOnly ? ['-vn'] : ['-c:v', 'copy']), '-af', `loudnorm=I=${lufs}:TP=-1:LRA=11`, '-threads', '0', outName];
   } else if (tool.includes('aspect')) {
     const ratio = String(params.aspectRatio || '9:16');
     const fill = String(params.fillMode || 'blur');
+    const nativeAspect = await tryLoopbackNativeMedia(
+      file,
+      file.name,
+      { tool: 'aspect', aspectRatio: ratio, fillMode: fill, targetFormat: 'mp4' },
+      'mp4',
+      'video/mp4',
+      onProgress,
+      signal
+    );
+    if (nativeAspect) return nativeAspect;
     const dims =
       ratio === '1:1'
         ? { w: 720, h: 720 }
@@ -922,7 +1060,7 @@ export async function runLocalStudioJobFallback(
         : fill === 'blur'
         ? `split[a][b];[a]scale=${dims.w}:${dims.h}:force_original_aspect_ratio=increase,crop=${dims.w}:${dims.h},boxblur=16:2[bg];[b]scale=${dims.w}:${dims.h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`
         : `scale=${dims.w}:${dims.h}:force_original_aspect_ratio=decrease,pad=${dims.w}:${dims.h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
-    args = ['-y', '-i', inName, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'copy', outName];
+    args = ['-y', '-i', inName, '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '0', '-c:a', 'copy', outName];
   } else if (tool.includes('crop_resize')) {
     const filters: string[] = [];
     if (params.cropW && params.cropH) {
@@ -934,31 +1072,46 @@ export async function runLocalStudioJobFallback(
     if (params.flipH) filters.push('hflip');
     if (params.flipV) filters.push('vflip');
     if (params.targetHeight && Number(params.targetHeight) > 0) {
-      filters.push(`scale=-2:${Math.round(Number(params.targetHeight))}:flags=lanczos`);
+      filters.push(`scale=-2:${Math.round(Number(params.targetHeight))}:flags=bilinear`);
     } else {
       filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
     }
     const rArgs = params.targetFps ? ['-r', String(params.targetFps)] : [];
-    args = ['-y', '-i', inName, '-vf', filters.join(','), ...rArgs, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', outName];
+    args = ['-y', '-i', inName, '-vf', filters.join(','), ...rArgs, '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '0', '-c:a', 'aac', outName];
   } else if (tool.includes('speed_reverse')) {
     const speed = Math.max(0.25, Math.min(4, Number(params.speed) || 1));
+    const mute = Boolean(params.muteAudio);
+    const nativeSpeed = await tryLoopbackNativeMedia(
+      file,
+      file.name,
+      {
+        tool: 'speed_reverse',
+        speed: String(speed),
+        reverseVideo: params.reverseVideo ? '1' : '0',
+        muteVideo: mute ? '1' : '0',
+        targetFormat: 'mp4',
+      },
+      'mp4',
+      'video/mp4',
+      onProgress,
+      signal
+    );
+    if (nativeSpeed) return nativeSpeed;
     const vFilters: string[] = [];
     if (params.reverseVideo) vFilters.push('reverse');
     if (Math.abs(speed - 1) > 0.01) vFilters.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
     if (!vFilters.length) vFilters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
-    const mute = Boolean(params.muteAudio);
     const aFilters: string[] = [];
     if (!mute) {
       if (params.reverseVideo) aFilters.push('areverse');
       if (Math.abs(speed - 1) > 0.01) {
-        // Chain atempo cleanly within FFmpeg's 0.5..2.0 window
         let rem = speed;
         while (rem > 2.0) { aFilters.push('atempo=2.0'); rem /= 2.0; }
         while (rem < 0.5) { aFilters.push('atempo=0.5'); rem /= 0.5; }
         aFilters.push(`atempo=${rem.toFixed(3)}`);
       }
     }
-    args = ['-y', '-i', inName, '-vf', vFilters.join(','), '-c:v', 'libx264', '-preset', 'veryfast'];
+    args = ['-y', '-i', inName, '-vf', vFilters.join(','), '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '0'];
     if (mute) args.push('-an');
     else if (aFilters.length) args.push('-af', aFilters.join(','), '-c:a', 'aac');
     else args.push('-c:a', 'copy');
@@ -967,7 +1120,6 @@ export async function runLocalStudioJobFallback(
     const audioFmt = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus'].includes(targetExt)
       ? targetExt
       : 'mp3';
-    const audioOut = `audio_${Date.now()}.${audioFmt}`;
     const bitrate = Math.max(64, Math.min(320, Number(params.bitrateKbps) || 192));
     mimeType =
       audioFmt === 'mp3'
@@ -977,6 +1129,23 @@ export async function runLocalStudioJobFallback(
         : audioFmt === 'm4a' || audioFmt === 'aac'
         ? 'audio/mp4'
         : `audio/${audioFmt}`;
+    if (audioFmt !== 'opus') {
+      const nativeExtract = await tryLoopbackNativeMedia(
+        file,
+        file.name,
+        {
+          tool: 'extract_audio',
+          targetFormat: audioFmt,
+          bitrateKbps: String(bitrate),
+        },
+        audioFmt === 'aac' ? 'm4a' : audioFmt,
+        mimeType,
+        onProgress,
+        signal
+      );
+      if (nativeExtract) return nativeExtract;
+    }
+    const audioOut = `audio_${Date.now()}.${audioFmt}`;
     const codecArgs =
       audioFmt === 'wav'
         ? ['-c:a', 'pcm_s16le']

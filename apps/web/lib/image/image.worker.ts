@@ -8,10 +8,14 @@
 import { createWorkerProgressWriter } from '../processing/progress-channel.ts';
 import {
   batchProcessImagesOp,
+  compareImagesDiffOp,
   compressOrConvertOp,
+  compressToTargetKbOp,
+  extractImagePaletteOp,
   filtersAndWatermarkOp,
   removeBackgroundOp,
   resizeAndCropOp,
+  traceImageToSvgOp,
 } from './image-worker-ops.ts';
 
 interface WorkerMsg {
@@ -97,6 +101,41 @@ self.onmessage = async (ev: MessageEvent<WorkerMsg>) => {
         payload.originalSizeBytes,
         payload.opts,
         onProgress
+      );
+      self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
+      return;
+    }
+
+    if (action === 'compressToTargetKb') {
+      const res = await compressToTargetKbOp(
+        payload.blob,
+        payload.fileName,
+        payload.originalSizeBytes,
+        payload.opts,
+        onProgress
+      );
+      self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
+      return;
+    }
+
+    if (action === 'extractPalette') {
+      const res = await extractImagePaletteOp(payload.blob, payload.maxColors);
+      self.postMessage({ id, type: 'result', result: res });
+      return;
+    }
+
+    if (action === 'compareDiff') {
+      const res = await compareImagesDiffOp(payload.blobA, payload.blobB);
+      self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
+      return;
+    }
+
+    if (action === 'traceSvg') {
+      const res = await traceImageToSvgOp(
+        payload.blob,
+        payload.fileName,
+        payload.originalSizeBytes,
+        payload.opts
       );
       self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
       return;

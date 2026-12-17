@@ -92,7 +92,7 @@ import { formatBytes } from '@/lib/formatters';
 import type { MediaManifest, ProcessingJob } from '@/lib/types';
 import GoogleDriveModal from './GoogleDriveModal';
 
-const MuxaroCopilotPanel = dynamic(() => import('@/components/ai/MuxaroCopilotPanel'), {
+const ChatWorkspace = dynamic(() => import('@/components/chat-v2/ChatWorkspace'), {
   ssr: false,
 });
 const BackgroundJobDock = dynamic(() => import('@/components/studio/BackgroundJobDock'), {
@@ -1019,7 +1019,7 @@ export default function DesktopAppShell() {
             }
             aria-hidden={section !== 'home'}
           >
-            <MuxaroCopilotPanel
+            <ChatWorkspace
               variant="embedded"
               sessionId={activeChatId}
               initialMessages={activeSessionRecord?.messages}

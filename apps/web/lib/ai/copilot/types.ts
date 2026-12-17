@@ -146,9 +146,12 @@ export interface ScopedMemoryRecord {
   createdAt: number;
   updatedAt: number;
   lastAccessedAt: number;
+  validFrom?: number;
+  invalidAt?: number;
   expiresAt?: number;
   status: MemoryRecordStatus;
   supersedesMemoryId?: string;
+  supersededBy?: string;
   userConfirmed: boolean;
   sensitivityClassification: MemorySensitivity;
   version: number;

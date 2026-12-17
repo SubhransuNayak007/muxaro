@@ -44,7 +44,7 @@ import {
   type PdfMetadataValues,
 } from '@/lib/pdf';
 
-const MuxaroCopilotPanel = dynamic(() => import('@/components/ai/MuxaroCopilotPanel'), {
+const ChatWorkspace = dynamic(() => import('@/components/chat-v2/ChatWorkspace'), {
   ssr: false,
 });
 
@@ -781,7 +781,7 @@ export default function PdfCanvasViewer() {
             {/* Docked Split-Pane Assistant (never overlaps canvas) */}
             {copilotOpen && (
               <div className="lg:col-span-4 h-[520px] sm:h-[600px] lg:h-[680px] min-w-0">
-                <MuxaroCopilotPanel
+                <ChatWorkspace
                   open={copilotOpen}
                   onClose={() => setCopilotOpen(false)}
                   activeFile={file}

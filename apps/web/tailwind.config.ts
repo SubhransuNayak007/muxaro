@@ -84,10 +84,13 @@ const config: Config = {
         // Surface & Media Stage Tokens
         cinema: {
           DEFAULT: "var(--muxaro-cinema-surface)",
+          canvas: "var(--muxaro-cinema-canvas)",
+          stageInk: "var(--muxaro-cinema-stage-ink)",
           elevated: "var(--muxaro-cinema-elevated)",
           border: "var(--muxaro-cinema-border)",
           ink: "var(--muxaro-cinema-ink)",
           muted: "var(--muxaro-cinema-ink-muted)",
+          highlight: "var(--muxaro-caption-highlight)",
         },
         stage: "var(--muxaro-shadow-stage)",
         // Backward compatibility mappings

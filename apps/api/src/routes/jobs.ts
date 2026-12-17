@@ -24,6 +24,7 @@ import {
   canZeroCopyRemux,
   assertSafeMediaUrl,
   ssrfSafeFetch,
+  startSsrfSafeProxyServer,
   MuxaroError,
   RETENTION_SECONDS,
   TIER_CONFIGS,
@@ -69,80 +70,100 @@ async function streamResilientYtDlpPipe(params: {
   const env = getExecutionEnv();
   const ytdlpBin = resolveExecutable('YTDLP_PATH', 'yt-dlp');
   const chains: Array<string | undefined> = [...YTDLP_FALLBACK_CLIENT_CHAINS];
+  const ssrfProxy = await startSsrfSafeProxyServer();
+  let proxyClosed = false;
+  let handedOff = false;
+  const closeProxyOnce = () => {
+    if (!proxyClosed) {
+      proxyClosed = true;
+      void ssrfProxy.close();
+    }
+  };
 
   let lastErr: Error | null = null;
-  for (let i = 0; i < chains.length; i += 1) {
-    const clientChain = chains[i];
-    const baseArgs = getYtDlpBaseArgs({
-      includeProgress: false,
-      playerClient: clientChain,
-    });
-    const args = [...baseArgs, '-f', formatSelector, '-o', '-', '--', sourceUrl];
-
-    const started = await new Promise<{ ok: true } | { ok: false; err: Error }>((resolve) => {
-      const child = spawn(ytdlpBin, args, {
-        shell: false,
-        windowsHide: true,
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
+  try {
+    for (let i = 0; i < chains.length; i += 1) {
+      const clientChain = chains[i];
+      const baseArgs = getYtDlpBaseArgs({
+        includeProgress: false,
+        playerClient: clientChain,
+        proxy: ssrfProxy.proxyUrl,
       });
+      const args = [...baseArgs, '-f', formatSelector, '-o', '-', '--', sourceUrl];
 
-      let headersSent = false;
-      let settled = false;
-      let stderrBuf = '';
-
-      const cleanupOnAbort = () => {
-        try {
-          if (!child.killed) child.kill('SIGTERM');
-        } catch {}
-      };
-      request.raw.once('close', cleanupOnAbort);
-
-      child.stderr.on('data', (chunk: Buffer) => {
-        stderrBuf = (stderrBuf + chunk.toString('utf8')).slice(-4096);
-      });
-
-      child.stdout.once('data', (firstChunk: Buffer) => {
-        if (settled) return;
-        settled = true;
-        headersSent = true;
-        reply.raw.writeHead(200, {
-          'Content-Type': contentType,
-          'Content-Disposition': `attachment; filename="${safeFilename}"; filename*=UTF-8''${cleanEncoded}`,
-          'Transfer-Encoding': 'chunked',
-          Connection: 'keep-alive',
+      const started = await new Promise<{ ok: true } | { ok: false; err: Error }>((resolve) => {
+        const child = spawn(ytdlpBin, args, {
+          shell: false,
+          windowsHide: true,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
         });
-        reply.raw.write(firstChunk);
-        child.stdout.pipe(reply.raw);
-        resolve({ ok: true });
-      });
 
-      child.on('error', (err) => {
-        if (!settled) {
-          settled = true;
-          resolve({ ok: false, err });
-        }
-      });
+        let headersSent = false;
+        let settled = false;
+        let stderrBuf = '';
 
-      child.on('close', (code) => {
-        request.raw.off('close', cleanupOnAbort);
-        if (!headersSent && !settled) {
+        const cleanupOnAbort = () => {
+          closeProxyOnce();
+          try {
+            if (!child.killed) child.kill('SIGTERM');
+          } catch {}
+        };
+        request.raw.once('close', cleanupOnAbort);
+
+        child.stderr.on('data', (chunk: Buffer) => {
+          stderrBuf = (stderrBuf + chunk.toString('utf8')).slice(-4096);
+        });
+
+        child.stdout.once('data', (firstChunk: Buffer) => {
+          if (settled) return;
           settled = true;
-          resolve({
-            ok: false,
-            err: new Error(stderrBuf.trim() || `yt-dlp exited with code ${code ?? 'unknown'}`),
+          headersSent = true;
+          handedOff = true;
+          child.once('close', closeProxyOnce);
+          child.once('error', closeProxyOnce);
+          reply.raw.writeHead(200, {
+            'Content-Type': contentType,
+            'Content-Disposition': `attachment; filename="${safeFilename}"; filename*=UTF-8''${cleanEncoded}`,
+            'Transfer-Encoding': 'chunked',
+            Connection: 'keep-alive',
           });
-        }
+          reply.raw.write(firstChunk);
+          child.stdout.pipe(reply.raw);
+          resolve({ ok: true });
+        });
+
+        child.on('error', (err) => {
+          if (!settled) {
+            settled = true;
+            resolve({ ok: false, err });
+          }
+        });
+
+        child.on('close', (code) => {
+          request.raw.off('close', cleanupOnAbort);
+          if (!headersSent && !settled) {
+            settled = true;
+            resolve({
+              ok: false,
+              err: new Error(stderrBuf.trim() || `yt-dlp exited with code ${code ?? 'unknown'}`),
+            });
+          }
+        });
       });
-    });
 
-    if (started.ok) {
-      return;
+      if (started.ok) {
+        return;
+      }
+
+      lastErr = started.err;
+      if (request.raw.destroyed || !isBotVerificationError(started.err)) {
+        break;
+      }
     }
-
-    lastErr = started.err;
-    if (request.raw.destroyed || !isBotVerificationError(started.err)) {
-      break;
+  } finally {
+    if (!handedOff) {
+      closeProxyOnce();
     }
   }
 

@@ -76,5 +76,90 @@ test('Fastify /api/v1/ai routes enforce BYOK/SSRF security and research job pers
   });
   assert.equal(otherGuestRes.statusCode, 404);
 
+  // 5. LangGraph IngestionGraph + Hybrid RAG RetrievalGraph + Semantic Cache + Actor Isolation
+  const runSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const uniqueDocId = `rag-doc-${runSuffix}`;
+  const uniqueSlaKeyword = `Sev1Token${runSuffix.replace(/[^a-z0-9]/gi, '')}`;
+  const ingestRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/rag/ingest',
+    headers: { cookie: ownerCookie },
+    payload: {
+      docId: uniqueDocId,
+      fileName: 'SLA.pdf',
+      pages: [
+        { pageNumber: 1, sectionTitle: 'Uptime', text: 'Service availability target is 99.95% monthly uptime.' },
+        {
+          pageNumber: 2,
+          sectionTitle: 'Support',
+          text: `Critical ${uniqueSlaKeyword} incidents receive a 15-minute response SLA.`,
+        },
+      ],
+    },
+  });
+  assert.equal(ingestRes.statusCode, 201);
+  assert.equal(ingestRes.json().deduplicated, false);
+
+  // Idempotent duplicate ingestion returns deduplicated=true
+  const dedupRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/rag/ingest',
+    headers: { cookie: ownerCookie },
+    payload: {
+      docId: uniqueDocId,
+      fileName: 'SLA.pdf',
+      pages: [
+        { pageNumber: 1, sectionTitle: 'Uptime', text: 'Service availability target is 99.95% monthly uptime.' },
+        {
+          pageNumber: 2,
+          sectionTitle: 'Support',
+          text: `Critical ${uniqueSlaKeyword} incidents receive a 15-minute response SLA.`,
+        },
+      ],
+    },
+  });
+  assert.equal(dedupRes.statusCode, 201);
+  assert.equal(dedupRes.json().deduplicated, true);
+
+  // Query triggers RetrievalGraph + returns grounded citation + writes SQLite checkpoint
+  const ragQ1 = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/rag/query',
+    headers: { cookie: ownerCookie },
+    payload: { query: `What is the ${uniqueSlaKeyword} response SLA?`, threadId: `sla-thread-${runSuffix}` },
+  });
+  assert.equal(ragQ1.statusCode, 200);
+  const ragBody1 = ragQ1.json();
+  assert.equal(ragBody1.ok, true);
+  assert.equal(ragBody1.cacheHit, false);
+  assert.ok(ragBody1.citations.some((c: any) => c.pageNumber === 2));
+
+  // Second query hits persistent semantic cache
+  const ragQ2 = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/rag/query',
+    headers: { cookie: ownerCookie },
+    payload: { query: `what is the ${uniqueSlaKeyword.toLowerCase()} response sla?`, threadId: `sla-thread-${runSuffix}` },
+  });
+  assert.equal(ragQ2.statusCode, 200);
+  assert.equal(ragQ2.json().cacheHit, true);
+
+  // Cross-actor isolation prevents another guest from querying or deleting owner's docs
+  const otherRag = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/rag/query',
+    headers: { cookie: 'muxaro_guest=guest_fedcba9876543210fedcba9876543210' },
+    payload: { query: `What is the ${uniqueSlaKeyword} response SLA?` },
+  });
+  assert.equal(otherRag.statusCode, 200);
+  assert.equal(otherRag.json().citations.length, 0);
+
+  const otherDel = await app.inject({
+    method: 'DELETE',
+    url: `/api/v1/ai/rag/documents/${uniqueDocId}`,
+    headers: { cookie: 'muxaro_guest=guest_fedcba9876543210fedcba9876543210' },
+  });
+  assert.equal(otherDel.statusCode, 403);
+
   await app.close();
 });

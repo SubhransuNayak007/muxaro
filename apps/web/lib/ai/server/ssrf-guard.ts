@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -385,5 +386,120 @@ export async function safePublicFetch(
     status: resp.status,
     contentType,
     text: merged.toString('utf8'),
+  };
+}
+
+export interface NodeSsrfRelayTarget {
+  url: string;
+  headers?: Record<string, string>;
+}
+
+export interface NodeSsrfRelayHandle {
+  inputUrls: string[];
+  close: () => Promise<void>;
+}
+
+/**
+ * Starts an ephemeral loopback HTTP relay backed by `ssrfSafeNodeRequest` so native
+ * binaries like FFmpeg never resolve DNS or follow HTTP redirects on GET requests.
+ */
+export async function startNodeSsrfStreamRelay(
+  targets: NodeSsrfRelayTarget[],
+  options: { timeoutMs?: number; maxRedirects?: number } = {}
+): Promise<NodeSsrfRelayHandle> {
+  const token = crypto.randomBytes(16).toString('hex');
+  const maxRedirects = options.maxRedirects ?? 5;
+  const timeoutMs = options.timeoutMs ?? 25_000;
+  const activeControllers = new Set<AbortController>();
+
+  const server = http.createServer(async (req, res) => {
+    const method = (req.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain' });
+      res.end('Method Not Allowed');
+      return;
+    }
+    const rawPath = (req.url || '/').split('?')[0];
+    const parts = rawPath.split('/').filter(Boolean);
+    if (parts.length !== 2 || parts[0] !== token) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden');
+      return;
+    }
+    const idx = Number.parseInt(parts[1], 10);
+    const slot = Number.isInteger(idx) && idx >= 0 && idx < targets.length ? targets[idx] : undefined;
+    if (!slot) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Not Found');
+      return;
+    }
+
+    const controller = new AbortController();
+    activeControllers.add(controller);
+    const cleanup = () => {
+      activeControllers.delete(controller);
+      if (!controller.signal.aborted) controller.abort();
+    };
+    req.once('close', cleanup);
+    res.once('close', cleanup);
+
+    try {
+      const headers: Record<string, string> = {
+        'Accept-Encoding': 'identity',
+        ...(slot.headers || {}),
+      };
+      if (typeof req.headers.range === 'string' && req.headers.range) {
+        headers.Range = req.headers.range;
+      }
+      const { response: upstream } = await ssrfSafeNodeRequest(slot.url, {
+        method,
+        headers,
+        maxRedirects,
+        timeoutMs,
+        signal: controller.signal,
+      });
+      const resHeaders: Record<string, string> = {};
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const val = upstream.headers.get(h);
+        if (val) resHeaders[h] = val;
+      }
+      res.writeHead(upstream.status, resHeaders);
+      if (method === 'HEAD' || !upstream.body) {
+        await upstream.body?.cancel().catch(() => {});
+        res.end();
+        return;
+      }
+      const readable = Readable.fromWeb(upstream.body as any);
+      readable.on('error', () => {
+        if (!res.destroyed) res.destroy();
+      });
+      readable.pipe(res);
+    } catch (err: any) {
+      if (!res.headersSent) {
+        const isSsrf = /Blocked|private|loopback|protocol|Invalid URL/i.test(String(err?.message || ''));
+        res.writeHead(isSsrf ? 403 : 502, { 'Content-Type': 'text/plain' });
+        res.end(isSsrf ? 'SSRF_BLOCKED' : 'Bad Gateway');
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const addr = server.address() as net.AddressInfo;
+  const inputUrls = targets.map((_, idx) => `http://127.0.0.1:${addr.port}/${token}/${idx}`);
+
+  return {
+    inputUrls,
+    close: async () => {
+      for (const c of activeControllers) {
+        try { c.abort(); } catch {}
+      }
+      activeControllers.clear();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
   };
 }

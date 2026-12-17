@@ -7,4 +7,3 @@ export * from './tool-contracts.ts';
 export * from './harness-engine.ts';
 export * from './copilot-orchestrator.ts';
 export * from './api-sync.ts';
-export * from './api-sync.ts';

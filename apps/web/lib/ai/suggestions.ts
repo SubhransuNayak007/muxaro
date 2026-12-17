@@ -73,22 +73,20 @@ export function generateDynamicFileSuggestions(params: {
         id: 's-zod',
         label: 'Generate TypeScript Types',
         description: 'Convert JSON payloads to clean Zod schemas offline',
-        kind: 'prompt',
-        promptText: '/zod {"id": 1, "workspace": "muxaro", "active": true}',
+        kind: 'route',
+        href: '/tools/dev/schema-codegen',
       },
       {
         id: 's-py',
         label: 'Run Python Analytics',
         description: 'Analyze numbers and plot charts offline on your device',
-        kind: 'prompt',
-        promptText: '```python\nimport statistics\ndata = [12, 18, 25, 31, 44]\nprint("Mean:", statistics.mean(data))\n```',
+        kind: 'pick-file',
       },
       {
         id: 's-sec',
         label: 'Scan Keys & Secrets',
         description: 'Detect and hide API keys or tokens privately',
-        kind: 'prompt',
-        promptText: '/secrets DEMO_TOKEN=muxaro_local_redaction_sample_token_01',
+        kind: 'pick-file',
       },
     ];
   }

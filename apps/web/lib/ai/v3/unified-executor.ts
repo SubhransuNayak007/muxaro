@@ -1,5 +1,6 @@
 'use client';
 
+import { validateToolArgsWithHints } from './tool-contracts.ts';
 import { executeAgentRecipe } from '../agent-executor.ts';
 import { queryRagSpaceHybrid, queryRagSpace } from '../local-rag.ts';
 import { scanPdfForPii } from '../pii-detector.ts';
@@ -82,6 +83,16 @@ export async function executeUnifiedToolCall(
   ctx: UnifiedToolExecutionContext
 ): Promise<UnifiedToolResult> {
   try {
+    const validated = validateToolArgsWithHints(toolName, args);
+    if (!validated.ok) {
+      return {
+        ok: false,
+        taintSource: 'trusted_user',
+        observation: validated.diagnostic,
+        verificationDetail: 'Blocked malformed tool arguments before execution.',
+      };
+    }
+    const safeArgs = validated.data;
     if (toolName === 'run_pdf_tool') {
       const toolId = String(args.toolId || '') as AgentStepToolId;
       const target = findMatchingFile(ctx.workspaceFiles, typeof args.fileName === 'string' ? args.fileName : undefined, true);
@@ -536,9 +547,39 @@ export async function executeUnifiedToolCall(
       }
       const lower = target.name.toLowerCase();
       if (/\.pdf$/.test(lower) || target.type === 'application/pdf') {
+        const targetSizeKb = Number(safeArgs.targetSizeKb || 0);
+        const mode = String(safeArgs.mode || (targetSizeKb > 0 ? 'strong' : 'balanced'));
+        if (targetSizeKb > 0 || mode === 'strong' || mode === 'max') {
+          const out = await executeAgentRecipe(
+            target,
+            [
+              {
+                id: `comp-${Date.now()}`,
+                toolId: 'compress_pdf',
+                title: 'Compress PDF',
+                description: targetSizeKb > 0 ? `Target < ${targetSizeKb} KB` : `Compress (${mode})`,
+                destructive: false,
+                params: { mode, ...(targetSizeKb > 0 ? { targetSizeKb } : {}) },
+                status: 'pending',
+              },
+            ],
+            () => {}
+          );
+          if (out.outputFile) ctx.onArtifactFile?.(out.outputFile);
+          return {
+            ok: true,
+            taintSource: 'untrusted_doc',
+            observation:
+              out.targetCheck?.compressionNote ||
+              `Compressed PDF ${target.name} from ${target.size} bytes to ${out.outputFile?.size ?? target.size} bytes.`,
+            verificationDetail: out.targetCheck?.targetMet === false
+              ? `Floor reached at ${out.targetCheck.achievedKb} KB (requested < ${targetSizeKb} KB).`
+              : `Verified compressed PDF (${out.outputFile?.size ?? target.size} bytes).`,
+          };
+        }
         const { compressPdfSmart } = await import('@/lib/pdf/pdf-document');
         const comp = await compressPdfSmart(target, {
-          mode: 'balanced',
+          mode: mode as 'balanced' | 'grayscale' | 'lossless',
           quality: 0.72,
           targetDpi: 144,
           allowLarger: false,

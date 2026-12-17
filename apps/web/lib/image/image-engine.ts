@@ -9,10 +9,14 @@ import { PDFDocument } from 'pdf-lib';
 import { createWorkerPool } from '../processing/worker-rpc.ts';
 import {
   batchProcessImagesOp,
+  compareImagesDiffOp,
   compressOrConvertOp,
+  compressToTargetKbOp,
+  extractImagePaletteOp,
   filtersAndWatermarkOp,
   removeBackgroundOp,
   resizeAndCropOp,
+  traceImageToSvgOp,
   type ImageBinaryResult,
   type ImageOpProgress,
   type ImageTargetFormat,
@@ -34,7 +38,7 @@ function getImageWorkerPool() {
   if (!imageWorkerPool) {
     imageWorkerPool = createWorkerPool(
       () => new Worker(new URL('./image.worker.ts', import.meta.url), { type: 'module' }),
-      2,
+      undefined,
       'ImageWorker'
     );
   }
@@ -277,6 +281,38 @@ export async function compressOrConvertImage(
   return toProcessedImageResult(res);
 }
 
+export async function compressImageToTargetKb(
+  file: File,
+  opts: {
+    format: ImageTargetFormat;
+    targetMaxKb: number;
+    maxWidth?: number;
+    maxHeight?: number;
+  },
+  onProgress?: ImageOpProgress,
+  signal?: AbortSignal
+): Promise<ProcessedImageResult> {
+  throwIfAborted(signal);
+  const report = guardProgress(onProgress);
+  if (canUseImageWorker()) {
+    try {
+      const client = getImageWorkerPool().nextClient();
+      const res = await client.call<Record<string, unknown>, ImageBinaryResult>(
+        'compressToTargetKb',
+        { blob: file, fileName: file.name, originalSizeBytes: file.size, opts },
+        { onProgress: report, signal }
+      );
+      return toProcessedImageResult(res);
+    } catch (err) {
+      if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
+    }
+  }
+  throwIfAborted(signal);
+  const res = await compressToTargetKbOp(file, file.name, file.size, opts, report);
+  throwIfAborted(signal);
+  return toProcessedImageResult(res);
+}
+
 export async function resizeAndCropImage(
   file: File,
   opts: {
@@ -486,71 +522,18 @@ export async function stripImageExifClean(
 }
 
 export async function extractImagePalette(file: File, maxColors = 6): Promise<PaletteSwatch[]> {
-  const decoded = await decodeImageFile(file);
-  try {
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 96 / Math.max(1, decoded.width, decoded.height));
-    canvas.width = Math.max(8, Math.round(decoded.width * scale));
-    canvas.height = Math.max(8, Math.round(decoded.height * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D context unavailable.');
-    decoded.drawTo(ctx, 0, 0, canvas.width, canvas.height);
-
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
-    let totalOpaque = 0;
-
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] < 96) continue;
-      totalOpaque += 1;
-      const qr = (data[i] >> 4) << 4;
-      const qg = (data[i + 1] >> 4) << 4;
-      const qb = (data[i + 2] >> 4) << 4;
-      const key = `${qr},${qg},${qb}`;
-      const prev = buckets.get(key);
-      if (prev) {
-        prev.count += 1;
-        prev.r += data[i];
-        prev.g += data[i + 1];
-        prev.b += data[i + 2];
-      } else {
-        buckets.set(key, { count: 1, r: data[i], g: data[i + 1], b: data[i + 2] });
-      }
+  if (canUseImageWorker()) {
+    try {
+      const client = getImageWorkerPool().nextClient();
+      return await client.call<Record<string, unknown>, PaletteSwatch[]>('extractPalette', {
+        blob: file,
+        maxColors,
+      });
+    } catch {
+      // Fall back to inline worker op
     }
-
-    const sorted = Array.from(buckets.values()).sort((a, b) => b.count - a.count);
-    const picked: Array<{ r: number; g: number; b: number; count: number }> = [];
-    for (const item of sorted) {
-      const avgR = Math.round(item.r / item.count);
-      const avgG = Math.round(item.g / item.count);
-      const avgB = Math.round(item.b / item.count);
-      const tooClose = picked.some((p) => Math.hypot(p.r - avgR, p.g - avgG, p.b - avgB) < 38);
-      if (!tooClose) picked.push({ r: avgR, g: avgG, b: avgB, count: item.count });
-      if (picked.length >= maxColors) break;
-    }
-
-    return picked.map(({ r, g, b, count }) => {
-      const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-      const rn = r / 255, gn = g / 255, bn = b / 255;
-      const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-      const l = (max + min) / 2;
-      let h = 0, s = 0;
-      if (max !== min) {
-        const d = max - min;
-        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        h = max === rn ? (gn - bn) / d + (gn < bn ? 6 : 0) : max === gn ? (bn - rn) / d + 2 : (rn - gn) / d + 4;
-        h /= 6;
-      }
-      return {
-        hex,
-        rgb: [r, g, b],
-        hsl: `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`,
-        ratioPct: totalOpaque > 0 ? Math.max(1, Math.round((count / totalOpaque) * 100)) : 0,
-      };
-    });
-  } finally {
-    decoded.cleanup();
   }
+  return await extractImagePaletteOp(file, maxColors);
 }
 
 /**
@@ -573,62 +556,26 @@ export async function traceImageToSvg(
   file: File,
   opts: { gridSize?: number; colorLevels?: number }
 ): Promise<ProcessedImageResult & { svgText: string }> {
-  const t0 = performance.now();
-  const decoded = await decodeImageFile(file);
-  try {
-    const maxDim = Math.max(24, Math.min(128, opts.gridSize ?? 64));
-    const scale = Math.min(1, maxDim / Math.max(1, decoded.width, decoded.height));
-    const w = Math.max(8, Math.round(decoded.width * scale));
-    const h = Math.max(8, Math.round(decoded.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D context unavailable.');
-    decoded.drawTo(ctx, 0, 0, w, h);
-
-    const data = ctx.getImageData(0, 0, w, h).data;
-    const step = 255 / Math.max(1, (opts.colorLevels ?? 4) - 1);
-    const colorPaths = new Map<string, string[]>();
-
-    for (let y = 0; y < h; y += 1) {
-      let x = 0;
-      while (x < w) {
-        const idx = (y * w + x) * 4;
-        if (data[idx + 3] < 128) { x += 1; continue; }
-        const r = Math.round(Math.round(data[idx] / step) * step);
-        const g = Math.round(Math.round(data[idx + 1] / step) * step);
-        const b = Math.round(Math.round(data[idx + 2] / step) * step);
-        const hex = `#${[r, g, b].map((v) => Math.min(255, v).toString(16).padStart(2, '0')).join('')}`;
-        let runLen = 1;
-        while (x + runLen < w) {
-          const nIdx = (y * w + x + runLen) * 4;
-          if (data[nIdx + 3] < 128) break;
-          const nr = Math.round(Math.round(data[nIdx] / step) * step);
-          const ng = Math.round(Math.round(data[nIdx + 1] / step) * step);
-          const nb = Math.round(Math.round(data[nIdx + 2] / step) * step);
-          if (nr !== r || ng !== g || nb !== b) break;
-          runLen += 1;
-        }
-        const list = colorPaths.get(hex) || [];
-        list.push(`M${x} ${y}h${runLen}v1h-${runLen}Z`);
-        colorPaths.set(hex, list);
-        x += runLen;
-      }
+  if (canUseImageWorker()) {
+    try {
+      const client = getImageWorkerPool().nextClient();
+      const res = await client.call<Record<string, unknown>, ImageBinaryResult & { svgText: string }>(
+        'traceSvg',
+        { blob: file, fileName: file.name, originalSizeBytes: file.size, opts }
+      );
+      return {
+        ...toProcessedImageResult(res),
+        svgText: res.svgText,
+      };
+    } catch {
+      // Fall back to inline execution
     }
-
-    const pathTags = Array.from(colorPaths.entries())
-      .map(([fill, cmds]) => `<path fill="${fill}" d="${cmds.join('')}"/>`)
-      .join('');
-    const svgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges">${pathTags}</svg>`;
-    const blob = new Blob([svgText], { type: 'image/svg+xml' });
-    return {
-      ...finalizeResult(blob, `${sanitizeStem(file.name)}.svg`, file.size, w, h, t0, `Vectorized ${w}×${h} run-length SVG (${colorPaths.size} palette paths)`),
-      svgText,
-    };
-  } finally {
-    decoded.cleanup();
   }
+  const res = await traceImageToSvgOp(file, file.name, file.size, opts);
+  return {
+    ...toProcessedImageResult(res),
+    svgText: res.svgText,
+  };
 }
 
 export async function compareImagesDiff(
@@ -641,46 +588,34 @@ export async function compareImagesDiff(
   width: number;
   height: number;
 }> {
-  const [a, b] = await Promise.all([decodeImageFile(fileA), decodeImageFile(fileB)]);
-  try {
-    const w = Math.max(a.width, b.width);
-    const h = Math.max(a.height, b.height);
-    const makeData = (dec: Awaited<ReturnType<typeof decodeImageFile>>) => {
-      const c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const cx = c.getContext('2d')!;
-      dec.drawTo(cx, 0, 0, w, h);
-      return cx.getImageData(0, 0, w, h).data;
-    };
-    const da = makeData(a);
-    const db = makeData(b);
-
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = w;
-    outCanvas.height = h;
-    const outCtx = outCanvas.getContext('2d')!;
-    const outImg = outCtx.createImageData(w, h);
-    const od = outImg.data;
-    let diffPixels = 0;
-
-    for (let i = 0; i < da.length; i += 4) {
-      const delta = (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2])) / 3;
-      if (delta > 12) {
-        diffPixels += 1;
-        od[i] = 225; od[i + 1] = 29; od[i + 2] = 72; od[i + 3] = 235;
-      } else {
-        const lum = Math.round((da[i] + da[i + 1] + da[i + 2]) / 3);
-        od[i] = lum; od[i + 1] = lum; od[i + 2] = lum; od[i + 3] = 110;
-      }
+  if (canUseImageWorker()) {
+    try {
+      const client = getImageWorkerPool().nextClient();
+      const res = await client.call<
+        Record<string, unknown>,
+        { diffPercent: number; bytes: ArrayBuffer; width: number; height: number }
+      >('compareDiff', { blobA: fileA, blobB: fileB });
+      const diffBlob = new Blob([res.bytes], { type: 'image/png' });
+      return {
+        diffPercent: res.diffPercent,
+        diffBlob,
+        diffUrl: URL.createObjectURL(diffBlob),
+        width: res.width,
+        height: res.height,
+      };
+    } catch {
+      // Fall back to inline execution
     }
-    outCtx.putImageData(outImg, 0, 0);
-    const diffBlob = await canvasToBlob(outCanvas, 'png', 1);
-    const diffPercent = Math.round((diffPixels / Math.max(1, w * h)) * 10000) / 100;
-    return { diffPercent, diffBlob, diffUrl: URL.createObjectURL(diffBlob), width: w, height: h };
-  } finally {
-    a.cleanup();
-    b.cleanup();
   }
+  const res = await compareImagesDiffOp(fileA, fileB);
+  const diffBlob = new Blob([res.bytes], { type: 'image/png' });
+  return {
+    diffPercent: res.diffPercent,
+    diffBlob,
+    diffUrl: URL.createObjectURL(diffBlob),
+    width: res.width,
+    height: res.height,
+  };
 }
 
 export async function createImageCollage(
@@ -744,7 +679,89 @@ export async function batchProcessImages(
   throwIfAborted(signal);
   const report = guardProgress(onProgress);
   const items = files.map((f) => ({ blob: f, name: f.name, size: f.size }));
-  if (canUseImageWorker()) {
+
+  // Fan out parallel per-image transforms across all workers in the pool simultaneously
+  if (canUseImageWorker() && items.length > 1) {
+    try {
+      const pool = getImageWorkerPool();
+      const concurrency = Math.min(pool.size, items.length);
+      let cursor = 0;
+      let doneCount = 0;
+      let succeeded = 0;
+      const failed: Array<{ name: string; error: string }> = [];
+      const results: Array<ImageBinaryResult | null> = new Array(items.length).fill(null);
+
+      const workerTask = async () => {
+        while (cursor < items.length) {
+          throwIfAborted(signal);
+          const idx = cursor++;
+          const f = items[idx];
+          try {
+            const client = pool.nextClient();
+            results[idx] = await client.call<Record<string, unknown>, ImageBinaryResult>(
+              'compressOrConvert',
+              {
+                blob: f.blob,
+                fileName: f.name,
+                originalSizeBytes: f.size,
+                opts: { format: opts.format, quality: opts.quality, maxWidth: opts.maxWidth },
+              },
+              { signal }
+            );
+            succeeded += 1;
+          } catch (e: unknown) {
+            if (signal?.aborted || (e as Error)?.name === 'AbortError') throw e;
+            failed.push({ name: f.name, error: e instanceof Error ? e.message : 'Decode failed' });
+          } finally {
+            doneCount += 1;
+            report?.(
+              Math.max(2, Math.round((doneCount / items.length) * 88)),
+              `Processed ${doneCount} / ${items.length} images (${concurrency}x parallel)…`
+            );
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => workerTask()));
+      throwIfAborted(signal);
+
+      report?.(90, 'Packaging ZIP archive…');
+      const zip = new JSZip();
+      const usedNames = new Set<string>();
+      for (const r of results) {
+        if (!r) continue;
+        let outName = r.fileName;
+        let suffix = 2;
+        while (usedNames.has(outName.toLowerCase())) {
+          const dot = r.fileName.lastIndexOf('.');
+          outName = `${r.fileName.slice(0, dot)}-${suffix}${r.fileName.slice(dot)}`;
+          suffix += 1;
+        }
+        usedNames.add(outName.toLowerCase());
+        zip.file(outName, r.bytes);
+      }
+      const useStore = opts.format === 'jpeg' || opts.format === 'webp' || opts.format === 'avif';
+      const zipBlob = await zip.generateAsync(
+        {
+          type: 'blob',
+          compression: useStore ? 'STORE' : 'DEFLATE',
+          ...(useStore ? {} : { compressionOptions: { level: 3 } }),
+        },
+        (meta) => {
+          report?.(90 + Math.round((meta.percent / 100) * 9), 'Packaging ZIP archive…');
+        }
+      );
+      report?.(100, 'Complete');
+      return {
+        zipBlob,
+        zipUrl: URL.createObjectURL(zipBlob),
+        succeeded,
+        failed,
+      };
+    } catch (err) {
+      if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
+    }
+  } else if (canUseImageWorker()) {
     try {
       const client = getImageWorkerPool().nextClient();
       const res = await client.call<

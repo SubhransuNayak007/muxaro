@@ -19,12 +19,133 @@ export type VideoToolPanel =
   | 'text'
   | 'captions'
   | 'audio'
+  | 'animate'
   | 'effects'
   | 'ratio'
   | 'speed'
   | 'brand';
 
 export type ColorPreset = 'none' | 'cinema' | 'vivid' | 'warm' | 'crisp' | 'bw';
+
+export type ColorLutPreset =
+  | 'none'
+  | 'teal-orange'
+  | 'kodachrome'
+  | 'fuji-velvia'
+  | 'cyberpunk'
+  | 'editorial'
+  | 'bleach-bypass'
+  | 'film-fade'
+  | 'warm-daylight'
+  | 'night-lift';
+
+export type VisualFxStyle =
+  | 'none'
+  | 'vignette'
+  | 'film-grain'
+  | 'bloom'
+  | 'chromatic-rgb'
+  | 'halftone'
+  | 'neon-outline'
+  | 'cyan-outline'
+  | 'frosted-glass'
+  | 'ink-bleed'
+  | 'cinematic-depth'
+  | 'light-leak-fx'
+  | 'vhs-tape'
+  | 'crt-scanlines'
+  | 'pixelate';
+
+export type ClipAnimationPhase =
+  | 'none'
+  | 'fade'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'slide-left'
+  | 'slide-right'
+  | 'slide-up'
+  | 'slide-down'
+  | 'spring-pop'
+  | 'spin-in'
+  | 'blur-in'
+  | 'glitch-in';
+
+export type QuickMotionStyle = 'none' | 'punch' | 'push' | 'shake' | 'hype' | 'smooth-zoom' | 'handheld';
+
+export type ClipTransitionType =
+  | 'none'
+  | 'fade'
+  | 'zoom'
+  | 'flash'
+  | 'wipe-left'
+  | 'wipe-right'
+  | 'wipe-up'
+  | 'blur'
+  | 'split'
+  | 'glitch'
+  | 'whip-pan'
+  | 'light-leak'
+  | 'iris-glow'
+  | 'swirl'
+  | 'cinematic-zoom';
+
+export type SpeedRampPreset = 'none' | 'hero-ramp' | 'bullet-time' | 'fast-in-slow-out' | 'jump-pulse';
+
+export interface KeyframeTransform {
+  timeSec: number;
+  scale?: number;
+  xPct?: number;
+  yPct?: number;
+  rotationDeg?: number;
+  opacity?: number;
+}
+
+export interface ClipAnimationConfig {
+  inId: ClipAnimationPhase;
+  inDurationSec: number;
+  outId: ClipAnimationPhase;
+  outDurationSec: number;
+  quickStyle: QuickMotionStyle;
+}
+
+export interface ClipTransitionConfig {
+  type: ClipTransitionType;
+  durationSec: number;
+}
+
+export interface CalloutOverlay {
+  id: string;
+  startSec: number;
+  endSec: number;
+  text: string;
+  style: 'pill' | 'neon' | 'editorial' | 'alert';
+  yPct: number;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  appliedActions?: string[];
+  timestamp: number;
+}
+
+export interface ViralityDimensionScore {
+  key: string;
+  label: string;
+  score: number;
+  note: string;
+}
+
+export interface ViralityAuditResult {
+  overallScore: number;
+  verdict: string;
+  summary: string;
+  dimensions: ViralityDimensionScore[];
+  strengths: string[];
+  improvements: string[];
+  recommendedPrompt?: string;
+}
 
 export type CaptionStylePreset = 'classic' | 'boxed' | 'karaoke' | 'minimal';
 export type CaptionPosition = 'bottom' | 'center' | 'top';
@@ -79,6 +200,9 @@ export interface TimelineClip {
   keep: boolean;
   speed?: number;
   motion?: ClipMotionPreset;
+  keyframes?: KeyframeTransform[];
+  animation?: ClipAnimationConfig;
+  transitionOut?: ClipTransitionConfig;
 }
 
 export interface PipOverlayLayer {
@@ -126,6 +250,17 @@ export interface ColorAdjustments {
   contrast: number;   // 0.6..1.6
   saturation: number; // 0..2.0
   fadeSec: number;    // 0..2.0
+  temperature?: number; // -1..1
+  tint?: number;        // -1..1
+  highlights?: number;  // -1..1
+  shadows?: number;     // -1..1
+  vignette?: number;    // 0..1
+  grain?: number;       // 0..1
+  sharpness?: number;   // 0..2
+  fxStyle?: VisualFxStyle;
+  fxIntensity?: number; // 0..1
+  lutPreset?: ColorLutPreset;
+  customLutName?: string;
 }
 
 export interface ChromaKeyConfig {

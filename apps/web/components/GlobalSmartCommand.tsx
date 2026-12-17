@@ -62,15 +62,17 @@ function getSmartSuggestionsForUrl(url: string): SmartSuggestion[] {
 export default function GlobalSmartCommand({
   initialOpen = false,
   initialDragOver = false,
+  initialQuery = '',
 }: {
   initialOpen?: boolean;
   initialDragOver?: boolean;
+  initialQuery?: string;
 }) {
   const router = useRouter();
   const { setArtifactFromFile } = useOpenedArtifact();
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(initialOpen);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [dragOverWindow, setDragOverWindow] = useState(initialDragOver);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -383,9 +385,6 @@ export default function GlobalSmartCommand({
                             <div className="text-[11px] text-content-secondary truncate">{tool.description}</div>
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-elevated border border-line text-content-secondary shrink-0">
-                          {tool.domain === 'pdf' ? 'Local PDF' : tool.tag}
-                        </span>
                       </Link>
                     );
                   })

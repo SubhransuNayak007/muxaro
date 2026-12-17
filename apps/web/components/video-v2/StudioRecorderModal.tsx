@@ -423,7 +423,7 @@ export default function StudioRecorderModal({
       aria-label="Studio Recorder, Teleprompter, and Speaker Coach"
       className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
     >
-      <div className="w-full max-w-4xl rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
+      <div className="w-full max-w-4xl rounded-2xl bg-surface shadow-stage overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
         <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2 bg-surface-elevated/60">
           <div className="flex items-center gap-2">
@@ -481,7 +481,7 @@ export default function StudioRecorderModal({
             </div>
 
             {/* Stage Preview */}
-            <div className="relative aspect-video rounded-2xl border border-line bg-[#0B0D12] overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-video rounded-2xl border border-line bg-cinema-canvas overflow-hidden flex items-center justify-center">
               {recordedUrl ? (
                 mode === 'voiceover' ? (
                   <div className="p-6 text-center space-y-3">
@@ -490,7 +490,12 @@ export default function StudioRecorderModal({
                     <audio src={recordedUrl} controls className="mx-auto" />
                   </div>
                 ) : (
-                  <video src={recordedUrl} controls className="w-full h-full object-contain" />
+                  <video
+                    src={recordedUrl}
+                    poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Crect width='16' height='9' fill='%230B0D12'/%3E%3C/svg%3E"
+                    controls
+                    className="w-full h-full object-contain"
+                  />
                 )
               ) : mode === 'voiceover' ? (
                 <div className="text-center space-y-2 p-6 text-white/80">
@@ -503,6 +508,7 @@ export default function StudioRecorderModal({
               ) : (
                 <video
                   ref={liveVideoRef}
+                  poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Crect width='16' height='9' fill='%230B0D12'/%3E%3C/svg%3E"
                   muted
                   playsInline
                   className={`w-full h-full object-contain ${mode === 'webcam' && mirrorCam ? 'scale-x-[-1]' : ''}`}
@@ -700,8 +706,8 @@ export default function StudioRecorderModal({
               {/* Mic Level Bar */}
               <div className="h-1.5 rounded-full bg-surface border border-line overflow-hidden">
                 <div
-                  className="h-full bg-brand transition-[width] duration-100"
-                  style={{ width: `${Math.min(100, Math.round(coachMetrics.micLevel01 * 420))}%` }}
+                  className="h-full w-full origin-left bg-brand transition-transform duration-100"
+                  style={{ transform: `scaleX(${Math.min(1, coachMetrics.micLevel01 * 4.2).toFixed(3)})` }}
                 />
               </div>
               <p className="text-[11px] text-content-secondary leading-snug">{coachMetrics.coachingTip}</p>
@@ -742,7 +748,7 @@ export default function StudioRecorderModal({
                   <div
                     ref={promptScrollRef}
                     style={{ fontSize: `${promptFontPx}px` }}
-                    className="flex-1 max-h-56 overflow-y-auto p-3 rounded-lg bg-[#0B0D12] text-white leading-relaxed font-medium select-none"
+                    className="flex-1 max-h-56 overflow-y-auto p-3 rounded-lg bg-cinema-canvas text-white leading-relaxed font-medium select-none"
                   >
                     {teleprompterText}
                   </div>

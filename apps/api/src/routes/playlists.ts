@@ -29,6 +29,7 @@ import {
   runWithYtDlpClientChain,
   isBotVerificationError,
 } from '../services/turboflow.service.js';
+import { startSsrfSafeProxyServer } from '@muxaro/shared';
 import {
   validateUrlForSsrf,
   sanitizeFilename,
@@ -183,36 +184,45 @@ async function inspectPlaylistWithYtDlp(
   maxItems: number
 ): Promise<{ title: string; items: PlaylistInspectItem[] }> {
   const capped = Math.max(1, Math.min(50, maxItems));
-  const info = await runWithYtDlpClientChain(async (_clientChain, baseArgs) => {
-    const { stdout } = await execFileAsync(
-      'yt-dlp',
-      [
-        '--flat-playlist',
-        '--dump-single-json',
-        '--playlist-end',
-        String(capped),
-        ...baseArgs,
-        url,
-      ],
-      {
-        timeout: 30000,
-        maxBuffer: 16 * 1024 * 1024,
-        windowsHide: true,
-      }
-    );
-    return JSON.parse(stdout.trim()) as {
+  const ssrfProxy = await startSsrfSafeProxyServer();
+  let info: {
+    title?: string;
+    webpage_url?: string;
+    duration?: number;
+    entries?: Array<{
+      id?: string;
       title?: string;
+      url?: string;
       webpage_url?: string;
       duration?: number;
-      entries?: Array<{
-        id?: string;
-        title?: string;
-        url?: string;
-        webpage_url?: string;
-        duration?: number;
-      }>;
-    };
-  });
+    }>;
+  };
+  try {
+    info = await runWithYtDlpClientChain(async (_clientChain, baseArgs) => {
+      const hasProxy = baseArgs.includes('--proxy');
+      const { stdout } = await execFileAsync(
+        'yt-dlp',
+        [
+          '--flat-playlist',
+          '--dump-single-json',
+          '--playlist-end',
+          String(capped),
+          ...(hasProxy ? [] : ['--proxy', ssrfProxy.proxyUrl]),
+          ...baseArgs,
+          '--',
+          url,
+        ],
+        {
+          timeout: 30000,
+          maxBuffer: 16 * 1024 * 1024,
+          windowsHide: true,
+        }
+      );
+      return JSON.parse(stdout.trim());
+    });
+  } finally {
+    await ssrfProxy.close();
+  }
 
   const title = info.title || 'Media Playlist';
   const rawEntries = Array.isArray(info.entries) ? info.entries.filter(Boolean) : [];
@@ -514,6 +524,9 @@ export const playlistRoutes: FastifyPluginAsync = async (fastify) => {
               const targetHeight = parseResolutionHeight(body.targetResolution);
               const zipEntries: Array<{ filePath: string; entryName: string }> = [];
 
+              const baseArgs = getYtDlpBaseArgs();
+              const ssrfProxy = baseArgs.includes('--proxy') ? null : await startSsrfSafeProxyServer();
+              try {
               for (let i = 0; i < plJob.items.length; i++) {
                 const item = plJob.items[i];
                 item.status = 'PROCESSING';
@@ -527,10 +540,11 @@ export const playlistRoutes: FastifyPluginAsync = async (fastify) => {
 
                   const itemPrefix = `item_${String(item.position).padStart(2, '0')}`;
                   const outTpl = path.join(jobDir, `${itemPrefix}.%(ext)s`);
-                  const baseArgs = getYtDlpBaseArgs();
+                  const proxyArgs = ssrfProxy ? ['--proxy', ssrfProxy.proxyUrl] : [];
                   const args = isAudio
                     ? [
                         ...baseArgs,
+                        ...proxyArgs,
                         '-x',
                         '--audio-format',
                         targetExt,
@@ -538,10 +552,12 @@ export const playlistRoutes: FastifyPluginAsync = async (fastify) => {
                         '0',
                         '-o',
                         outTpl,
+                        '--',
                         item.url,
                       ]
                     : [
                         ...baseArgs,
+                        ...proxyArgs,
                         '-f',
                         targetHeight
                           ? `bestvideo[height<=${targetHeight}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${targetHeight}]+bestaudio/best[height<=${targetHeight}]/best`
@@ -550,6 +566,7 @@ export const playlistRoutes: FastifyPluginAsync = async (fastify) => {
                         targetExt,
                         '-o',
                         outTpl,
+                        '--',
                         item.url,
                       ];
 
@@ -610,6 +627,9 @@ export const playlistRoutes: FastifyPluginAsync = async (fastify) => {
                   ((plJob.completedItems + plJob.failedItems) / Math.max(1, plJob.totalItems)) * 90
                 );
                 plJob.updatedAt = new Date().toISOString();
+              }
+              } finally {
+                if (ssrfProxy) await ssrfProxy.close();
               }
 
               if (plJob.completedItems === 0) {

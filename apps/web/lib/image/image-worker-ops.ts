@@ -114,7 +114,10 @@ export function getMime(fmt: ImageTargetFormat): string {
   }
 }
 
-async function decodeBlobToBitmap(blob: Blob): Promise<{
+export async function decodeBlobToBitmap(
+  blob: Blob,
+  resizeHint?: { maxWidth?: number; maxHeight?: number }
+): Promise<{
   width: number;
   height: number;
   drawTo: (
@@ -131,7 +134,33 @@ async function decodeBlobToBitmap(blob: Blob): Promise<{
   cleanup: () => void;
 }> {
   if (typeof createImageBitmap === 'function') {
-    const bmp = await createImageBitmap(blob);
+    let bmp = await createImageBitmap(blob);
+    // Hardware-accelerated native decode downscale when shrinking large images
+    if (resizeHint && (resizeHint.maxWidth || resizeHint.maxHeight)) {
+      let tw = bmp.width;
+      let th = bmp.height;
+      if (resizeHint.maxWidth && resizeHint.maxWidth > 0 && tw > resizeHint.maxWidth) {
+        th = Math.max(1, Math.round((th * resizeHint.maxWidth) / tw));
+        tw = resizeHint.maxWidth;
+      }
+      if (resizeHint.maxHeight && resizeHint.maxHeight > 0 && th > resizeHint.maxHeight) {
+        tw = Math.max(1, Math.round((tw * resizeHint.maxHeight) / th));
+        th = resizeHint.maxHeight;
+      }
+      if (tw < bmp.width || th < bmp.height) {
+        try {
+          const resizedBmp = await createImageBitmap(blob, {
+            resizeWidth: tw,
+            resizeHeight: th,
+            resizeQuality: 'high',
+          });
+          bmp.close();
+          bmp = resizedBmp;
+        } catch {
+          // Fall back to full bitmap if browser doesn't support resize options on this codec
+        }
+      }
+    }
     return {
       width: bmp.width,
       height: bmp.height,
@@ -215,7 +244,10 @@ export async function compressOrConvertOp(
 ): Promise<ImageBinaryResult> {
   const t0 = performance.now();
   onProgress?.(12, 'Decoding image bitmap…');
-  const decoded = await decodeBlobToBitmap(blob);
+  const decoded = await decodeBlobToBitmap(blob, {
+    maxWidth: opts.maxWidth,
+    maxHeight: opts.maxHeight,
+  });
   try {
     let targetW = decoded.width;
     let targetH = decoded.height;
@@ -274,6 +306,92 @@ export async function compressOrConvertOp(
         targetH,
         t0,
         summary
+      );
+    } finally {
+      surf.cleanup();
+    }
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+/**
+ * Single-decode in-worker binary search for exact target-KB image compression.
+ * Decodes and scales the source image once, then iterates lightweight encode steps.
+ */
+export async function compressToTargetKbOp(
+  blob: Blob,
+  fileName: string,
+  originalSizeBytes: number,
+  opts: {
+    format: ImageTargetFormat;
+    targetMaxKb: number;
+    maxWidth?: number;
+    maxHeight?: number;
+  },
+  onProgress?: ImageOpProgress
+): Promise<ImageBinaryResult> {
+  const t0 = performance.now();
+  const fmt: ImageTargetFormat = opts.format === 'png' ? 'webp' : opts.format;
+  const targetBytes = Math.max(8, opts.targetMaxKb) * 1024;
+  onProgress?.(10, 'Decoding & scaling once in worker…');
+  const decoded = await decodeBlobToBitmap(blob, {
+    maxWidth: opts.maxWidth,
+    maxHeight: opts.maxHeight,
+  });
+  try {
+    let targetW = decoded.width;
+    let targetH = decoded.height;
+    if (opts.maxWidth && opts.maxWidth > 0 && targetW > opts.maxWidth) {
+      targetH = Math.max(1, Math.round((targetH * opts.maxWidth) / targetW));
+      targetW = opts.maxWidth;
+    }
+    if (opts.maxHeight && opts.maxHeight > 0 && targetH > opts.maxHeight) {
+      targetW = Math.max(1, Math.round((targetW * opts.maxHeight) / targetH));
+      targetH = opts.maxHeight;
+    }
+    const surf = createSurface(targetW, targetH);
+    try {
+      const { canvas, ctx } = surf;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (fmt === 'jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, targetW, targetH);
+      }
+      decoded.drawTo(ctx, 0, 0, targetW, targetH);
+
+      let lo = 0.12;
+      let hi = 0.96;
+      let bestBlob = await surfaceToBlob(canvas, fmt, 0.72);
+      onProgress?.(22, 'Searching target KB quality…');
+
+      for (let step = 0; step < 6; step += 1) {
+        const mid = (lo + hi) / 2;
+        const probeBlob = await surfaceToBlob(canvas, fmt, mid);
+        onProgress?.(25 + Math.round(((step + 1) / 6) * 70), `Tuning quality pass ${step + 1} / 6…`);
+        if (probeBlob.size <= targetBytes) {
+          bestBlob = probeBlob;
+          lo = mid;
+        } else {
+          if (bestBlob.size > targetBytes && probeBlob.size < bestBlob.size) {
+            bestBlob = probeBlob;
+          }
+          hi = mid;
+        }
+      }
+
+      const ext = fmt === 'jpeg' ? 'jpg' : fmt;
+      const kb = (bestBlob.size / 1024).toFixed(1);
+      onProgress?.(100, 'Complete');
+      return await toBinaryResult(
+        bestBlob,
+        `${sanitizeStem(fileName)}-${opts.targetMaxKb}kb.${ext}`,
+        originalSizeBytes,
+        targetW,
+        targetH,
+        t0,
+        `${targetW}×${targetH} ${ext.toUpperCase()} -> ${kb} KB`
       );
     } finally {
       surf.cleanup();
@@ -410,28 +528,31 @@ export async function filtersAndWatermarkOp(
         const h = canvas.height;
         const sd = src.data;
         const od = out.data;
-        const reportEvery = Math.max(32, Math.floor(h / 12));
-        for (let y = 0; y < h; y += 1) {
-          for (let x = 0; x < w; x += 1) {
-            const i = (y * w + x) * 4;
-            if (x === 0 || y === 0 || x === w - 1 || y === h - 1) {
-              od[i] = sd[i];
-              od[i + 1] = sd[i + 1];
-              od[i + 2] = sd[i + 2];
-              od[i + 3] = sd[i + 3];
-              continue;
-            }
-            for (let c = 0; c < 3; c += 1) {
-              const center = sd[i + c] * 5;
-              const neighbors =
-                sd[((y - 1) * w + x) * 4 + c] +
-                sd[((y + 1) * w + x) * 4 + c] +
-                sd[(y * w + (x - 1)) * 4 + c] +
-                sd[(y * w + (x + 1)) * 4 + c];
-              const val = sd[i + c] * (1 - sharp) + (center - neighbors) * sharp;
-              od[i + c] = val < 0 ? 0 : val > 255 ? 255 : Math.round(val);
-            }
-            od[i + 3] = sd[i + 3];
+        const stride = w * 4;
+        const oneMinus = 1 - sharp;
+        const reportEvery = Math.max(64, Math.floor(h / 8));
+        // Copy top & bottom boundary rows once
+        od.set(sd.subarray(0, stride), 0);
+        if (h > 1) od.set(sd.subarray((h - 1) * stride, h * stride), (h - 1) * stride);
+        for (let y = 1; y < h - 1; y += 1) {
+          const row = y * stride;
+          const rowUp = row - stride;
+          const rowDn = row + stride;
+          od[row] = sd[row]; od[row + 1] = sd[row + 1]; od[row + 2] = sd[row + 2]; od[row + 3] = sd[row + 3];
+          const lastCol = row + stride - 4;
+          od[lastCol] = sd[lastCol]; od[lastCol + 1] = sd[lastCol + 1]; od[lastCol + 2] = sd[lastCol + 2]; od[lastCol + 3] = sd[lastCol + 3];
+          for (let p = row + 4; p < lastCol; p += 4) {
+            const pL = p - 4;
+            const pR = p + 4;
+            const pU = rowUp + (p - row);
+            const pD = rowDn + (p - row);
+            const r = sd[p] * oneMinus + (sd[p] * 5 - (sd[pU] + sd[pD] + sd[pL] + sd[pR])) * sharp;
+            const g = sd[p + 1] * oneMinus + (sd[p + 1] * 5 - (sd[pU + 1] + sd[pD + 1] + sd[pL + 1] + sd[pR + 1])) * sharp;
+            const b = sd[p + 2] * oneMinus + (sd[p + 2] * 5 - (sd[pU + 2] + sd[pD + 2] + sd[pL + 2] + sd[pR + 2])) * sharp;
+            od[p] = r < 0 ? 0 : r > 255 ? 255 : (r + 0.5) | 0;
+            od[p + 1] = g < 0 ? 0 : g > 255 ? 255 : (g + 0.5) | 0;
+            od[p + 2] = b < 0 ? 0 : b > 255 ? 255 : (b + 0.5) | 0;
+            od[p + 3] = sd[p + 3];
           }
           if (y % reportEvery === 0) {
             onProgress?.(45 + Math.round((y / h) * 30), 'Running sharpen kernel…');
@@ -750,16 +871,36 @@ export async function removeBackgroundOp(
         const r = d[p];
         const g = d[p + 1];
         const b = d[p + 2];
-        let bestD = Infinity;
+        let bestSq = Infinity;
         let bestSw = palette[0];
-        for (const sw of palette) {
-          const dist = Math.hypot(r - sw[0], g - sw[1], b - sw[2]);
-          if (dist < bestD) {
-            bestD = dist;
+        for (let sIdx = 0; sIdx < palette.length; sIdx++) {
+          const sw = palette[sIdx];
+          const dr = r - sw[0];
+          const dg = g - sw[1];
+          const db = b - sw[2];
+          const sq = dr * dr + dg * dg + db * db;
+          if (sq < bestSq) {
+            bestSq = sq;
             bestSw = sw;
           }
         }
-        return { dist: bestD, rgb: bestSw };
+        return { dist: Math.sqrt(bestSq), rgb: bestSw };
+      };
+
+      const seedMaxSq = (tol + feather) * (tol + feather);
+      const isSeedable = (idx: number): boolean => {
+        const p = idx * 4;
+        const r = d[p];
+        const g = d[p + 1];
+        const b = d[p + 2];
+        for (let sIdx = 0; sIdx < palette.length; sIdx++) {
+          const sw = palette[sIdx];
+          const dr = r - sw[0];
+          const dg = g - sw[1];
+          const db = b - sw[2];
+          if (dr * dr + dg * dg + db * db <= seedMaxSq) return true;
+        }
+        return false;
       };
 
       const edgeBarrierAt = (x: number, y: number): boolean => {
@@ -775,8 +916,7 @@ export async function removeBackgroundOp(
 
       const seed = (idx: number) => {
         if (visited[idx]) return;
-        const { dist } = closestAt(idx);
-        if (dist <= tol + feather) {
+        if (isSeedable(idx)) {
           visited[idx] = 1;
           queue[tail++] = idx;
         }
@@ -919,11 +1059,206 @@ export async function batchProcessImagesOp(
     );
   }
 
+  const useStore = opts.format === 'jpeg' || opts.format === 'webp' || opts.format === 'avif';
   onProgress?.(91, 'Packaging ZIP archive…');
-  const zipBlob = await zip.generateAsync({ type: 'blob' }, (meta) => {
-    onProgress?.(91 + Math.round((meta.percent / 100) * 8), 'Compressing ZIP archive…');
-  });
+  const zipBlob = await zip.generateAsync(
+    {
+      type: 'blob',
+      compression: useStore ? 'STORE' : 'DEFLATE',
+      ...(useStore ? {} : { compressionOptions: { level: 3 } }),
+    },
+    (meta) => {
+      onProgress?.(91 + Math.round((meta.percent / 100) * 8), 'Packaging ZIP archive…');
+    }
+  );
   const zipBytes = await zipBlob.arrayBuffer();
   onProgress?.(100, 'Complete');
   return { zipBytes, succeeded, failed };
+}
+
+export async function extractImagePaletteOp(
+  blob: Blob,
+  maxColors = 6
+): Promise<Array<{ hex: string; rgb: [number, number, number]; hsl: string; ratioPct: number }>> {
+  const decoded = await decodeBlobToBitmap(blob, { maxWidth: 96, maxHeight: 96 });
+  try {
+    const scale = Math.min(1, 96 / Math.max(1, decoded.width, decoded.height));
+    const w = Math.max(8, Math.round(decoded.width * scale));
+    const h = Math.max(8, Math.round(decoded.height * scale));
+    const surf = createSurface(w, h);
+    try {
+      decoded.drawTo(surf.ctx, 0, 0, w, h);
+      const data = surf.ctx.getImageData(0, 0, w, h).data;
+      const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
+      let totalOpaque = 0;
+
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 96) continue;
+        totalOpaque += 1;
+        const key = `${(data[i] >> 4) << 4},${(data[i + 1] >> 4) << 4},${(data[i + 2] >> 4) << 4}`;
+        const prev = buckets.get(key);
+        if (prev) {
+          prev.count += 1;
+          prev.r += data[i];
+          prev.g += data[i + 1];
+          prev.b += data[i + 2];
+        } else {
+          buckets.set(key, { count: 1, r: data[i], g: data[i + 1], b: data[i + 2] });
+        }
+      }
+
+      const sorted = Array.from(buckets.values()).sort((a, b) => b.count - a.count);
+      const picked: Array<{ r: number; g: number; b: number; count: number }> = [];
+      for (const item of sorted) {
+        const avgR = Math.round(item.r / item.count);
+        const avgG = Math.round(item.g / item.count);
+        const avgB = Math.round(item.b / item.count);
+        const tooClose = picked.some(
+          (p) => (p.r - avgR) ** 2 + (p.g - avgG) ** 2 + (p.b - avgB) ** 2 < 38 * 38
+        );
+        if (!tooClose) picked.push({ r: avgR, g: avgG, b: avgB, count: item.count });
+        if (picked.length >= maxColors) break;
+      }
+
+      return picked.map(({ r, g, b, count }) => {
+        const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+        const rn = r / 255, gn = g / 255, bn = b / 255;
+        const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+        const l = (max + min) / 2;
+        let hue = 0, sat = 0;
+        if (max !== min) {
+          const d = max - min;
+          sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          hue = max === rn ? (gn - bn) / d + (gn < bn ? 6 : 0) : max === gn ? (bn - rn) / d + 2 : (rn - gn) / d + 4;
+          hue /= 6;
+        }
+        return {
+          hex,
+          rgb: [r, g, b],
+          hsl: `hsl(${Math.round(hue * 360)}, ${Math.round(sat * 100)}%, ${Math.round(l * 100)}%)`,
+          ratioPct: totalOpaque > 0 ? Math.max(1, Math.round((count / totalOpaque) * 100)) : 0,
+        };
+      });
+    } finally {
+      surf.cleanup();
+    }
+  } finally {
+    decoded.cleanup();
+  }
+}
+
+export async function compareImagesDiffOp(
+  blobA: Blob,
+  blobB: Blob
+): Promise<{ diffPercent: number; bytes: ArrayBuffer; width: number; height: number }> {
+  const [a, b] = await Promise.all([decodeBlobToBitmap(blobA), decodeBlobToBitmap(blobB)]);
+  try {
+    const w = Math.max(a.width, b.width);
+    const h = Math.max(a.height, b.height);
+    const sa = createSurface(w, h);
+    const sb = createSurface(w, h);
+    const out = createSurface(w, h);
+    try {
+      a.drawTo(sa.ctx, 0, 0, w, h);
+      b.drawTo(sb.ctx, 0, 0, w, h);
+      const da = sa.ctx.getImageData(0, 0, w, h).data;
+      const db = sb.ctx.getImageData(0, 0, w, h).data;
+      const outImg = out.ctx.createImageData(w, h);
+      const od = outImg.data;
+      let diffPixels = 0;
+
+      for (let i = 0; i < da.length; i += 4) {
+        const delta =
+          Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
+        if (delta > 36) {
+          diffPixels += 1;
+          od[i] = 225; od[i + 1] = 29; od[i + 2] = 72; od[i + 3] = 235;
+        } else {
+          const lum = ((da[i] + da[i + 1] + da[i + 2]) / 3) | 0;
+          od[i] = lum; od[i + 1] = lum; od[i + 2] = lum; od[i + 3] = 110;
+        }
+      }
+      out.ctx.putImageData(outImg, 0, 0);
+      const diffBlob = await surfaceToBlob(out.canvas, 'png', 1);
+      const bytes = await diffBlob.arrayBuffer();
+      const diffPercent = Math.round((diffPixels / Math.max(1, w * h)) * 10000) / 100;
+      return { diffPercent, bytes, width: w, height: h };
+    } finally {
+      sa.cleanup();
+      sb.cleanup();
+      out.cleanup();
+    }
+  } finally {
+    a.cleanup();
+    b.cleanup();
+  }
+}
+
+export async function traceImageToSvgOp(
+  blob: Blob,
+  fileName: string,
+  originalSizeBytes: number,
+  opts: { gridSize?: number; colorLevels?: number }
+): Promise<ImageBinaryResult & { svgText: string }> {
+  const t0 = performance.now();
+  const maxDim = Math.max(24, Math.min(128, opts.gridSize ?? 64));
+  const decoded = await decodeBlobToBitmap(blob, { maxWidth: maxDim, maxHeight: maxDim });
+  try {
+    const scale = Math.min(1, maxDim / Math.max(1, decoded.width, decoded.height));
+    const w = Math.max(8, Math.round(decoded.width * scale));
+    const h = Math.max(8, Math.round(decoded.height * scale));
+    const surf = createSurface(w, h);
+    try {
+      decoded.drawTo(surf.ctx, 0, 0, w, h);
+      const data = surf.ctx.getImageData(0, 0, w, h).data;
+      const step = 255 / Math.max(1, (opts.colorLevels ?? 4) - 1);
+      const colorPaths = new Map<string, string[]>();
+
+      for (let y = 0; y < h; y += 1) {
+        let x = 0;
+        while (x < w) {
+          const idx = (y * w + x) * 4;
+          if (data[idx + 3] < 128) { x += 1; continue; }
+          const r = Math.round(Math.round(data[idx] / step) * step);
+          const g = Math.round(Math.round(data[idx + 1] / step) * step);
+          const b = Math.round(Math.round(data[idx + 2] / step) * step);
+          const hex = `#${[r, g, b].map((v) => Math.min(255, v).toString(16).padStart(2, '0')).join('')}`;
+          let runLen = 1;
+          while (x + runLen < w) {
+            const nIdx = (y * w + x + runLen) * 4;
+            if (data[nIdx + 3] < 128) break;
+            const nr = Math.round(Math.round(data[nIdx] / step) * step);
+            const ng = Math.round(Math.round(data[nIdx + 1] / step) * step);
+            const nb = Math.round(Math.round(data[nIdx + 2] / step) * step);
+            if (nr !== r || ng !== g || nb !== b) break;
+            runLen += 1;
+          }
+          const list = colorPaths.get(hex) || [];
+          list.push(`M${x} ${y}h${runLen}v1h-${runLen}Z`);
+          colorPaths.set(hex, list);
+          x += runLen;
+        }
+      }
+
+      const pathTags = Array.from(colorPaths.entries())
+        .map(([fill, cmds]) => `<path fill="${fill}" d="${cmds.join('')}"/>`)
+        .join('');
+      const svgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges">${pathTags}</svg>`;
+      const svgBlob = new Blob([svgText], { type: 'image/svg+xml' });
+      const res = await toBinaryResult(
+        svgBlob,
+        `${sanitizeStem(fileName)}.svg`,
+        originalSizeBytes,
+        w,
+        h,
+        t0,
+        `Vectorized ${w}×${h} run-length SVG (${colorPaths.size} palette paths)`
+      );
+      return { ...res, svgText };
+    } finally {
+      surf.cleanup();
+    }
+  } finally {
+    decoded.cleanup();
+  }
 }

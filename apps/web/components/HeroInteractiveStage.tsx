@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -21,32 +21,57 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { MuxaroLogo } from '@/components/brand/MuxaroLogo';
+import { RollText } from '@/components/motion/RollText';
 import { useOpenedArtifact } from '@/lib/opened-artifact';
 
-type DemoTabId = 'video_edit' | 'cutout' | 'pdf' | 'video' | 'audio' | 'excel';
+type DemoTabId = 'video_edit' | 'ai' | 'cutout' | 'pdf' | 'video' | 'audio' | 'excel';
+
+const AI_MODES = [
+  {
+    id: 'excel',
+    label: 'Turn invoice into Excel',
+    file: 'quarterly-invoices.pdf',
+    prompt: 'Pull all line items and totals into an Excel sheet',
+    summary: '3 line items extracted cleanly into ready-to-edit .xlsx columns.',
+  },
+  {
+    id: 'summary',
+    label: 'Summarize report',
+    file: 'annual-review-24p.pdf',
+    prompt: 'Summarize key findings and deadlines in 3 bullets',
+    summary: 'Revenue up 18% YoY; renewal window closes May 15; two items flagged on page 9.',
+  },
+  {
+    id: 'cleanup',
+    label: 'Find key dates',
+    file: 'vendor-agreement.pdf',
+    prompt: 'List every renewal date and payment term',
+    summary: 'Auto-renews Nov 1 (30-day notice). Net-30 invoicing across all milestones.',
+  },
+] as const;
 
 const PDF_PRESETS = [
-  { id: 'light', label: 'Light', result: '18.4 MB', savings: '57% smaller', note: 'Best for printing' },
-  { id: 'balanced', label: 'Balanced', result: '3.1 MB', savings: '93% smaller', note: 'Sharp text, compact photos' },
-  { id: 'max', label: 'Email limit', result: '1.4 MB', savings: '97% smaller', note: 'Fits tight portal uploads' },
+  { id: 'light', label: 'Print quality', result: '18.4 MB', savings: '57% smaller', note: 'Crisp for printing' },
+  { id: 'balanced', label: 'Balanced', result: '3.1 MB', savings: '93% smaller', note: 'Sharp text, light file' },
+  { id: 'max', label: 'Email ready', result: '1.4 MB', savings: '97% smaller', note: 'Fits small attachments' },
 ] as const;
 
 const CUTOUT_BACKDROPS = [
   { id: 'checker', label: 'Transparent', bgClass: 'muxaro-checkerboard-stage' },
-  { id: 'white', label: 'Clean paper', bgClass: 'bg-white' },
-  { id: 'sand', label: 'Warm stone', bgClass: 'bg-[#E5DFD3]' },
-  { id: 'slate', label: 'Deep graphite', bgClass: 'bg-[#0B0D12]' },
+  { id: 'white', label: 'Pure white', bgClass: 'bg-white' },
+  { id: 'sand', label: 'Warm sand', bgClass: 'bg-[#E5DFD3]' },
+  { id: 'slate', label: 'Midnight', bgClass: 'bg-[#0B0D12]' },
 ] as const;
 
 const VIDEO_PRESETS = [
-  { id: 'discord', label: 'Discord', limit: '10 MB', target: '9.8 MB', bitrate: '1.8 Mbps H.264', note: 'Ready for chat' },
-  { id: 'whatsapp', label: 'WhatsApp', limit: '16 MB', target: '15.2 MB', bitrate: '2.9 Mbps H.264', note: 'Smooth mobile playback' },
-  { id: 'email', label: 'Email', limit: '25 MB', target: '23.6 MB', bitrate: '4.4 Mbps H.264', note: 'Crisp full-length clip' },
+  { id: 'discord', label: 'Discord', limit: 'Under 10 MB', target: '9.8 MB', bitrate: 'High clarity with synced sound', note: 'Ready for chat' },
+  { id: 'whatsapp', label: 'WhatsApp', limit: 'Under 16 MB', target: '15.2 MB', bitrate: 'Smooth mobile playback', note: 'Fast mobile sharing' },
+  { id: 'email', label: 'Email', limit: 'Under 25 MB', target: '23.6 MB', bitrate: 'Crisp full-length clip', note: 'Fits standard attachments' },
 ] as const;
 
 const AUDIO_QUOTES = [
-  { sec: 1.2, text: 'Trim dead air automatically across multi-track timelines.' },
-  { sec: 5.4, text: 'Export lossless transparent cutouts or crisp H.264 locally.' },
+  { sec: 1.2, text: 'Remove room hum and pauses in a single click.' },
+  { sec: 5.4, text: 'Export clean voice audio or captions ready to share.' },
 ] as const;
 
 const INVOICE_ROWS = [
@@ -84,10 +109,28 @@ export default function HeroInteractiveStage() {
   const [audioDenoise, setAudioDenoise] = useState<boolean>(true);
   const [audioActiveSec, setAudioActiveSec] = useState<number>(1.2);
   const [excelTaxPct, setExcelTaxPct] = useState<number>(0);
+  const [aiModeId, setAiModeId] = useState<(typeof AI_MODES)[number]['id']>('excel');
+
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const [tabIndicator, setTabIndicator] = useState<{ y: number; h: number }>({ y: 0, h: 36 });
+
+  useLayoutEffect(() => {
+    const sync = () => {
+      const list = tabListRef.current;
+      if (!list) return;
+      const btn = list.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!btn) return;
+      setTabIndicator({ y: btn.offsetTop, h: btn.offsetHeight });
+    };
+    sync();
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, [activeTab]);
 
   const activePdf = PDF_PRESETS.find((p) => p.id === pdfPreset) ?? PDF_PRESETS[1];
   const activeCutoutBg = CUTOUT_BACKDROPS.find((b) => b.id === cutoutBg) ?? CUTOUT_BACKDROPS[0];
   const activeVideo = VIDEO_PRESETS.find((v) => v.id === videoPreset) ?? VIDEO_PRESETS[0];
+  const activeAiMode = AI_MODES.find((m) => m.id === aiModeId) ?? AI_MODES[0];
 
   const tabs: Array<{
     id: DemoTabId;
@@ -101,11 +144,20 @@ export default function HeroInteractiveStage() {
     {
       id: 'video_edit',
       label: 'Video Studio',
-      heading: 'Multi-Track Video Studio',
+      heading: 'Video Studio',
       badge: nleRatio,
       href: '/tools/video-editor',
       cta: 'Open Video Studio',
       icon: <Film className="w-4 h-4 shrink-0" aria-hidden="true" />,
+    },
+    {
+      id: 'ai',
+      label: 'Ask AI',
+      heading: 'Ask AI',
+      badge: 'Private',
+      href: `/ai?prompt=${encodeURIComponent(activeAiMode.prompt)}`,
+      cta: 'Open Ask AI',
+      icon: <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />,
     },
     {
       id: 'cutout',
@@ -163,8 +215,7 @@ export default function HeroInteractiveStage() {
   const toolbarBar = 'bg-elevated border-line text-content-secondary';
   const searchPill = 'bg-surface border-line text-content-secondary hover:text-content';
   const sidebarBg = 'bg-main border-line';
-  const sidebarActive = 'bg-surface text-content border-line shadow-sm';
-  const sidebarIdle = 'text-content-secondary hover:text-content hover:bg-surface/80 border-transparent';
+  const sidebarIdle = 'text-content-secondary hover:text-content hover:bg-surface/60 border-transparent';
   const stageCard = 'bg-elevated border-line text-content';
   const selectedPresetCls = 'border-brand bg-brand/15 text-content';
   const hairlineBorder = 'border-line';
@@ -181,6 +232,7 @@ export default function HeroInteractiveStage() {
     if (!file) return;
     const domainMap: Record<DemoTabId, 'video' | 'image' | 'pdf' | 'audio'> = {
       video_edit: 'video',
+      ai: 'pdf',
       cutout: 'image',
       pdf: 'pdf',
       video: 'video',
@@ -225,11 +277,11 @@ export default function HeroInteractiveStage() {
       <div className={`h-11 px-3.5 sm:px-4 border-b flex items-center justify-between gap-3 ${toolbarBar}`}>
         <div className="flex items-center gap-2 shrink-0">
           <MuxaroLogo size={16} className={primaryText} />
-          <span className={`text-xs font-medium ${primaryText}`}>Studio preview</span>
+          <span className={`text-xs font-medium ${primaryText}`}>Muxaro Studio</span>
         </div>
 
         <span className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium ${mutedCopy}`}>
-          <span>Interactive demo — drop a file here to launch {currentTab.label}</span>
+          <span>Drop a file here to open {currentTab.label} right away</span>
         </span>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -237,26 +289,35 @@ export default function HeroInteractiveStage() {
             type="button"
             onClick={() => setWindowDark((prev) => !prev)}
             aria-label={windowDark ? 'Switch preview frame to light appearance' : 'Switch preview frame to dark appearance'}
-            className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${searchPill}`}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${windowDark ? 'text-cinema-muted hover:text-cinema-ink hover:bg-cinema-elevated' : 'text-content-secondary hover:text-content hover:bg-elevated'}`}
           >
             {windowDark ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span className="hidden sm:inline">{windowDark ? 'Preview light' : 'Preview dark'}</span>
+            <span className="hidden sm:inline">{windowDark ? 'Light frame' : 'Dark frame'}</span>
           </button>
         </div>
       </div>
 
       {/* Interactive 2-Pane Studio Layout */}
-      <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 md:grid-cols-[264px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]">
         {/* Left Navigation Sidebar */}
         <aside className={`p-3 sm:p-4 border-b md:border-b-0 md:border-r flex flex-col justify-between gap-4 ${sidebarBg}`}>
           <div className="space-y-4">
             <div>
               <p className={`px-2.5 pb-2 text-xs font-medium ${mutedCopy}`}>Core studios</p>
               <div
+                ref={tabListRef}
                 role="tablist"
                 aria-label="Interactive tool previews"
-                className="grid grid-cols-2 md:grid-cols-1 gap-1.5 md:gap-1"
+                className="relative grid grid-cols-2 md:grid-cols-1 gap-1.5 md:gap-1"
               >
+                <span
+                  aria-hidden="true"
+                  className="hidden md:block absolute left-0 right-0 rounded-lg border border-line bg-surface shadow-sm pointer-events-none transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+                  style={{
+                    height: `${tabIndicator.h}px`,
+                    transform: `translate3d(0, ${tabIndicator.y}px, 0)`,
+                  }}
+                />
                 {tabs.map((tab) => {
                   const active = tab.id === activeTab;
                   return (
@@ -266,17 +327,14 @@ export default function HeroInteractiveStage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`shrink-0 md:w-full h-9 px-2.5 rounded-lg border text-left text-xs font-medium flex items-center justify-between gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                        active ? sidebarActive : sidebarIdle
+                      className={`relative z-10 shrink-0 md:w-full h-9 px-3 rounded-lg border text-left text-xs font-medium flex items-center gap-2.5 whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                        active
+                          ? 'text-content font-semibold border-line bg-surface shadow-sm md:border-transparent md:bg-transparent md:shadow-none'
+                          : sidebarIdle
                       }`}
                     >
-                      <span className="flex items-center gap-2 min-w-0">
-                        {tab.icon}
-                        <span className="truncate">{tab.label}</span>
-                      </span>
-                      <span className={`hidden md:inline text-[11px] font-mono tabular-nums shrink-0 ${mutedCopy}`}>
-                        {tab.badge}
-                      </span>
+                      {tab.icon}
+                      <span>{tab.label}</span>
                     </button>
                   );
                 })}
@@ -304,7 +362,7 @@ export default function HeroInteractiveStage() {
           </div>
 
           <div className={`hidden md:flex items-center justify-between px-2.5 pt-3 border-t text-[11px] ${hairlineBorder} ${mutedCopy}`}>
-            <span>Runs locally in browser</span>
+            <span>Private on device</span>
             <Link href="/tools" className="hover:underline">
               All tools
             </Link>
@@ -319,15 +377,60 @@ export default function HeroInteractiveStage() {
             </h2>
             <Link
               href={currentTab.href}
-              className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${primaryCta}`}
+              className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center shrink-0 transition-[opacity,transform] duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${primaryCta}`}
             >
-              <span>{currentTab.cta}</span>
-              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <RollText text={currentTab.cta} />
             </Link>
           </div>
 
           {/* Interactive Tab Panels */}
           <div key={activeTab} className="muxaro-tab-panel-enter flex-1 min-h-0 flex items-center">
+            {activeTab === 'ai' && (
+              <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center">
+                <div className={`lg:col-span-7 rounded-xl border p-4 space-y-3 ${stageCard}`}>
+                  <div className={`flex items-center justify-between gap-2 pb-2.5 border-b ${hairlineBorder}`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Sparkles className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                      <span className={`text-xs font-medium truncate font-mono ${primaryText}`}>
+                        {activeAiMode.file}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-medium text-success shrink-0">Ready on device</span>
+                  </div>
+
+                  <div className="rounded-lg border border-line bg-main px-3 py-2 text-xs text-content-secondary">
+                    <span className="font-medium text-content">You:</span> {activeAiMode.prompt}
+                  </div>
+
+                  <div key={activeAiMode.id} className="muxaro-tab-panel-enter rounded-lg border border-line bg-surface p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-medium text-brand">
+                      <span>Muxaro Ask AI</span>
+                      <span className={mutedCopy}>Instant preview</span>
+                    </div>
+                    <p className={`text-xs leading-relaxed ${primaryText}`}>{activeAiMode.summary}</p>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-2.5">
+                  <p className={`text-xs font-medium ${mutedCopy}`}>Try a sample question</p>
+                  <div className="space-y-1.5">
+                    {AI_MODES.map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setAiModeId(mode.id)}
+                        className={`w-full px-3 py-2.5 rounded-xl border text-left text-xs font-medium transition-colors ${
+                          aiModeId === mode.id ? selectedPresetCls : `${stageCard} hover:border-line-hover`
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {activeTab === 'video_edit' && (
               <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center">
                 <div className={`lg:col-span-7 rounded-xl border p-3 space-y-2.5 ${stageCard}`}>
@@ -346,26 +449,28 @@ export default function HeroInteractiveStage() {
                         <source srcSet="/visuals/showcase-video-frame.webp" type="image/webp" />
                         <img
                           src="/visuals/showcase-video-frame.jpg"
-                          alt="Coastal highway frame inside video studio preview"
-                          className="w-full h-full object-cover"
+                          alt="Coastal highway clip frame inside Video Studio"
+                          width={1344}
+                          height={756}
+                          style={{
+                            transform: `scale(${(1 + (nlePlayheadSec / 12) * 0.09).toFixed(3)})`,
+                          }}
+                          className="w-full h-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                         />
                       </picture>
                       {nleCaptions && (
                         <div className="absolute bottom-2.5 inset-x-2 flex justify-center pointer-events-none">
-                          <span className="px-2.5 py-1 rounded-md bg-black/85 border border-brand/50 text-white text-[11px] font-semibold">
-                            {nlePlayheadSec < 5 ? 'Magic Cut trims dead air cleanly.' : 'Export 1080p MP4 — zero watermarks.'}
+                          <span className="px-2.5 py-1 rounded-md bg-black/85 border border-white/15 text-white text-[11px] font-medium">
+                            {nlePlayheadSec < 5 ? 'Silent pauses removed smoothly.' : 'Export crisp video — zero watermarks.'}
                           </span>
                         </div>
                       )}
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-brand text-white text-[10px] font-mono">
-                        {nleRatio}
-                      </span>
                     </div>
                   </div>
 
                   {/* Interactive Magnetic Mini Timeline */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5">
+                  <div className="space-y-2 pt-0.5">
+                    <div className="relative flex items-center gap-1.5">
                       {(nleMagicCut
                         ? [
                             { id: 'c1', label: 'Hook 0–4s', flex: 'flex-[3]' },
@@ -381,13 +486,20 @@ export default function HeroInteractiveStage() {
                       ).map((c) => (
                         <div
                           key={c.id}
-                          className={`h-6 min-w-0 px-2 rounded border border-brand/40 bg-brand/15 text-[10px] font-mono flex items-center truncate ${primaryText} ${c.flex}`}
+                          style={{ borderRadius: 4 }}
+                          className={`h-6 min-w-0 px-2 border border-brand/50 bg-brand/20 text-[10px] font-mono flex items-center truncate ${primaryText} ${c.flex}`}
                         >
                           <span className="truncate">{c.label}</span>
                         </div>
                       ))}
+                      {/* Live playhead indicator needle */}
+                      <div
+                        aria-hidden="true"
+                        style={{ left: `${Math.min(98, Math.max(2, (nlePlayheadSec / 12) * 100)).toFixed(1)}%` }}
+                        className="pointer-events-none absolute -top-1 -bottom-1 w-[2px] bg-white shadow-sm transition-[left] duration-150"
+                      />
                     </div>
-                    <label className={`flex items-center gap-2 text-[11px] font-mono ${mutedCopy}`}>
+                    <label className={`flex items-center gap-2 text-[11px] font-mono tabular-nums ${mutedCopy}`}>
                       <span>{nlePlayheadSec.toFixed(1)}s</span>
                       <input
                         type="range"
@@ -404,49 +516,83 @@ export default function HeroInteractiveStage() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 space-y-3">
-                  <p className={`text-xs font-medium ${mutedCopy}`}>Try live studio controls</p>
-                  <div className="grid grid-cols-3 gap-1.5">
+                <div className="lg:col-span-5 space-y-3.5">
+                  <p className={`text-xs font-medium ${mutedCopy}`}>Frame aspect ratio</p>
+                  {/* Unified Segmented Ratio Control */}
+                  <div
+                    role="group"
+                    aria-label="Frame aspect ratio presets"
+                    className={`grid grid-cols-3 p-1 rounded-lg border ${hairlineBorder} ${windowDark ? 'bg-black/30' : 'bg-elevated'}`}
+                  >
                     {(['16:9', '9:16', '1:1'] as const).map((r) => (
                       <button
                         key={r}
                         type="button"
+                        aria-pressed={nleRatio === r}
                         onClick={() => setNleRatio(r)}
-                        className={`h-9 rounded-xl border text-xs font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                          nleRatio === r ? selectedPresetCls : `${stageCard} hover:border-line-hover`
+                        className={`h-7 rounded-[6px] text-xs font-mono font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+                          nleRatio === r
+                            ? windowDark
+                              ? 'bg-cinema-ink text-cinema shadow-sm'
+                              : 'bg-surface text-content shadow-sm'
+                            : mutedCopy
                         }`}
                       >
                         {r}
                       </button>
                     ))}
                   </div>
-                  <div className="space-y-2">
+
+                  {/* Clean Hairline Toggle Rows with Real Switches */}
+                  <div className={`divide-y border-t border-b ${hairlineBorder}`}>
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={nleMagicCut}
                       onClick={() => setNleMagicCut((v) => !v)}
-                      className={`w-full px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                        nleMagicCut ? selectedPresetCls : stageCard
-                      }`}
+                      className="w-full py-2.5 text-xs font-medium flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                        <span>AI Magic Cut (Strip Pauses)</span>
+                      <span className={`inline-flex items-center gap-2 ${primaryText}`}>
+                        <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                        <span>Skip silent pauses</span>
                       </span>
-                      <span className="font-mono text-[11px]">{nleMagicCut ? 'ON' : 'OFF'}</span>
+                      <span
+                        aria-hidden="true"
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          nleMagicCut ? 'bg-brand' : windowDark ? 'bg-white/15' : 'bg-black/15'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                            nleMagicCut ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                          }`}
+                        />
+                      </span>
                     </button>
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={nleCaptions}
                       onClick={() => setNleCaptions((v) => !v)}
-                      className={`w-full px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-                        nleCaptions ? selectedPresetCls : stageCard
-                      }`}
+                      className="w-full py-2.5 text-xs font-medium flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
-                      <span>Auto Captions Overlay</span>
-                      <span className="font-mono text-[11px]">{nleCaptions ? 'ON' : 'OFF'}</span>
+                      <span className={primaryText}>Subtitles &amp; captions</span>
+                      <span
+                        aria-hidden="true"
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          nleCaptions ? 'bg-brand' : windowDark ? 'bg-white/15' : 'bg-black/15'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                            nleCaptions ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                          }`}
+                        />
+                      </span>
                     </button>
                   </div>
-                  <p className={`text-[11px] ${mutedCopy}`}>
-                    Full studio includes Chrome/Webcam Teleprompter, Chroma Key, 5-Band EQ &amp; 4K export.
+                  <p className={`text-[11px] leading-relaxed ${mutedCopy}`}>
+                    Trim clips, add subtitles, resize for Reels or Shorts, and save in crisp quality.
                   </p>
                 </div>
               </div>
@@ -501,7 +647,7 @@ export default function HeroInteractiveStage() {
                       Original
                     </div>
                     <div className="pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-md bg-surface/95 border border-line text-content text-[11px] font-medium">
-                      PNG Cutout
+                      Clean Cutout
                     </div>
 
                     <input
@@ -517,7 +663,7 @@ export default function HeroInteractiveStage() {
                 </div>
 
                 <div className="lg:col-span-5 space-y-3">
-                  <p className={`text-xs font-medium ${mutedCopy}`}>Test backdrop &amp; edge matte</p>
+                  <p className={`text-xs font-medium ${mutedCopy}`}>Try background colors</p>
                   <div className="grid grid-cols-2 gap-2">
                     {CUTOUT_BACKDROPS.map((bg) => {
                       const selected = bg.id === cutoutBg;
@@ -547,7 +693,7 @@ export default function HeroInteractiveStage() {
                       }`}
                     >
                       <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{cutoutZoom ? '2x Edge On' : '1.5x Edge Lens'}</span>
+                      <span>{cutoutZoom ? 'Zoom On' : '1.5× Zoom'}</span>
                     </button>
                     <button
                       type="button"
@@ -556,7 +702,7 @@ export default function HeroInteractiveStage() {
                         cutoutShadow ? selectedPresetCls : stageCard
                       }`}
                     >
-                      <span>{cutoutShadow ? 'Shadow On' : 'Drop Shadow'}</span>
+                      <span>{cutoutShadow ? 'Shadow On' : 'Soft Shadow'}</span>
                     </button>
                   </div>
                 </div>
@@ -638,7 +784,7 @@ export default function HeroInteractiveStage() {
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-cinema-ink truncate">coastal-drive-clip.mp4</p>
                       <p className="text-[11px] text-cinema-muted">
-                        {activeVideo.limit} limit / {activeVideo.bitrate}
+                        {activeVideo.limit} — {activeVideo.bitrate}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -673,7 +819,7 @@ export default function HeroInteractiveStage() {
                       );
                     })}
                   </div>
-                  <p className={`text-xs ${mutedCopy}`}>Two-pass bitrate target keeps audio in exact sync.</p>
+                  <p className={`text-xs ${mutedCopy}`}>Automatically balances sharp video and clear sound to fit your size limit.</p>
                 </div>
               </div>
             )}
@@ -682,9 +828,9 @@ export default function HeroInteractiveStage() {
               <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center">
                 <div className={`lg:col-span-7 rounded-xl border p-4 space-y-3 ${stageCard}`}>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-mono font-semibold">interview-stem.wav</span>
-                    <span className="px-2 py-0.5 rounded bg-brand/15 text-brand font-mono text-[10px]">
-                      {audioDenoise ? 'afftdn -25dB + Loudnorm' : 'Raw Mic Signal'}
+                    <span className="font-medium">podcast-recording.mp3</span>
+                    <span className="px-2 py-0.5 rounded bg-brand/15 text-brand font-medium text-[11px]">
+                      {audioDenoise ? 'Studio Clear' : 'Original Audio'}
                     </span>
                   </div>
                   <div className="h-16 px-2 rounded-lg bg-[#0B0D12] border border-white/10 flex items-center gap-1 overflow-hidden">
@@ -722,7 +868,7 @@ export default function HeroInteractiveStage() {
                 </div>
 
                 <div className="lg:col-span-5 space-y-3">
-                  <p className={`text-xs font-medium ${mutedCopy}`}>Studio Audio Processing</p>
+                  <p className={`text-xs font-medium ${mutedCopy}`}>Clean voice &amp; subtitles</p>
                   <button
                     type="button"
                     onClick={() => setAudioDenoise((d) => !d)}
@@ -730,11 +876,11 @@ export default function HeroInteractiveStage() {
                       audioDenoise ? selectedPresetCls : stageCard
                     }`}
                   >
-                    <span>AI Noise Suppress (FFT)</span>
+                    <span>Voice Cleanup</span>
                     <span className="font-mono">{audioDenoise ? 'ON' : 'OFF'}</span>
                   </button>
                   <p className={`text-xs leading-relaxed ${mutedCopy}`}>
-                    Automatic captions, noise cleanup, 10-band EQ, loudness normalization &amp; WAV/MP3 stem export.
+                    Removes room echo and background hum automatically, and creates ready-to-share captions.
                   </p>
                 </div>
               </div>

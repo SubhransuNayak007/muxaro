@@ -89,9 +89,108 @@ export const SEMANTIC_ROUTES: SemanticRouteDefinition[] = [
       'give me the main takeaways and summary of this file',
       'what is this document saying in simple bullet points',
       'tldr key points and deadlines',
+      'synthesize the overarching thesis and executive insights',
+    ],
+  },
+  {
+    id: 'extract-tables',
+    suite: 'pdf',
+    utterances: [
+      'pull numerical data and structured rows into tables',
+      'extract tabular metrics and columns from pages',
+      'list statistics and key numbers in table form',
+    ],
+  },
+  {
+    id: 'mindmap',
+    suite: 'pdf',
+    utterances: [
+      'create a visual branching topic mind map diagram',
+      'map out concept hierarchy and sections visually',
+      'show topic tree structure of this document',
+    ],
+  },
+  {
+    id: 'pdf-to-excel',
+    suite: 'pdf',
+    utterances: [
+      'export tables from this pdf into an excel spreadsheet workbook',
+      'convert document grids into xlsx sheet download',
+    ],
+  },
+  {
+    id: 'pdf-to-word',
+    suite: 'pdf',
+    utterances: [
+      'convert this pdf document into editable word docx file',
+      'export report pages as microsoft word document',
+    ],
+  },
+  {
+    id: 'python-analytics',
+    suite: 'general',
+    utterances: [
+      'compute statistics regression or plot chart using python code',
+      'analyze csv data mathematically and generate graph plot',
     ],
   },
 ];
+
+const SEMANTIC_HASH_DIM = 128;
+
+function fnv1aHash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function l2Normalize(vec: number[]): number[] {
+  let sumSq = 0;
+  for (let i = 0; i < vec.length; i += 1) sumSq += vec[i] * vec[i];
+  const norm = Math.sqrt(sumSq) || 1;
+  return vec.map((v) => v / norm);
+}
+
+/**
+ * Deterministic zero-download hybrid token-stem + char-trigram embedding centroid vector.
+ * Bridges paraphrase gaps ("tabular grid" / "spreadsheet") in <1ms before any ML weight downloads.
+ */
+export function computeHashSemanticVector(text: string): number[] {
+  const vec = new Array<number>(SEMANTIC_HASH_DIM).fill(0);
+  const clean = text.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').trim();
+  if (!clean) return vec;
+  const words = clean.split(/\s+/).filter((w) => w.length >= 2);
+  for (const w of words) {
+    const stem = w.length > 5 ? w.slice(0, 5) : w;
+    vec[fnv1aHash(`w:${stem}`) % SEMANTIC_HASH_DIM] += 2.0;
+    for (let i = 0; i <= w.length - 3; i += 1) {
+      vec[fnv1aHash(`g:${w.slice(i, i + 3)}`) % SEMANTIC_HASH_DIM] += 0.9;
+    }
+  }
+  return l2Normalize(vec);
+}
+
+const PRECOMPUTED_HASH_CENTROIDS = new Map<string, { utteranceVecs: number[][]; centroid: number[] }>(
+  SEMANTIC_ROUTES.map((route) => {
+    const utteranceVecs = route.utterances.map((u) => computeHashSemanticVector(u));
+    const centroidSum = new Array<number>(SEMANTIC_HASH_DIM).fill(0);
+    for (const uv of utteranceVecs) {
+      for (let i = 0; i < SEMANTIC_HASH_DIM; i += 1) centroidSum[i] += uv[i];
+    }
+    return [route.id, { utteranceVecs, centroid: l2Normalize(centroidSum) }];
+  })
+);
+
+export type ConfidenceBand = 'high' | 'medium' | 'low';
+
+export function evaluateRouteConfidenceBand(score: number): ConfidenceBand {
+  if (score >= 0.72) return 'high';
+  if (score >= 0.48) return 'medium';
+  return 'low';
+}
 
 type EmbedFn = (text: string) => Promise<number[]>;
 
@@ -182,12 +281,21 @@ export async function scoreSemanticRoutes(
 
   const embed = await getOfflineEmbeddingFn(allowModelDownload);
   if (!embed) {
-    // Fast zero-download lexical cosine fallback
+    // Zero-download Hybrid Hash-Centroid + Lexical Cosine scorer
+    const qVec = computeHashSemanticVector(query);
     return routes
-      .map((r) => ({
-        id: r.id,
-        score: Math.max(...r.utterances.map((u) => lexicalSimilarity(query, u))),
-      }))
+      .map((r) => {
+        const entry = PRECOMPUTED_HASH_CENTROIDS.get(r.id);
+        const lexMax = Math.max(...r.utterances.map((u) => lexicalSimilarity(query, u)));
+        if (!entry) return { id: r.id, score: Math.round(lexMax * 1000) / 1000 };
+        const uttMax = entry.utteranceVecs.reduce((mx, v) => Math.max(mx, dotCosine(qVec, v)), 0);
+        const centroidSim = dotCosine(qVec, entry.centroid);
+        const blended = Math.min(1, uttMax * 0.55 + centroidSim * 0.25 + lexMax * 0.25);
+        return {
+          id: r.id,
+          score: Math.round(blended * 1000) / 1000,
+        };
+      })
       .sort((a, b) => b.score - a.score);
   }
 

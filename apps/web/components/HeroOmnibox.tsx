@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import Link from 'next/link';
 import {
   Link2,
   Loader2,
@@ -214,28 +215,28 @@ export default function HeroOmnibox({
   };
 
   return (
-    <div className="w-full max-w-[540px] mx-auto space-y-3">
-      {/* Minimal Single-Row Floating Pill (usealmanac composition) */}
+    <div className="w-full max-w-[580px] mx-auto space-y-3">
+      {/* Clean Consumer Drop & Action Bar */}
       <form
         onSubmit={handleSubmitForm}
-        className={`relative w-full h-[56px] p-[5px] rounded-[18px] bg-surface flex items-center gap-1 transition-[border-color,box-shadow] duration-150 focus-within:border-focus ${
+        className={`relative w-full h-[54px] p-[5px] rounded-full bg-surface flex items-center gap-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-focus ${
           isDragging
             ? 'border border-brand ring-4 ring-brand/15 shadow-lg'
             : 'border border-line-hover shadow-md'
         }`}
       >
         {isDragging ? (
-          <div className="w-full h-full rounded-[13px] bg-brand/5 px-4 flex items-center justify-center gap-2 pointer-events-none select-none">
+          <div className="w-full h-full rounded-full bg-brand/5 px-4 flex items-center justify-center gap-2 pointer-events-none select-none">
             <Link2 className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
             <span className="text-sm font-medium text-brand tracking-[-0.01em] truncate">
-              Drop file inside Omnibox
+              Drop your file to get started
             </span>
           </div>
         ) : (
           <>
             <span
               aria-hidden="true"
-              className="h-[44px] w-[40px] rounded-[13px] inline-flex items-center justify-center text-content-secondary shrink-0 pointer-events-none"
+              className="h-[42px] w-[40px] rounded-full inline-flex items-center justify-center text-content-secondary shrink-0 pointer-events-none"
             >
               {probing ? (
                 <Loader2 className="w-4 h-4 text-brand motion-safe:animate-spin" aria-hidden="true" />
@@ -258,17 +259,14 @@ export default function HeroOmnibox({
               }}
               onFocus={() => onFocusChange?.(true)}
               onBlur={() => onFocusChange?.(false)}
-              placeholder="Ask a task, drop a file, or paste a link…"
-              aria-label="Ask a task, drop a file, or paste a web link"
-              className="muxaro-bare-input flex-1 min-w-0 h-[44px] px-1.5 bg-transparent border-0 text-[15px] text-content placeholder:text-content-tertiary font-sans focus:outline-none focus:ring-0 select-text"
+              placeholder="Drop a file or link…"
+              aria-label="Drop a file, paste a web link, or search a tool"
+              className="muxaro-bare-input flex-1 min-w-0 h-[42px] px-1 bg-transparent border-0 text-[14.5px] text-content placeholder:text-content-tertiary font-sans focus:outline-none focus:ring-0 select-text"
             />
 
             {hasInput && looksLikeUrl && (
-              <span
-                title="Fetching web links requires an internet connection"
-                className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-warning-bg text-warning text-[11px] font-medium shrink-0"
-              >
-                Needs internet
+              <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-elevated text-content-secondary text-[11px] font-medium shrink-0">
+                Web link
               </span>
             )}
 
@@ -290,7 +288,7 @@ export default function HeroOmnibox({
             <button
               type="submit"
               disabled={probing}
-              className="h-[44px] px-5 rounded-[13px] bg-content hover:opacity-90 disabled:opacity-50 text-surface text-[14.5px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-opacity shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="h-[42px] px-4 sm:px-5 rounded-full bg-content hover:opacity-90 disabled:opacity-50 text-surface text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-opacity shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               <span>
                 {probing
@@ -306,17 +304,40 @@ export default function HeroOmnibox({
         )}
       </form>
 
-      {/* Secondary Quiet Action Line (browser-only sample trigger, zero unverified binary links) */}
-      <p className="text-[13px] text-content-secondary text-center leading-relaxed">
-        No file handy?{' '}
+      {/* Quiet Inline Quick Actions & Sample Trigger */}
+      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[13px] text-content-secondary pt-0.5">
+        <Link
+          href="/tools/pdf/compress"
+          className="font-medium text-content-secondary hover:text-content hover:underline underline-offset-4 decoration-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+        >
+          Compress PDF
+        </Link>
+        <Link
+          href="/tools/image/background-remove"
+          className="font-medium text-content-secondary hover:text-content hover:underline underline-offset-4 decoration-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+        >
+          Remove background
+        </Link>
+        <Link
+          href="/tools/video-compressor"
+          className="font-medium text-content-secondary hover:text-content hover:underline underline-offset-4 decoration-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+        >
+          Shrink video
+        </Link>
+        <Link
+          href="/tools/pdf/pdf-to-excel"
+          className="font-medium text-content-secondary hover:text-content hover:underline underline-offset-4 decoration-line-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+        >
+          PDF to Excel
+        </Link>
         <button
           type="button"
           onClick={() => onDemoFile('pdf')}
-          className="font-medium text-content underline underline-offset-4 decoration-line-hover hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
+          className="font-medium text-content underline underline-offset-4 decoration-line-hover hover:text-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded"
         >
-          Try a sample PDF
+          Try sample PDF
         </button>
-      </p>
+      </div>
 
       {(inputError || url.length > 256) && (
         <div className="flex items-center justify-center gap-3 text-[11px]" aria-live="polite">

@@ -828,6 +828,10 @@ export function normalizeManifest(
     permitted: raw?.rightsCheck ? Boolean(raw.rightsCheck.isPermitted) : Boolean(raw?.permitted ?? true),
     rightsNote: raw?.rightsCheck?.reason || raw?.rightsNote || '',
     isCarousel: Boolean(raw?.isCarousel),
+    directStreamUrl: typeof raw?.directStreamUrl === 'string' ? raw.directStreamUrl : undefined,
+    deliveryMode:
+      raw?.deliveryMode === 'zero-hop' || raw?.deliveryMode === 'tunnel' ? raw.deliveryMode : undefined,
+    extractedOnClient: Boolean(raw?.extractedOnClient),
     clientUserAgent: typeof raw?.clientUserAgent === 'string' ? raw.clientUserAgent : undefined,
     capabilities:
       raw?.capabilities && typeof raw.capabilities === 'object'
@@ -1226,7 +1230,7 @@ class ApiClient {
         return manifest;
       }
 
-      const tryDirectClientExtraction = async (): Promise<MediaManifest | null> => {
+      const tryDirectClientExtraction = async (timeoutMs = 3500): Promise<MediaManifest | null> => {
         if (typeof window === 'undefined') return null;
         try {
           const [{ extractMediaViaDirectBridge }, { tryClientCorsSafeExtract }] = await Promise.all([
@@ -1234,7 +1238,7 @@ class ApiClient {
             import('./media/client-fallback-extractor'),
           ]);
           const [bridgeRes, corsRes] = await Promise.all([
-            extractMediaViaDirectBridge(normalizedUrl, 3500).catch(() => null),
+            extractMediaViaDirectBridge(normalizedUrl, timeoutMs).catch(() => null),
             tryClientCorsSafeExtract(normalizedUrl, signal).catch(() => null),
           ]);
           if (bridgeRes && typeof bridgeRes === 'object') {
@@ -1248,6 +1252,32 @@ class ApiClient {
         }
         return null;
       };
+
+      // Path A fast-path: if the residential browser extension/userscript is active for YouTube,
+      // extract directly on the user's residential IP first (zero datacenter bot block).
+      if (
+        typeof window !== 'undefined' &&
+        /(?:youtube\.com|youtu\.be)/i.test(normalizedUrl)
+      ) {
+        try {
+          const { isMuxaroDirectActive, extractMediaViaDirectBridge } = await import('./background-download.ts');
+          if (isMuxaroDirectActive()) {
+            const bridgeRaw = await extractMediaViaDirectBridge(normalizedUrl, 8000).catch(() => null);
+            if (bridgeRaw && typeof bridgeRaw === 'object') {
+              const directManifest = normalizeManifest(bridgeRaw, {
+                sourceUrl: normalizedUrl,
+                isLocalUpload: false,
+              });
+              if (directManifest.videoStreams.length > 0 || directManifest.audioStreams.length > 0) {
+                this.probeManifestCache.set(cacheKey, { manifest: directManifest, expiresAt: Date.now() + 5 * 60_000 });
+                return directManifest;
+              }
+            }
+          }
+        } catch {
+          // Fall back to backend probe
+        }
+      }
 
       const probeWithTransientBackoff = async (): Promise<any> => {
         const maxRetries = 0;

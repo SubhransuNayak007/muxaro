@@ -3790,6 +3790,65 @@ async function synthesizeDesktopSpeechMp3(text: string): Promise<Buffer> {
   }
 }
 
+const LAN_MESH_MAX_PIN_FAILURES = 5;
+const LAN_MESH_WINDOW_MS = 60_000;
+const LAN_MESH_LOCKOUT_MS = 5 * 60_000;
+const lanMeshPinFailures = new Map<string, { hits: number; windowStartMs: number; blockedUntilMs: number }>();
+
+function isAllowedLanMeshOrigin(rawOrigin: string): boolean {
+  const origin = rawOrigin.trim().toLowerCase();
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:' && (host === 'muxaro.vercel.app' || host === 'muxaro.app' || host.endsWith('.muxaro.app'))) {
+      return true;
+    }
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function checkLanMeshPinWithLockout(
+  req: http.IncomingMessage,
+  providedPin: string
+): { allowed: true } | { allowed: false; status: number; retryAfterSec?: number; message: string } {
+  const clientIp = req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = lanMeshPinFailures.get(clientIp);
+  if (entry && entry.blockedUntilMs > now) {
+    const retryAfterSec = Math.max(1, Math.ceil((entry.blockedUntilMs - now) / 1000));
+    return {
+      allowed: false,
+      status: 429,
+      retryAfterSec,
+      message: `Too many invalid LAN Mesh PIN attempts. Retry in ${retryAfterSec}s.`,
+    };
+  }
+  if (!lanMeshPin || !timingSafePinEqual(providedPin, lanMeshPin)) {
+    const fresh = !entry || now - entry.windowStartMs > LAN_MESH_WINDOW_MS;
+    const hits = fresh ? 1 : entry.hits + 1;
+    const blockedUntilMs = hits >= LAN_MESH_MAX_PIN_FAILURES ? now + LAN_MESH_LOCKOUT_MS : 0;
+    lanMeshPinFailures.set(clientIp, {
+      hits,
+      windowStartMs: fresh ? now : entry.windowStartMs,
+      blockedUntilMs,
+    });
+    return {
+      allowed: false,
+      status: blockedUntilMs > 0 ? 429 : 401,
+      ...(blockedUntilMs > 0 ? { retryAfterSec: Math.ceil(LAN_MESH_LOCKOUT_MS / 1000) } : {}),
+      message: 'Valid 6-digit X-Muxaro-Pin header is required.',
+    };
+  }
+  lanMeshPinFailures.delete(clientIp);
+  return { allowed: true };
+}
+
 async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean; url?: string; pin?: string }> {
   if (!enabled) {
     if (lanMeshServer) {
@@ -3798,15 +3857,26 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
       activeLanMeshRef = null;
       lanMeshPort = 0;
       lanMeshPin = '';
+      lanMeshPinFailures.clear();
     }
     return { enabled: false };
   }
   if (lanMeshServer && lanMeshPort > 0) {
     return { enabled: true, url: `http://${getLanIpAddress()}:${lanMeshPort}`, pin: lanMeshPin };
   }
-  lanMeshPin = String(Math.floor(100000 + Math.random() * 900000));
+  lanMeshPinFailures.clear();
+  lanMeshPin = String(crypto.randomInt(100000, 1000000));
   lanMeshServer = http.createServer(async (req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const origin = String(req.headers.origin || '');
+    if (origin) {
+      if (!isAllowedLanMeshOrigin(origin)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden Origin');
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Muxaro-Pin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') {
@@ -3817,16 +3887,20 @@ async function toggleLanMeshServer(enabled: boolean): Promise<{ enabled: boolean
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath === '/api/v1/ai/runtime') {
       const providedPin = String(req.headers['x-muxaro-pin'] || '');
-      if (!lanMeshPin || !timingSafePinEqual(providedPin, lanMeshPin)) {
-        return sendJson(res, 403, { ok: false, error: 'Valid 6-digit X-Muxaro-Pin header is required.' });
+      const check = checkLanMeshPinWithLockout(req, providedPin);
+      if (!check.allowed) {
+        if (check.retryAfterSec) res.setHeader('Retry-After', String(check.retryAfterSec));
+        return sendJson(res, check.status === 429 ? 429 : 403, { ok: false, error: check.message });
       }
       const data = await detectDesktopAiRuntime();
       return sendJson(res, 200, { ok: true, data });
     }
     if ((urlPath === '/api/v1/ai/chat' || urlPath === '/api/v1/ai/chat/stream') && req.method === 'POST') {
       const providedPin = String(req.headers['x-muxaro-pin'] || '');
-      if (!lanMeshPin || !timingSafePinEqual(providedPin, lanMeshPin)) {
-        return sendJson(res, 401, { ok: false, error: 'Valid 6-digit X-Muxaro-Pin header is required.' });
+      const check = checkLanMeshPinWithLockout(req, providedPin);
+      if (!check.allowed) {
+        if (check.retryAfterSec) res.setHeader('Retry-After', String(check.retryAfterSec));
+        return sendJson(res, check.status, { ok: false, error: check.message });
       }
       const body = await readJsonBody(req);
       if (urlPath === '/api/v1/ai/chat/stream') {
@@ -4427,10 +4501,42 @@ function registerIpcHandlers(): void {
       localPort,
     };
   });
-  ipcMain.handle('muxaro:open-file', async (_ev, filePath: unknown) => {
-    if (typeof filePath !== 'string' || !fs.existsSync(filePath)) return false;
-    const res = await shell.openPath(filePath);
-    return res === '';
+  ipcMain.handle('muxaro:open-file', async (ev, filePath: unknown) => {
+    const senderUrl = ev.senderFrame?.url || '';
+    if (!localPort || !senderUrl.startsWith(`http://127.0.0.1:${localPort}/`)) {
+      return false;
+    }
+    if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0') || !fs.existsSync(filePath)) {
+      return false;
+    }
+    const BLOCKED_OPEN_EXTS = new Set(['.exe', '.msi', '.bat', '.cmd', '.ps1', '.vbs', '.js', '.jse', '.scr', '.com', '.wsf']);
+    try {
+      const realTarget = fs.realpathSync(filePath);
+      const st = fs.lstatSync(realTarget);
+      if (!st.isFile() || st.isSymbolicLink()) return false;
+      if (BLOCKED_OPEN_EXTS.has(path.extname(realTarget).toLowerCase())) return false;
+
+      const downloadsRoot = fs.realpathSync(getUserMuxaroDownloadsDir());
+      const norm = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+      const rel = path.relative(norm(downloadsRoot), norm(realTarget));
+      const isInsideDownloads = Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+      const isKnownJobOutput = Array.from(jobs.values()).some((j) => {
+        if (!j.outputPath || !fs.existsSync(j.outputPath)) return false;
+        try {
+          return norm(fs.realpathSync(j.outputPath)) === norm(realTarget);
+        } catch {
+          return false;
+        }
+      });
+      if (!isInsideDownloads && !isKnownJobOutput) {
+        return false;
+      }
+
+      const res = await shell.openPath(realTarget);
+      return res === '';
+    } catch {
+      return false;
+    }
   });
   ipcMain.handle('muxaro:show-in-folder', async (_ev, filePath: unknown) => {
     if (typeof filePath === 'string' && fs.existsSync(filePath)) {

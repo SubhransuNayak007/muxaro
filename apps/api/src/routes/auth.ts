@@ -603,10 +603,22 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const requestId = (request.id as string) || `req_${Date.now()}`;
       const auth = await requireAuth(request, reply);
-      if (!auth || reply.sent || !auth.user) return;
+      if (!auth || reply.sent || !auth.user || !auth.session) return;
 
       try {
-        const setup = authService.setupMfa(auth.user.id);
+        const body = (request.body || {}) as { currentCode?: string; code?: string };
+        const setup = authService.setupMfa({
+          userId: auth.user.id,
+          mfaVerified: auth.session.mfaVerified,
+          currentCode:
+            typeof body.currentCode === 'string'
+              ? body.currentCode
+              : typeof body.code === 'string'
+                ? body.code
+                : undefined,
+          ipAddress: request.ip,
+          requestId,
+        });
         return reply.code(200).send({
           success: true,
           data: setup,

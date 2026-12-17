@@ -56,23 +56,23 @@ const FLAGSHIP_WORKSTATIONS = [
   {
     href: '/tools/video-editor',
     title: 'Video Timeline Studio',
-    subtitle: 'Magnetic timeline cuts, Descript script edits & 9:16 framing',
+    subtitle: 'Trim clips, add subtitles & resize cleanly for mobile',
     icon: Film,
     tone: 'text-warning bg-warning-bg border-warning/25',
     badge: '60fps',
   },
   {
     href: '/tools/audio-editor',
-    title: 'Audio Workstation',
-    subtitle: 'Peak waveform trimming, 10-band EQ & stem splitter',
+    title: 'Audio Studio',
+    subtitle: 'Trim waveforms, clean voice noise & isolate vocals',
     icon: AudioWaveform,
     tone: 'text-success bg-success-bg border-success/20',
-    badge: 'DAW',
+    badge: 'Audio',
   },
   {
     href: '/tools/image',
-    title: 'Image Studio',
-    subtitle: 'Smart cutout, WebP/AVIF optimize & EXIF privacy scrubber',
+    title: 'Photo Studio',
+    subtitle: 'Remove backgrounds, shrink size & clean photo details',
     icon: ImageIcon,
     tone: 'text-brand bg-brand/12 border-brand/20',
     badge: 'Local',
@@ -80,10 +80,10 @@ const FLAGSHIP_WORKSTATIONS = [
   {
     href: '/tools/workflows',
     title: 'Workflows & Batch',
-    subtitle: 'Chain multi-step local DAG pipelines across tools',
+    subtitle: 'Chain multiple steps to process a folder in one go',
     icon: GitBranch,
     tone: 'text-content bg-surface-elevated border-line',
-    badge: 'DAG',
+    badge: 'Batch',
   },
 ] as const;
 
@@ -203,7 +203,7 @@ export default function StudioSuiteBrowser({
         onClick={() => handleOpen(ws.href)}
         className={`${
           mobileCarousel ? 'app-snap-item w-[68%] min-[420px]:w-[48%] shrink-0' : ''
-        } app-card-tactile rounded-[22px] p-3.5 text-left flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+        } app-card-tactile rounded-[22px] p-3.5 text-left flex flex-col justify-between gap-2.5 motion-safe:transition-[transform,border-color] motion-safe:duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
       >
         <div className="flex items-center justify-between gap-2">
           <span className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${ws.tone}`}>
@@ -235,13 +235,13 @@ export default function StudioSuiteBrowser({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-base sm:text-lg font-display font-semibold tracking-tight text-content">
+                  <h1 className="text-lg sm:text-xl font-serif font-normal tracking-[-0.02em] text-content">
                     Media &amp; Tool Studio
                   </h1>
-                  <GlassBadge className="bg-brand text-white text-[10px]">Local</GlassBadge>
+                  <GlassBadge className="bg-brand text-white text-[10px]">Private</GlassBadge>
                 </div>
                 <p className="text-xs text-content-secondary">
-                  {ALL_STUDIO_TOOLS.length} on-device engines for video, audio, images, and link extraction.
+                  {ALL_STUDIO_TOOLS.length} free tools for video, audio, photos, and PDFs right on your device.
                 </p>
               </div>
 
@@ -322,12 +322,12 @@ export default function StudioSuiteBrowser({
                 <GlassActionButton
                   size="sm"
                   material="tinted"
-                  pendingLabel="Probing"
+                  pendingLabel="Checking"
                   successLabel="Opened"
                   onAction={handleInspectLink}
                   className="bg-brand text-white shrink-0"
                 >
-                  Inspect
+                  Open link
                 </GlassActionButton>
               </form>
             </div>

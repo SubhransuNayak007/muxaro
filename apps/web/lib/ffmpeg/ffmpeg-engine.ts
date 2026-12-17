@@ -588,6 +588,7 @@ export class FFmpegEngine {
 
     let targetDur = expectedDurationSec && expectedDurationSec > 0 ? expectedDurationSec : 0;
     let maxEmittedPct = 8;
+    const recentLogs: string[] = [];
 
     const emitPct = (pct: number, extra: Partial<FFmpegProgress> = {}) => {
       const safePct = Math.max(maxEmittedPct, Math.min(96, Math.round(pct)));
@@ -612,6 +613,10 @@ export class FFmpegEngine {
     };
 
     const logHandler = ({ message }: { message: string }) => {
+      if (message) {
+        recentLogs.push(message.trim());
+        if (recentLogs.length > 8) recentLogs.shift();
+      }
       onLog?.(message);
 
       if (targetDur <= 0) {
@@ -667,7 +672,12 @@ export class FFmpegEngine {
     try {
       const ret = await this.ffmpeg.exec(args);
       if (ret !== 0) {
-        throw new Error(`FFmpeg exited with non-zero status code: ${ret}`);
+        const detail = recentLogs.filter(Boolean).slice(-3).join(' | ');
+        throw new Error(
+          detail
+            ? `FFmpeg exited with status ${ret}: ${detail}`
+            : `FFmpeg exited with non-zero status code: ${ret}`
+        );
       }
     } finally {
       this.ffmpeg.off('progress', progressHandler);

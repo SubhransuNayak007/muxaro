@@ -9,6 +9,7 @@ import type {
   CitationRef,
   ClarificationOption,
   ExtractedTable,
+  GeneratedChartSpec,
   HarnessTelemetrySummary,
   MindMapNode,
   OfflineMultiPhasePlan,
@@ -63,6 +64,7 @@ export interface ChatCardMessage {
   };
   piiHits?: PiiFinding[];
   tables?: ExtractedTable[];
+  charts?: GeneratedChartSpec[];
   mindMap?: MindMapNode;
   audioUrl?: string;
   audioScript?: string;

@@ -122,22 +122,28 @@ export function planRecipeFromPrompt(
     });
   }
 
+  const kbMatch = clean.match(/(?:<=?|under|below|max|to|at|\b)\s*(\d+(?:\.\d+)?)\s*(?:kb|kilobytes?)\b/i);
+  const targetSizeKb = kbMatch ? Math.max(10, Math.round(Number(kbMatch[1]))) : undefined;
   if (
-    /\b(compress|shrink)\b/i.test(clean) ||
-    /\b(make|reduce|optimize|lower)\b.{0,18}\b(smaller|size|pdf|file)\b/i.test(clean) ||
-    /\bfile\s*size\b/i.test(clean)
+    /\b(compress|compact|shrink)\b/i.test(clean) ||
+    /\b(make|reduce|optimize|lower)\b.{0,18}\b(smaller|size|pdf|file|more)\b/i.test(clean) ||
+    /\bfile\s*size\b/i.test(clean) ||
+    Boolean(targetSizeKb)
   ) {
     const mode = /\b(lossless|qpdf)\b/i.test(clean)
       ? 'lossless'
       : /\b(gray|grey|grayscale)\b/i.test(clean)
         ? 'grayscale'
-        : 'balanced';
+        : /\b(more|max|maximum|strong|tighter|extreme|heavy|smaller)\b/i.test(clean) || targetSizeKb
+          ? 'strong'
+          : 'balanced';
+    const label = targetSizeKb ? `< ${targetSizeKb} KB` : mode;
     pushStep({
       toolId: 'compress_pdf',
-      title: `Compress PDF (${mode})`,
+      title: `Compress PDF (${label})`,
       description: 'Shrink streams and images without uploading to any server',
       destructive: false,
-      params: { mode },
+      params: { mode, ...(targetSizeKb ? { targetSizeKb } : {}) },
     });
   }
 

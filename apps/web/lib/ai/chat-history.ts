@@ -65,6 +65,14 @@ export interface StoredChatMessage {
     pageNumber?: number;
     children: unknown[];
   };
+  charts?: Array<{
+    id: string;
+    title: string;
+    subtitle?: string;
+    kind: 'bar' | 'line';
+    unit?: string;
+    series: Array<{ label: string; value: number; formattedValue?: string; pageNumber?: number }>;
+  }>;
   audioScript?: string;
   recipeSteps?: Array<{
     id: string;
@@ -172,6 +180,7 @@ function compactSessionsForQuota(sessions: ChatSessionRecord[], stripCount: numb
         plotDataUrls: undefined,
         citations: undefined,
         tables: undefined,
+        charts: undefined,
         mindMap: undefined,
         piiHits: undefined,
       })),

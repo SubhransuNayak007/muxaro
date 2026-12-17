@@ -2,12 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Bot,
   Camera,
-  Check,
   FlipHorizontal,
   FlipVertical,
-  Flame,
   Loader2,
   Mic,
   Music,
@@ -23,27 +20,34 @@ import {
   Wand2,
 } from 'lucide-react';
 import { AdaptiveGlassButton, AdaptiveGlassTabs, AdaptiveRangeSlider } from '@/components/glass/AdaptiveGlass';
+import AiDirectorPanel from './AiDirectorPanel';
+import MotionEffectsInspector from './MotionEffectsInspector';
 import TranscriptEditPane from './TranscriptEditPane';
+import { SPEED_RAMP_OPTIONS } from '@/lib/video/studio-effects-and-ai';
 import type {
+  AiChatMessage,
   AspectFitMode,
   AspectGuide,
   AudioEqPreset,
   AudioTrackLayer,
   BrandKitConfig,
+  CalloutOverlay,
   CaptionPosition,
   CaptionStylePreset,
   ChromaKeyConfig,
   ClipMotionPreset,
+  ClipTransitionType,
   ColorAdjustments,
-  ColorPreset,
   CropMarginsPct,
   MediaSourceAsset,
   MotionCardTemplate,
   PipOverlayLayer,
+  SpeedRampPreset,
   StickerBadgeKind,
   TimelineClip,
   TranscriptSegment,
   VideoToolPanel,
+  ViralityAuditResult,
   ViralHighlightCandidate,
 } from './types';
 
@@ -58,10 +62,23 @@ export interface VideoStudioPanelDeckProps {
   onDeleteClip: (id: string) => void;
   onAddSourceFiles: (files: FileList | File[], autoCompose?: boolean) => void;
   onAppendSourceToTimeline?: (sourceId: string) => void;
-  // AI Agent + Magic Cut + Viral + Script
+  // AI Agent + Magic Cut + Viral + Script + Director Chat
+  currentTime: number;
   aiBusy: boolean;
+  aiMessages: AiChatMessage[];
   aiLogs: string[];
+  canUndoAi: boolean;
+  onUndoAi: () => void;
   onRunAiPrompt: (prompt: string) => void;
+  viralityAudit: ViralityAuditResult | null;
+  viralityBusy: boolean;
+  onRunViralityAudit: () => void;
+  onAiConnectionChange?: (label: string) => void;
+  forceShowKeyGate?: boolean;
+  onCloseKeyGate?: () => void;
+  onApplyTransitionToAllClips: (type: ClipTransitionType, durationSec: number) => void;
+  callouts: CalloutOverlay[];
+  onRemoveCallout: (id: string) => void;
   silenceThresholdDb: number;
   onChangeSilenceThresholdDb: (db: number) => void;
   onRunMagicCut: () => void;
@@ -90,6 +107,8 @@ export interface VideoStudioPanelDeckProps {
   // Speed & FPS
   playbackSpeed: number;
   onChangePlaybackSpeed: (s: number) => void;
+  speedRamp: SpeedRampPreset;
+  onChangeSpeedRamp: (r: SpeedRampPreset) => void;
   reverseClip: boolean;
   onToggleReverseClip: () => void;
   targetFps: 0 | 24 | 30 | 60;
@@ -122,6 +141,8 @@ export interface VideoStudioPanelDeckProps {
   onChangeAudioGain: (gain: number) => void;
   cleanAudio: boolean;
   onToggleCleanAudio: () => void;
+  duckBgmUnderVoice: boolean;
+  onToggleDuckBgm: () => void;
   eqPreset: AudioEqPreset;
   onChangeEqPreset: (eq: AudioEqPreset) => void;
   motionCardBusy: boolean;
@@ -172,12 +193,10 @@ const ROYALTY_FREE_PRESETS = [
 
 export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
   const { activePanel } = props;
-  const [aiCommand, setAiCommand] = useState('');
-  const [scriptTopic, setScriptTopic] = useState('');
   const [cardTemplate, setCardTemplate] = useState<MotionCardTemplate>('editorial-intro');
   const [cardHeadline, setCardHeadline] = useState('Chapter 01');
   const [cardSubtitle, setCardSubtitle] = useState('Edited locally in MUXARO Studio');
-  const [ttsText, setTtsText] = useState('Welcome to MUXARO Studio — fast, private video editing in your browser.');
+  const [ttsText, setTtsText] = useState('Welcome to MUXARO Studio: fast, private video editing in your browser.');
   const [ttsVoices, setTtsVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceUri, setSelectedVoiceUri] = useState('');
   const [ttsRate, setTtsRate] = useState(1.0);
@@ -188,8 +207,8 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
     const loadVoices = () => {
       const list = window.speechSynthesis.getVoices();
       setTtsVoices(list);
-      if (list.length > 0 && !selectedVoiceUri) {
-        setSelectedVoiceUri(list[0].voiceURI);
+      if (list.length > 0) {
+        setSelectedVoiceUri((prev) => prev || list[0].voiceURI);
       }
     };
     loadVoices();
@@ -197,7 +216,7 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
     return () => {
       window.speechSynthesis.onvoiceschanged = null;
     };
-  }, [selectedVoiceUri]);
+  }, []);
 
   const handleAuditionTts = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !ttsText.trim()) return;
@@ -212,189 +231,35 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
 
   return (
     <div className="space-y-3.5 text-xs text-content">
-      {/* 1. AI EDITING AGENT, MAGIC CUT, VIRAL CLIPS & SCRIPT */}
+      {/* 1. AI DIRECTOR, CHAT-TO-EDIT, BYOK API KEY GATE, VIRALITY & SCRIPT */}
       {activePanel === 'agent' && (
-        <div className="space-y-3.5">
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 font-semibold text-content">
-              <Bot className="w-4 h-4 text-brand" aria-hidden="true" />
-              <span>AI Editing Agent</span>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!aiCommand.trim()) return;
-                props.onRunAiPrompt(aiCommand.trim());
-                setAiCommand('');
-              }}
-              className="flex gap-1.5"
-            >
-              <input
-                type="text"
-                value={aiCommand}
-                onChange={(e) => setAiCommand(e.target.value)}
-                placeholder='e.g. "Add subtitles and format for Reels"'
-                className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-line bg-surface text-xs text-content focus:outline-none focus:border-brand"
-              />
-              <button
-                type="submit"
-                disabled={props.aiBusy || !aiCommand.trim()}
-                className="px-3 py-2 rounded-xl bg-brand text-brand-fg font-semibold disabled:opacity-45 shrink-0"
-              >
-                {props.aiBusy ? <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" /> : 'Apply'}
-              </button>
-            </form>
-
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                'Add subtitles & format for Reels',
-                'Magic cut silence & clean audio',
-                'Cinema look & speed 1.25x',
-                'Find viral highlights',
-              ].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => props.onRunAiPrompt(preset)}
-                  className="px-2 py-1 rounded-lg border border-line bg-surface-elevated text-[11px] text-content-secondary hover:text-content hover:border-brand"
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            {props.aiLogs.length > 0 && (
-              <div className="p-2 rounded-xl border border-line bg-surface-elevated space-y-1 text-[11px] text-content-secondary max-h-24 overflow-y-auto">
-                {props.aiLogs.map((log, i) => (
-                  <div key={i} className="flex items-start gap-1.5">
-                    <Check className="w-3 h-3 text-emerald-600 mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>{log}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Magic Cut (Silence & Dead Air Removal) */}
-          <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold inline-flex items-center gap-1.5">
-                <Scissors className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                Magic Cut (Dead Air Removal)
-              </span>
-              <span className="font-mono text-[11px] text-content-secondary">{props.silenceThresholdDb} dB</span>
-            </div>
-            <input
-              type="range"
-              aria-label="Silence detection dB threshold"
-              min={-55}
-              max={-20}
-              step={1}
-              value={props.silenceThresholdDb}
-              onChange={(e) => props.onChangeSilenceThresholdDb(Number(e.target.value))}
-              className="w-full accent-brand"
-            />
-            <button
-              type="button"
-              onClick={props.onRunMagicCut}
-              className="w-full py-2 rounded-xl bg-surface border border-line hover:border-brand font-semibold inline-flex items-center justify-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-              <span>Auto-Cut Silent Pauses Now</span>
-            </button>
-          </div>
-
-          {/* Viral Clip Finder */}
-          <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold inline-flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                Viral Clip Finder
-              </span>
-              <button
-                type="button"
-                disabled={props.viralBusy}
-                onClick={props.onScanViralHighlights}
-                className="px-2.5 py-1 rounded-lg bg-brand text-brand-fg text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
-              >
-                {props.viralBusy && <Loader2 className="w-3 h-3 motion-safe:animate-spin" />}
-                <span>{props.viralBusy ? 'Scoring…' : 'Score Moments'}</span>
-              </button>
-            </div>
-            {props.viralHighlights.length > 0 ? (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {props.viralHighlights.map((hl) => (
-                  <div key={hl.id} className="p-2 rounded-lg border border-line bg-surface space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] text-content-secondary">
-                        {hl.startSec}s–{hl.endSec}s
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-brand/15 text-brand font-mono text-[10px] font-bold">
-                        Score {hl.score}/99
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-content line-clamp-2">{hl.previewText}</p>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[10px] text-content-secondary">
-                        Energy {hl.energyScore} · Pace {hl.paceScore} · Hook {hl.hookScore}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => props.onApplyViralHighlight(hl)}
-                        className="px-2 py-0.5 rounded-md bg-brand text-brand-fg text-[10px] font-semibold"
-                      >
-                        Clip 9:16
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[11px] text-content-secondary">
-                Scans real audio energy peaks, speech tempo, and hook phrases to isolate top short-form highlights.
-              </p>
-            )}
-          </div>
-
-          {/* AI Script Writer */}
-          <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
-            <span className="font-semibold block">AI Video Script Generator</span>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={scriptTopic}
-                onChange={(e) => setScriptTopic(e.target.value)}
-                placeholder="Topic or product pitch…"
-                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-line bg-surface text-xs"
-              />
-              <button
-                type="button"
-                disabled={props.scriptBusy}
-                onClick={() => props.onGenerateScript(scriptTopic, 30)}
-                className="px-2.5 py-1.5 rounded-lg border border-line bg-surface font-semibold hover:border-brand"
-              >
-                {props.scriptBusy ? 'Writing…' : 'Draft'}
-              </button>
-            </div>
-            {props.generatedScript && (
-              <div className="space-y-1.5">
-                <textarea
-                  readOnly
-                  value={props.generatedScript}
-                  rows={4}
-                  className="w-full p-2 rounded-lg border border-line bg-surface text-[11px] text-content leading-relaxed"
-                />
-                <button
-                  type="button"
-                  onClick={() => props.onSendScriptToTeleprompter(props.generatedScript)}
-                  className="w-full py-1.5 rounded-lg bg-brand/12 border border-brand/30 text-brand font-semibold text-[11px]"
-                >
-                  Load into Studio Teleprompter
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <AiDirectorPanel
+          currentTime={props.currentTime}
+          clips={props.clips}
+          aiBusy={props.aiBusy}
+          aiMessages={props.aiMessages}
+          aiLogs={props.aiLogs}
+          canUndoAi={props.canUndoAi}
+          onUndoAi={props.onUndoAi}
+          onRunAiPrompt={props.onRunAiPrompt}
+          viralityAudit={props.viralityAudit}
+          viralityBusy={props.viralityBusy}
+          onRunViralityAudit={props.onRunViralityAudit}
+          silenceThresholdDb={props.silenceThresholdDb}
+          onChangeSilenceThresholdDb={props.onChangeSilenceThresholdDb}
+          onRunMagicCut={props.onRunMagicCut}
+          viralHighlights={props.viralHighlights}
+          viralBusy={props.viralBusy}
+          onScanViralHighlights={props.onScanViralHighlights}
+          onApplyViralHighlight={props.onApplyViralHighlight}
+          generatedScript={props.generatedScript}
+          scriptBusy={props.scriptBusy}
+          onGenerateScript={props.onGenerateScript}
+          onSendScriptToTeleprompter={props.onSendScriptToTeleprompter}
+          onAiConnectionChange={props.onAiConnectionChange}
+          forceShowKeyGate={props.forceShowKeyGate}
+          onCloseKeyGate={props.onCloseKeyGate}
+        />
       )}
 
       {/* 2. CLIP TRIM, FREEHAND CROP, 360° ROTATE & FLIP */}
@@ -607,8 +472,8 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
 
             {props.sources.length > 0 && props.onAppendSourceToTimeline && (
               <div className="space-y-1.5 pt-1 border-t border-line-subtle">
-                <span className="text-[10px] font-semibold text-content-secondary uppercase tracking-wider block">
-                  Project Assets
+                <span className="text-[11px] font-semibold text-content-secondary block">
+                  Project assets
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {props.sources.map((src) => (
@@ -795,6 +660,27 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
             </button>
           </div>
 
+          {props.callouts.length > 0 && (
+            <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-1.5">
+              <span className="font-semibold block">Timed AI Callout Pills</span>
+              {props.callouts.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-surface border border-line text-[11px]">
+                  <span className="truncate font-medium">
+                    {c.startSec.toFixed(1)}s to {c.endSec.toFixed(1)}s: {c.text}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => props.onRemoveCallout(c.id)}
+                    aria-label={`Remove callout ${c.text}`}
+                    className="text-content-tertiary hover:text-error"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
             <span className="font-semibold block">Corner Sticker Badge</span>
             <div className="flex flex-wrap gap-1.5">
@@ -886,6 +772,16 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
                 type="checkbox"
                 checked={props.cleanAudio}
                 onChange={props.onToggleCleanAudio}
+                className="accent-brand"
+              />
+            </label>
+
+            <label className="flex items-center justify-between pt-1 cursor-pointer" title="Carves vocal bands on music bed & sidechain-ducks BGM during speech">
+              <span className="font-medium">Voiceover BGM Ducking &amp; Carve</span>
+              <input
+                type="checkbox"
+                checked={props.duckBgmUnderVoice}
+                onChange={props.onToggleDuckBgm}
                 className="accent-brand"
               />
             </label>
@@ -1050,155 +946,22 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
         </div>
       )}
 
-      {/* 7. EFFECTS, COLOR GRADE & CHROMA KEY */}
-      {activePanel === 'effects' && (
-        <div className="space-y-3">
-          <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
-            <span className="font-semibold block">Color Filters &amp; AI Enhancer</span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'none', label: 'Natural' },
-                  { id: 'cinema', label: 'Cinema' },
-                  { id: 'vivid', label: 'Vivid' },
-                  { id: 'warm', label: 'Warm' },
-                  { id: 'crisp', label: 'Crisp HD' },
-                  { id: 'bw', label: 'Noir B&W' },
-                ] as Array<{ id: ColorPreset; label: string }>
-              ).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => props.onChangeColor({ ...props.color, preset: preset.id })}
-                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold ${
-                    props.color.preset === preset.id
-                      ? 'border-brand bg-brand text-brand-fg'
-                      : 'border-line bg-surface'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1 text-[11px] text-content-secondary">
-              <label>
-                Brightness ({props.color.brightness.toFixed(2)})
-                <input
-                  type="range"
-                  min={-0.3}
-                  max={0.3}
-                  step={0.02}
-                  value={props.color.brightness}
-                  onChange={(e) => props.onChangeColor({ ...props.color, brightness: Number(e.target.value) })}
-                  className="w-full accent-brand"
-                />
-              </label>
-              <label>
-                Contrast ({props.color.contrast.toFixed(2)})
-                <input
-                  type="range"
-                  min={0.6}
-                  max={1.6}
-                  step={0.04}
-                  value={props.color.contrast}
-                  onChange={(e) => props.onChangeColor({ ...props.color, contrast: Number(e.target.value) })}
-                  className="w-full accent-brand"
-                />
-              </label>
-              <label>
-                Saturation ({props.color.saturation.toFixed(2)})
-                <input
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  value={props.color.saturation}
-                  onChange={(e) => props.onChangeColor({ ...props.color, saturation: Number(e.target.value) })}
-                  className="w-full accent-brand"
-                />
-              </label>
-              <label>
-                Fade In/Out ({props.color.fadeSec.toFixed(1)}s)
-                <input
-                  type="range"
-                  min={0}
-                  max={1.5}
-                  step={0.1}
-                  value={props.color.fadeSec}
-                  onChange={(e) => props.onChangeColor({ ...props.color, fadeSec: Number(e.target.value) })}
-                  className="w-full accent-brand"
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Green Screen Chroma Key */}
-          <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
-            <label className="flex items-center justify-between font-semibold cursor-pointer">
-              <span>Chroma Key (Green / Blue Screen)</span>
-              <input
-                type="checkbox"
-                checked={props.chromaKey.enabled}
-                onChange={() => props.onChangeChromaKey({ ...props.chromaKey, enabled: !props.chromaKey.enabled })}
-                className="accent-brand"
-              />
-            </label>
-            {props.chromaKey.enabled && (
-              <div className="space-y-2 pt-1 text-[11px] text-content-secondary">
-                <div className="flex items-center gap-2">
-                  <span>Key Color</span>
-                  <input
-                    type="color"
-                    value={props.chromaKey.hexColor}
-                    onChange={(e) => props.onChangeChromaKey({ ...props.chromaKey, hexColor: e.target.value })}
-                    className="w-7 h-6 rounded border border-line cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => props.onChangeChromaKey({ ...props.chromaKey, hexColor: '#00FF00' })}
-                    className="px-2 py-0.5 rounded border border-line bg-surface"
-                  >
-                    Green
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => props.onChangeChromaKey({ ...props.chromaKey, hexColor: '#0044FF' })}
-                    className="px-2 py-0.5 rounded border border-line bg-surface"
-                  >
-                    Blue
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <label>
-                    Similarity ({props.chromaKey.similarity.toFixed(2)})
-                    <input
-                      type="range"
-                      min={0.05}
-                      max={0.45}
-                      step={0.02}
-                      value={props.chromaKey.similarity}
-                      onChange={(e) => props.onChangeChromaKey({ ...props.chromaKey, similarity: Number(e.target.value) })}
-                      className="w-full accent-brand"
-                    />
-                  </label>
-                  <label>
-                    Blend ({props.chromaKey.blend.toFixed(2)})
-                    <input
-                      type="range"
-                      min={0}
-                      max={0.35}
-                      step={0.02}
-                      value={props.chromaKey.blend}
-                      onChange={(e) => props.onChangeChromaKey({ ...props.chromaKey, blend: Number(e.target.value) })}
-                      className="w-full accent-brand"
-                    />
-                  </label>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      {/* 7. ANIMATIONS, TRANSITIONS & KEYFRAMES + PRO COLOR, 3D LUT & FX */}
+      {(activePanel === 'animate' || activePanel === 'effects') && (
+        <MotionEffectsInspector
+          mode={activePanel}
+          currentTime={props.currentTime}
+          selectedClip={props.selectedClip}
+          clips={props.clips}
+          transcriptLines={props.transcriptLines}
+          onUpdateClip={props.onUpdateClip}
+          onApplyTransitionToAllClips={props.onApplyTransitionToAllClips}
+          onSeekTo={props.onSeekTo}
+          color={props.color}
+          onChangeColor={props.onChangeColor}
+          chromaKey={props.chromaKey}
+          onChangeChromaKey={props.onChangeChromaKey}
+        />
       )}
 
       {/* 8. ASPECT RATIO PRESETS */}
@@ -1269,6 +1032,25 @@ export default function VideoStudioPanelDeck(props: VideoStudioPanelDeckProps) {
                   }`}
                 >
                   {sp}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl border border-line bg-surface-elevated space-y-2">
+            <span className="font-semibold block">Dynamic Speed Ramp Curve</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {SPEED_RAMP_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  title={opt.hint}
+                  onClick={() => props.onChangeSpeedRamp(opt.id)}
+                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-left spell-press ${
+                    props.speedRamp === opt.id ? 'border-brand bg-brand/15 text-brand font-semibold' : 'border-line bg-surface'
+                  }`}
+                >
+                  {opt.label}
                 </button>
               ))}
             </div>

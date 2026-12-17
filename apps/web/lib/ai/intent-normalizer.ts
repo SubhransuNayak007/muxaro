@@ -11,6 +11,7 @@ export interface NormalizedUtterance {
   corrections: SpeechCorrectionNote[];
   extractedTimesSec: string[];
   extractedSizeMb?: number;
+  extractedSizeKb?: number;
   extractedFormat?: string;
   extractedAspect?: '9:16' | '16:9' | '1:1' | '4:5';
   ordinalRef?: 'first' | 'second' | 'third' | 'last' | 'all' | 'previous_output';
@@ -18,6 +19,8 @@ export interface NormalizedUtterance {
   isAffirmation: boolean;
   isNegation: boolean;
   hinglishDetected: boolean;
+  rewrittenFromState?: boolean;
+  rewriteNote?: string;
 }
 
 const SPOKEN_NUMBER_MAP: Record<string, string> = {
@@ -176,8 +179,10 @@ export function normalizeUserUtterance(rawInput: string): NormalizedUtterance {
   }
   const extractedTimesSec = clockTimes.length > 0 ? clockTimes : wordTimes;
 
-  const sizeMatch = normalizedEnglish.match(/\b(\d+(?:\.\d+)?)\s*(?:mb|megabytes?)\b/i);
+  const sizeMatch = normalizedEnglish.match(/(?:<=?|under|below|max|to|at|\b)\s*(\d+(?:\.\d+)?)\s*(?:mb|megabytes?)\b/i);
   let extractedSizeMb = sizeMatch ? Math.max(1, Math.round(Number(sizeMatch[1]))) : undefined;
+  const kbMatch = normalizedEnglish.match(/(?:<=?|under|below|max|to|at|\b)\s*(\d+(?:\.\d+)?)\s*(?:kb|kilobytes?)\b/i);
+  const extractedSizeKb = kbMatch ? Math.max(10, Math.round(Number(kbMatch[1]))) : undefined;
   if (!extractedSizeMb && /\bdiscord\b/i.test(normalizedEnglish)) extractedSizeMb = 10;
   if (!extractedSizeMb && /\bwhatsapp\b/i.test(normalizedEnglish)) extractedSizeMb = 16;
 
@@ -209,9 +214,11 @@ export function normalizeUserUtterance(rawInput: string): NormalizedUtterance {
   }
 
   const isFollowUpTweak =
-    /\b(make\s*it\s*(?:smaller|bigger|tighter)|try\s*(?:again|smaller|grayscale|lossless)|redo|do\s*that\s*again|instead|even\s*smaller|at\s*\d+\s*mb)\b/i.test(
+    /\b(make\s*(?:it\s*)?(?:smaller|bigger|tighter|more\s*compress(?:ed)?)|more\s*compress(?:ion)?|compress\s*(?:it\s*)?(?:more|tighter|harder|max(?:imum)?)|reduce\s*(?:more|further)|try\s*(?:again|smaller|grayscale|lossless)|redo|do\s*that\s*again|instead|even\s*smaller|at\s*\d+\s*mb)\b/i.test(
       normalizedEnglish
-    ) || Boolean(ordinalRef === 'previous_output');
+    ) ||
+    Boolean(extractedSizeKb) ||
+    Boolean(ordinalRef === 'previous_output');
 
   const isAffirmation = /^(?:yes|yeah|yep|yup|sure|allow|allowed|allow\s*(?:&|and)?\s*run|start|run(?:\s*it)?|execute|go\s*ahead|do\s*it|proceed|confirm|ok|okay|haan|kar\s*do)[!.\s]*$/i.test(
     cleaned
@@ -225,6 +232,7 @@ export function normalizeUserUtterance(rawInput: string): NormalizedUtterance {
     corrections,
     extractedTimesSec,
     extractedSizeMb,
+    extractedSizeKb,
     extractedFormat,
     extractedAspect,
     ordinalRef,
@@ -232,5 +240,84 @@ export function normalizeUserUtterance(rawInput: string): NormalizedUtterance {
     isAffirmation,
     isNegation,
     hinglishDetected,
+  };
+}
+
+export interface StateRewriteInput {
+  rawInput: string;
+  activeFileName?: string;
+  activeDomain?: string;
+  lastAction?: {
+    suite: string;
+    toolId: string;
+    targetFileName?: string;
+    params?: Record<string, unknown>;
+  };
+}
+
+/**
+ * Phase P0 Stateful Coreference & Ellipsis Rewriter:
+ * Resolves bare parameter fragments ("under300 kb", "even tighter", "in grayscale", "now to excel")
+ * against active workspace file & previous tool execution before routing or LangGraph runs.
+ */
+export function rewriteUtteranceWithState(input: StateRewriteInput): NormalizedUtterance {
+  const base = normalizeUserUtterance(input.rawInput);
+  if (!base.raw || /^https?:\/\//i.test(base.raw) || base.isAffirmation || base.isNegation) {
+    return base;
+  }
+
+  const fileRef = input.activeFileName || input.lastAction?.targetFileName || '';
+  const low = base.normalizedEnglish.toLowerCase();
+  const hasExplicitAction =
+    /\b(compress|shrink|reduce|trim|cut|split|merge|redact|ocr|convert|export|summarize|summary|explain|extract|mindmap|mind\s*map|table|tables|protect|lock|unlock|rotate|reframe|repair|flatten|watermark|scan|analyze|analyse)\b/i.test(
+      low
+    );
+
+  let rewrittenText = base.normalizedEnglish;
+  let rewriteReason = '';
+
+  // 1. Bare size constraints ("under300 kb", "below 500 kb", "at 10 mb", "16 mb")
+  if (!hasExplicitAction && (base.extractedSizeKb || base.extractedSizeMb)) {
+    const sizeText = base.extractedSizeKb ? `under ${base.extractedSizeKb} kb` : `under ${base.extractedSizeMb} mb`;
+    rewrittenText = fileRef ? `compress ${fileRef} ${sizeText}` : `compress ${sizeText}`;
+    rewriteReason = `Expanded elliptical size target (${sizeText})${fileRef ? ` for ${fileRef}` : ''}`;
+  }
+  // 2. Elliptical compression/mode tweaks ("even tighter", "more compress", "in grayscale", "do it stronger")
+  else if (
+    !hasExplicitAction &&
+    /\b(tighter|smaller|stronger|harder|grayscale|greyscale|max(?:imum)?|same\s*(?:again|for\s*that)?|again|redo)\b/i.test(low) &&
+    (input.lastAction?.toolId === 'compress_pdf' || input.lastAction?.toolId === 'compress' || input.activeDomain === 'pdf' || input.activeDomain === 'video')
+  ) {
+    const modeCue = /\b(grayscale|greyscale)\b/i.test(low) ? 'grayscale' : 'more tighter';
+    rewrittenText = fileRef ? `compress ${fileRef} ${modeCue}` : `compress ${modeCue}`;
+    rewriteReason = `Resolved elliptical tweak "${base.cleaned}" using prior ${input.lastAction?.toolId || input.activeDomain || 'workspace'} context`;
+  }
+  // 3. Elliptical format handoffs ("now to word", "to excel", "as csv", "into pdf")
+  else if (!hasExplicitAction && base.extractedFormat && /\b^(?:now\s+)?(?:to|as|into|in)\b/i.test(low)) {
+    rewrittenText = fileRef ? `convert ${fileRef} to ${base.extractedFormat}` : `convert to ${base.extractedFormat}`;
+    rewriteReason = `Expanded elliptical conversion target (${base.extractedFormat})`;
+  }
+  // 4. Bare pronoun action ("summarize it", "compress that one", "redact this") -> anchor active file name
+  else if (
+    fileRef &&
+    /\b(this|that|it|that\s*one|this\s*one)\b/i.test(low) &&
+    !low.includes(fileRef.toLowerCase()) &&
+    base.raw.split(/\s+/).length <= 8
+  ) {
+    rewrittenText = `${base.normalizedEnglish} (${fileRef})`;
+    rewriteReason = `Anchored deictic reference to active file ${fileRef}`;
+  }
+
+  if (!rewriteReason) return base;
+
+  const reparsed = normalizeUserUtterance(rewrittenText);
+  return {
+    ...reparsed,
+    raw: base.raw,
+    cleaned: base.cleaned,
+    corrections: [...base.corrections, { from: base.cleaned, to: rewrittenText, reason: rewriteReason }],
+    isFollowUpTweak: base.isFollowUpTweak || reparsed.isFollowUpTweak || Boolean(input.lastAction),
+    rewrittenFromState: true,
+    rewriteNote: rewriteReason,
   };
 }

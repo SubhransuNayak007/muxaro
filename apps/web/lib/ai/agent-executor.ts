@@ -22,6 +22,7 @@ export async function executeAgentRecipe(
   const state = steps.map((s) => ({ ...s, status: 'pending' as AgentRecipeStep['status'], detail: '' }));
   let currentFile = initialFile;
   let extraTextExport: CopilotExecutionResult['extraTextExport'];
+  let targetCheck: CopilotExecutionResult['targetCheck'];
   const stem = sanitizeFilenameStem(initialFile.name, 'document');
 
   for (let i = 0; i < state.length; i += 1) {
@@ -132,16 +133,62 @@ export async function executeAgentRecipe(
           break;
         }
         case 'compress_pdf': {
-          const mode = (String(step.params.mode || 'balanced') as 'balanced' | 'lossless' | 'grayscale');
+          const rawMode = String(step.params.mode || 'balanced');
+          const targetSizeKb = Number(step.params.targetSizeKb || 0);
           const { compressPdfSmart } = await import('@/lib/pdf/pdf-document');
-          const res = await compressPdfSmart(
-            currentFile,
-            { mode, quality: 0.72, targetDpi: 150, allowLarger: false },
-            undefined,
-            signal
-          );
-          currentFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
-          step.detail = res.summary || `Compressed to ${(currentFile.size / 1024).toFixed(0)} KB`;
+
+          if (targetSizeKb > 0 || rawMode === 'strong' || rawMode === 'max') {
+            const targetBytes = targetSizeKb > 0 ? targetSizeKb * 1024 : currentFile.size * 0.65;
+            const passes: Array<{ mode: any; quality: number; targetDpi: number }> = [
+              { mode: rawMode === 'grayscale' ? 'grayscale' : 'screen', quality: 0.56, targetDpi: 108 },
+              { mode: rawMode === 'grayscale' ? 'grayscale' : 'screen', quality: 0.42, targetDpi: 86 },
+              { mode: 'grayscale', quality: 0.30, targetDpi: 72 },
+            ];
+            let bestFile = currentFile;
+            let bestSummary = '';
+            for (let pi = 0; pi < passes.length; pi += 1) {
+              const p = passes[pi];
+              onStepUpdate(
+                [...state],
+                basePct + Math.round(((pi + 1) / (passes.length + 1)) * 90),
+                `Compressing (pass ${pi + 1}/${passes.length}, ${p.targetDpi} DPI)…`
+              );
+              const res = await compressPdfSmart(
+                currentFile,
+                { mode: p.mode, quality: p.quality, targetDpi: p.targetDpi, allowLarger: false },
+                undefined,
+                signal
+              );
+              if (res.blob.size < bestFile.size) {
+                bestFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
+                bestSummary = res.summary || '';
+              }
+              if (bestFile.size <= targetBytes) break;
+            }
+            currentFile = bestFile;
+            const achievedKb = Number((currentFile.size / 1024).toFixed(1));
+            const targetMet = targetSizeKb > 0 ? currentFile.size <= targetBytes : true;
+            const compressionNote =
+              targetSizeKb > 0
+                ? targetMet
+                  ? `Target met: compressed from ${(initialFile.size / 1024).toFixed(1)} KB to ${achievedKb} KB (limit: ${targetSizeKb} KB).`
+                  : `Reached minimum lossless/grayscale PDF floor of ${achievedKb} KB (target was < ${targetSizeKb} KB). Embedded vector fonts/page streams cannot be compressed further without splitting pages or rasterizing.`
+                : bestSummary || `Compressed strongly to ${achievedKb} KB`;
+            if (targetSizeKb > 0) {
+              targetCheck = { requestedKb: targetSizeKb, achievedKb, targetMet, compressionNote };
+            }
+            step.detail = compressionNote;
+          } else {
+            const mode = rawMode as 'balanced' | 'lossless' | 'grayscale';
+            const res = await compressPdfSmart(
+              currentFile,
+              { mode, quality: 0.72, targetDpi: 150, allowLarger: false },
+              undefined,
+              signal
+            );
+            currentFile = new File([res.blob], res.fileName, { type: 'application/pdf' });
+            step.detail = res.summary || `Compressed to ${(currentFile.size / 1024).toFixed(0)} KB`;
+          }
           break;
         }
         case 'extract_tables_csv': {
@@ -224,5 +271,6 @@ export async function executeAgentRecipe(
     extraTextExport,
     steps: state,
     elapsedMs: Math.max(1, Math.round(performance.now() - t0)),
+    ...(targetCheck ? { targetCheck } : {}),
   };
 }

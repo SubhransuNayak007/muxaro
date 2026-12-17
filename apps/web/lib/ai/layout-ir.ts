@@ -244,6 +244,10 @@ export async function extractDocumentLayoutIR(
   options?: {
     autoOcrScanned?: boolean;
     maxOcrPages?: number;
+    /** Parse strictly these 1-based page numbers instead of scanning the entire PDF (instant for 200+ page books). */
+    targetPages?: number[];
+    /** Cap eager parsing on drop to front-matter + evenly sampled milestone pages when PDF exceeds this count. */
+    maxEagerPages?: number;
     onProgress?: (pct: number, status: string) => void;
     signal?: AbortSignal;
   }
@@ -253,14 +257,48 @@ export async function extractDocumentLayoutIR(
   const pdf = await loadPdfJsDocument(file);
   const pageCount = pdf.numPages;
 
+  let pagesToParse: number[];
+  let fullyParsed = true;
+  if (options?.targetPages && options.targetPages.length > 0) {
+    pagesToParse = Array.from(
+      new Set(options.targetPages.filter((p) => Number.isInteger(p) && p >= 1 && p <= pageCount))
+    ).sort((a, b) => a - b);
+    fullyParsed = pagesToParse.length === pageCount;
+  } else if (options?.maxEagerPages && pageCount > options.maxEagerPages) {
+    const cap = Math.max(6, options.maxEagerPages);
+    const sampled = new Set<number>();
+    const frontCount = Math.min(pageCount, Math.max(6, Math.floor(cap * 0.5)));
+    for (let p = 1; p <= frontCount; p += 1) sampled.add(p);
+    const remaining = cap - sampled.size;
+    if (remaining > 0) {
+      const step = Math.max(1, Math.floor((pageCount - frontCount) / remaining));
+      for (let p = frontCount + 1; p <= pageCount && sampled.size < cap; p += step) {
+        sampled.add(p);
+      }
+    }
+    if (pageCount > 1) sampled.add(pageCount);
+    pagesToParse = Array.from(sampled).sort((a, b) => a - b);
+    fullyParsed = false;
+  } else {
+    pagesToParse = Array.from({ length: pageCount }, (_, i) => i + 1);
+    fullyParsed = true;
+  }
+
   const spansByPage = new Map<number, PdfTextSpan[]>();
   const fontSizes: number[] = [];
   const scannedPages: number[] = [];
 
   try {
-    for (let p = 1; p <= pageCount; p += 1) {
+    for (let idx = 0; idx < pagesToParse.length; idx += 1) {
+      const p = pagesToParse[idx];
       if (options?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      options?.onProgress?.(Math.round((p / Math.max(1, pageCount)) * 65), `Parsing page ${p} of ${pageCount}…`);
+      const statusTxt =
+        options?.targetPages?.length
+          ? `Reading page ${p} (${idx + 1}/${pagesToParse.length})…`
+          : !fullyParsed
+            ? `Scanning page ${p} (${idx + 1}/${pagesToParse.length} sampled from ${pageCount}p)…`
+            : `Reading page ${p} of ${pageCount}…`;
+      options?.onProgress?.(Math.round(((idx + 1) / Math.max(1, pagesToParse.length)) * 65), statusTxt);
       const spans = await getPageTextSpans(pdf, p);
       spansByPage.set(p, spans);
       const selectableChars = spans.reduce((s, sp) => s + sp.text.trim().length, 0);
@@ -282,7 +320,7 @@ export async function extractDocumentLayoutIR(
   const allBlocks: LayoutBlock[] = [];
   const currentSection = { title: 'Introduction' };
 
-  for (let p = 1; p <= pageCount; p += 1) {
+  for (const p of pagesToParse) {
     const spans = spansByPage.get(p) || [];
     const blocks = groupSpansIntoBlocks(spans, p, medianFontSize, currentSection);
     allBlocks.push(...blocks);
@@ -333,5 +371,6 @@ export async function extractDocumentLayoutIR(
     medianFontSize,
     blocks: allBlocks,
     indexedAt: Date.now(),
+    fullyParsed,
   };
 }

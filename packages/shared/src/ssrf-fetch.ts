@@ -10,7 +10,11 @@
  *    (allowing strictly 80 and 443) and embedded credentials (user:pass@host).
  */
 
+import * as crypto from 'node:crypto';
 import * as dns from 'node:dns';
+import * as http from 'node:http';
+import * as net from 'node:net';
+import { Readable } from 'node:stream';
 import { Agent, fetch, Response, type RequestInit, type Dispatcher, type BodyInit, type HeadersInit } from 'undici';
 import { MuxaroError } from './errors.js';
 
@@ -629,6 +633,316 @@ export interface SsrfFetchOptions extends Omit<RequestInit, 'redirect'> {
   readonly maxRedirects?: number;
   readonly timeoutMs?: number;
   readonly dispatcher?: Dispatcher;
+}
+
+export async function resolveAndVerifyPublicIps(hostname: string): Promise<string[]> {
+  const hostCheck = isForbiddenHostnameString(hostname);
+  if (hostCheck.isForbidden) {
+    throw MuxaroError.ssrfBlocked(hostCheck.reason ?? `Forbidden hostname: ${hostname}`);
+  }
+  const cleanHost = hostname.trim().replace(/^\[|\]$/g, '');
+  if (net.isIP(cleanHost)) {
+    assertPublicIp(cleanHost);
+    return [cleanHost];
+  }
+  const records = await dns.promises.lookup(cleanHost, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error(`DNS resolution returned zero addresses for ${hostname}`);
+  }
+  const verified: string[] = [];
+  for (const rec of records) {
+    assertPublicIp(rec.address);
+    verified.push(rec.address);
+  }
+  return verified;
+}
+
+export interface SsrfStreamRelayTarget {
+  url: string;
+  headers?: Record<string, string>;
+}
+
+export interface SsrfStreamRelayHandle {
+  inputUrls: string[];
+  close: () => Promise<void>;
+}
+
+/**
+ * Starts an ephemeral loopback-only HTTP relay backed by `ssrfSafeFetch` so native
+ * media tools like FFmpeg never perform external DNS resolution or follow unvalidated
+ * HTTP/HTTPS redirects on GET requests.
+ */
+export async function startSsrfStreamRelay(
+  targets: SsrfStreamRelayTarget[],
+  options: { timeoutMs?: number; maxRedirects?: number } = {}
+): Promise<SsrfStreamRelayHandle> {
+  const token = crypto.randomBytes(16).toString('hex');
+  const maxRedirects = options.maxRedirects ?? 4;
+  const timeoutMs = options.timeoutMs ?? 25_000;
+  const activeControllers = new Set<AbortController>();
+
+  const server = http.createServer(async (req, res) => {
+    const method = (req.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain' });
+      res.end('Method Not Allowed');
+      return;
+    }
+    const rawPath = (req.url || '/').split('?')[0];
+    const parts = rawPath.split('/').filter(Boolean);
+    if (parts.length !== 2 || parts[0] !== token) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden');
+      return;
+    }
+    const idx = Number.parseInt(parts[1], 10);
+    const slot = Number.isInteger(idx) && idx >= 0 && idx < targets.length ? targets[idx] : undefined;
+    if (!slot) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Not Found');
+      return;
+    }
+
+    const controller = new AbortController();
+    activeControllers.add(controller);
+    const cleanup = () => {
+      activeControllers.delete(controller);
+      if (!controller.signal.aborted) controller.abort();
+    };
+    req.once('close', cleanup);
+    res.once('close', cleanup);
+
+    try {
+      const headers: Record<string, string> = {
+        'Accept-Encoding': 'identity',
+        ...(slot.headers || {}),
+      };
+      if (typeof req.headers.range === 'string' && req.headers.range) {
+        headers.Range = req.headers.range;
+      }
+      const upstream = await ssrfSafeFetch(slot.url, {
+        method,
+        headers,
+        maxRedirects,
+        timeoutMs,
+        signal: controller.signal,
+      });
+      const resHeaders: Record<string, string> = {};
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const val = upstream.headers.get(h);
+        if (val) resHeaders[h] = val;
+      }
+      res.writeHead(upstream.status, resHeaders);
+      if (method === 'HEAD' || !upstream.body) {
+        await upstream.body?.cancel().catch(() => {});
+        res.end();
+        return;
+      }
+      const readable = Readable.fromWeb(upstream.body as any);
+      readable.on('error', () => {
+        if (!res.destroyed) res.destroy();
+      });
+      readable.pipe(res);
+    } catch (err: any) {
+      if (!res.headersSent) {
+        const isSsrf = MuxaroError.isMuxaroError(err) || /SSRF|forbidden|blocked|protocol/i.test(String(err?.message || ''));
+        res.writeHead(isSsrf ? 403 : 502, { 'Content-Type': 'text/plain' });
+        res.end(isSsrf ? 'SSRF_BLOCKED' : 'Bad Gateway');
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const addr = server.address() as net.AddressInfo;
+  const inputUrls = targets.map((_, idx) => `http://127.0.0.1:${addr.port}/${token}/${idx}`);
+
+  return {
+    inputUrls,
+    close: async () => {
+      for (const c of activeControllers) {
+        try { c.abort(); } catch {}
+      }
+      activeControllers.clear();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+export interface SsrfSafeProxyHandle {
+  proxyUrl: string;
+  close: () => Promise<void>;
+}
+
+/**
+ * Starts an authenticated ephemeral loopback HTTP/CONNECT proxy that validates every
+ * destination hostname/URL and pins resolved public IPs on socket connect, blocking
+ * DNS rebinding and internal/loopback redirect SSRF in child processes (yt-dlp, gallery-dl).
+ */
+export async function startSsrfSafeProxyServer(
+  options: { timeoutMs?: number } = {}
+): Promise<SsrfSafeProxyHandle> {
+  const proxyUser = 'muxaro';
+  const proxySecret = crypto.randomBytes(16).toString('hex');
+  const expectedAuth = `Basic ${Buffer.from(`${proxyUser}:${proxySecret}`).toString('base64')}`;
+  const timeoutMs = options.timeoutMs ?? 25_000;
+  const openSockets = new Set<net.Socket>();
+
+  const isAuthorized = (headerVal: string | undefined): boolean => {
+    if (!headerVal) return false;
+    const a = Buffer.from(headerVal.trim());
+    const b = Buffer.from(expectedAuth);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    if (!isAuthorized(req.headers['proxy-authorization'])) {
+      res.writeHead(407, { 'Proxy-Authenticate': 'Basic realm="muxaro-ssrf-proxy"' });
+      res.end('Proxy Authentication Required');
+      return;
+    }
+
+    try {
+      const targetUrl = String(req.url || '').trim();
+      const validated = validateFetchUrl(targetUrl);
+      const fwdHeaders: Record<string, string> = {};
+      for (const [k, v] of Object.entries(req.headers)) {
+        const lower = k.toLowerCase();
+        if (lower === 'proxy-authorization' || lower === 'proxy-connection' || lower === 'host' || lower === 'connection') {
+          continue;
+        }
+        if (typeof v === 'string') fwdHeaders[k] = v;
+        else if (Array.isArray(v)) fwdHeaders[k] = v.join(', ');
+      }
+      const method = (req.method || 'GET').toUpperCase();
+      let body: Buffer | undefined;
+      if (method !== 'GET' && method !== 'HEAD') {
+        const chunks: Buffer[] = [];
+        for await (const ch of req) {
+          chunks.push(Buffer.isBuffer(ch) ? ch : Buffer.from(ch));
+        }
+        if (chunks.length > 0) body = Buffer.concat(chunks);
+      }
+
+      // maxRedirects: 0 so redirects return 3xx to the client and re-enter our proxy for validation
+      const upstream = await ssrfSafeFetch(validated.href, {
+        method,
+        headers: fwdHeaders,
+        body,
+        maxRedirects: 0,
+        timeoutMs,
+      });
+
+      const outHeaders: Record<string, string | string[]> = {};
+      const hasContentEncoding = Boolean(upstream.headers.get('content-encoding'));
+      upstream.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (lower === 'transfer-encoding') return;
+        if (hasContentEncoding && (lower === 'content-encoding' || lower === 'content-length')) return;
+        outHeaders[key] = value;
+      });
+      res.writeHead(upstream.status, outHeaders);
+      if (method === 'HEAD' || !upstream.body) {
+        await upstream.body?.cancel().catch(() => {});
+        res.end();
+        return;
+      }
+      const readable = Readable.fromWeb(upstream.body as any);
+      readable.on('error', () => {
+        if (!res.destroyed) res.destroy();
+      });
+      readable.pipe(res);
+    } catch (err: any) {
+      if (!res.headersSent) {
+        const isSsrf = MuxaroError.isMuxaroError(err) || /SSRF|forbidden|blocked|protocol/i.test(String(err?.message || ''));
+        res.writeHead(isSsrf ? 403 : 502, { 'Content-Type': 'text/plain' });
+        res.end(isSsrf ? 'SSRF_BLOCKED' : 'Bad Gateway');
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    }
+  });
+
+  server.on('connect', async (req, clientSocket: net.Socket, head: Buffer) => {
+    openSockets.add(clientSocket);
+    clientSocket.once('close', () => openSockets.delete(clientSocket));
+
+    if (!isAuthorized(req.headers['proxy-authorization'])) {
+      clientSocket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="muxaro-ssrf-proxy"\r\n\r\n');
+      return;
+    }
+
+    try {
+      const authority = String(req.url || '').trim();
+      const lastColon = authority.lastIndexOf(':');
+      if (lastColon <= 0) {
+        clientSocket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+        return;
+      }
+      const rawHost = authority.slice(0, lastColon);
+      const port = Number.parseInt(authority.slice(lastColon + 1), 10);
+      const scheme = port === 80 ? 'http' : 'https';
+      validateFetchUrl(`${scheme}://${rawHost}:${port}/`);
+
+      const cleanHost = rawHost.replace(/^\[|\]$/g, '');
+      const ips = await resolveAndVerifyPublicIps(cleanHost);
+      const pinnedIp = ips[0];
+
+      const upstreamSocket = net.connect({ host: pinnedIp, port, family: net.isIP(pinnedIp) || undefined });
+      openSockets.add(upstreamSocket);
+      upstreamSocket.setTimeout(timeoutMs);
+      upstreamSocket.once('close', () => openSockets.delete(upstreamSocket));
+
+      upstreamSocket.once('connect', () => {
+        if (clientSocket.destroyed) {
+          upstreamSocket.destroy();
+          return;
+        }
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head && head.length > 0) upstreamSocket.write(head);
+        upstreamSocket.pipe(clientSocket);
+        clientSocket.pipe(upstreamSocket);
+      });
+
+      upstreamSocket.on('timeout', () => {
+        upstreamSocket.destroy();
+        if (!clientSocket.destroyed) clientSocket.destroy();
+      });
+      upstreamSocket.on('error', () => {
+        if (!clientSocket.destroyed) {
+          clientSocket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+        }
+      });
+      clientSocket.on('error', () => {
+        if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+      });
+    } catch {
+      if (!clientSocket.destroyed) {
+        clientSocket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      }
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const addr = server.address() as net.AddressInfo;
+
+  return {
+    proxyUrl: `http://${proxyUser}:${proxySecret}@127.0.0.1:${addr.port}`,
+    close: async () => {
+      for (const s of openSockets) {
+        try { s.destroy(); } catch {}
+      }
+      openSockets.clear();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
 }
 
 /**

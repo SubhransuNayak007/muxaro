@@ -27,8 +27,10 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       };
       const push = (job: JobRecord | undefined) => {
         if (!job || closed) return;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(job)}\n\n`));
-        if (['ready', 'failed', 'cancelled'].includes(job.status)) close();
+        const isDone = ['ready', 'failed', 'cancelled'].includes(job.status);
+        const eventName = isDone ? 'done' : 'progress';
+        controller.enqueue(encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(job)}\n\n`));
+        if (isDone) close();
       };
       const initial = jobManager.getJob(id);
       if (!initial || !initial.ownerId || !callerOwnerId || initial.ownerId !== callerOwnerId) {

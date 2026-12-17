@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CheckCircle2, ChevronDown, Loader2, Circle, AlertCircle, Sparkles, Square } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Circle, AlertCircle, Sparkles, Square } from 'lucide-react';
 
 export type StepStatus = 'pending' | 'active' | 'done' | 'error';
 
@@ -20,11 +20,12 @@ export interface ExecutionTimelineProps {
   elapsedLabel?: string;
   onCancel?: () => void;
   defaultCollapsedWhenDone?: boolean;
+  defaultCollapsedWhileRunning?: boolean;
 }
 
 /**
  * Gemini-inspired progressive step transparency capsule:
- * streams live active operations cleanly and collapses into an inspectable pill when finished.
+ * streams live active operations cleanly and collapses into a sleek disclosure pill.
  */
 export default function ExecutionTimeline({
   title,
@@ -34,55 +35,47 @@ export default function ExecutionTimeline({
   elapsedLabel,
   onCancel,
   defaultCollapsedWhenDone = true,
+  defaultCollapsedWhileRunning = false,
 }: ExecutionTimelineProps) {
-  const [expanded, setExpanded] = useState(!defaultCollapsedWhenDone);
+  const [expanded, setExpanded] = useState(
+    running ? !defaultCollapsedWhileRunning : !defaultCollapsedWhenDone
+  );
 
   if (steps.length === 0 && !running) return null;
 
-  const isExpanded = running || expanded;
+  const isExpanded = running ? (defaultCollapsedWhileRunning ? expanded : true) : expanded;
   const doneCount = steps.filter((s) => s.status === 'done').length;
 
   return (
-    <div className="rounded-2xl border border-brand/25 bg-surface overflow-hidden shadow-sm">
-      {running && (
-        <div className="h-[2px] w-full overflow-hidden bg-surface-elevated" aria-hidden="true">
-          {typeof progressPct === 'number' && progressPct > 0 ? (
-            <div
-              className="h-full bg-brand origin-left motion-reduce:transition-none"
-              style={{
-                transform: `scaleX(${Math.max(0.03, Math.min(1, progressPct / 100))})`,
-                transition: 'transform 160ms linear',
-              }}
-            />
-          ) : (
-            <div className="h-full v2-bezel-beam" />
-          )}
-        </div>
-      )}
-
-      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={isExpanded}
-          className="flex items-center gap-2 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-lg"
+          className="inline-flex items-center gap-2 py-0.5 min-w-0 text-left text-xs text-content-secondary hover:text-content transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-md"
         >
           {running ? (
-            <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+            <span className="inline-flex items-center gap-[2px] shrink-0" aria-hidden="true">
+              <span className="w-[3px] h-[3px] rounded-full bg-content-secondary muxaro-dot-1" />
+              <span className="w-[3px] h-[3px] rounded-full bg-content-secondary muxaro-dot-2" />
+              <span className="w-[3px] h-[3px] rounded-full bg-content-secondary muxaro-dot-3" />
+            </span>
           ) : (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+            <Sparkles className="w-3 h-3 text-content-tertiary shrink-0" aria-hidden="true" />
           )}
-          <span className="text-xs font-semibold text-content truncate">{title}</span>
-          <span className="text-[11px] font-mono text-content-secondary shrink-0 tabular-nums">
-            {running
-              ? typeof progressPct === 'number'
-                ? `${Math.round(progressPct)}%`
-                : 'Live'
-              : `${doneCount} steps${elapsedLabel ? ` (${elapsedLabel})` : ''}`}
+          <span className={`truncate ${running ? 'text-content text-[13px]' : 'font-medium text-content-secondary'}`}>
+            {title}
           </span>
           {!running && (
+            <span className="text-[11px] text-content-tertiary shrink-0 tabular-nums">
+              · {doneCount} {doneCount === 1 ? 'step' : 'steps'}
+              {elapsedLabel ? ` · ${elapsedLabel}` : ''}
+            </span>
+          )}
+          {(defaultCollapsedWhileRunning || !running) && (
             <ChevronDown
-              className={`w-3.5 h-3.5 text-content-tertiary shrink-0 motion-reduce:transition-none ${
+              className={`w-3.5 h-3.5 text-content-tertiary shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
                 isExpanded ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -94,7 +87,7 @@ export default function ExecutionTimeline({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[30px] px-2.5 py-1 rounded-lg border border-line bg-surface-elevated text-[11px] font-medium text-content-secondary hover:text-error hover:border-error/40 inline-flex items-center gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="text-[11px] font-medium text-content-tertiary hover:text-error inline-flex items-center gap-1 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded px-1.5 py-0.5"
           >
             <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
             <span>Stop</span>
@@ -103,13 +96,17 @@ export default function ExecutionTimeline({
       </div>
 
       {isExpanded && (
-        <div className="px-3.5 pb-3 pt-0.5 space-y-2 border-t border-line-subtle">
+        <div className="pl-3.5 ml-1.5 py-1 space-y-1.5 border-l border-line">
           {steps.map((step) => (
-            <div key={step.id} className="flex items-start gap-2.5 text-xs pt-1.5">
+            <div key={step.id} className="flex items-start gap-2 text-xs">
               {step.status === 'done' ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 shrink-0" aria-hidden="true" />
               ) : step.status === 'active' ? (
-                <Loader2 className="w-3.5 h-3.5 text-brand mt-0.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                <span className="mt-1.5 inline-flex items-center gap-[2px] shrink-0" aria-hidden="true">
+                  <span className="w-[3px] h-[3px] rounded-full bg-brand muxaro-dot-1" />
+                  <span className="w-[3px] h-[3px] rounded-full bg-brand muxaro-dot-2" />
+                  <span className="w-[3px] h-[3px] rounded-full bg-brand muxaro-dot-3" />
+                </span>
               ) : step.status === 'error' ? (
                 <AlertCircle className="w-3.5 h-3.5 text-error mt-0.5 shrink-0" aria-hidden="true" />
               ) : (

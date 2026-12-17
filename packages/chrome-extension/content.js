@@ -220,6 +220,48 @@
     if (event.detail) handleDirectDownload(event.detail);
   });
 
+  function isBlockedExtensionHost(rawHost) {
+    const host = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!host) return true;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'metadata' ||
+      host === 'metadata.google.internal' ||
+      host === 'ip6-localhost' ||
+      host === 'ip6-loopback'
+    ) {
+      return true;
+    }
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return true;
+    if (host.includes(':')) {
+      if (host === '::' || host === '::1' || host.startsWith('::ffff:')) return true;
+      if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(host)) return true;
+      return false;
+    }
+    const parts = host.split('.');
+    if (parts.length <= 4 && parts.every((p) => /^(?:0x[0-9a-f]+|0[0-7]*|\d+)$/i.test(p))) {
+      const nums = parts.map((p) => (/^0x/i.test(p) ? parseInt(p, 16) : /^0[0-7]+$/.test(p) ? parseInt(p, 8) : parseInt(p, 10)));
+      if (nums.length !== 4 || nums.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+      const [a, b] = nums;
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        a >= 224
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function validateUrl(urlStr) {
     if (!urlStr || typeof urlStr !== 'string') return null;
     const trimmed = urlStr.trim();
@@ -227,18 +269,11 @@
 
     try {
       const parsed = new URL(trimmed);
-      const host = parsed.hostname.toLowerCase();
-      // Block SSRF / metadata endpoints
-      if (
-        host === '169.254.169.254' ||
-        host === '0.0.0.0' ||
-        host === 'metadata.google.internal' ||
-        (host === 'localhost' && location.hostname !== 'localhost') ||
-        (host === '127.0.0.1' && location.hostname !== '127.0.0.1')
-      ) {
+      if (parsed.username || parsed.password) return null;
+      if (isBlockedExtensionHost(parsed.hostname)) {
         return null;
       }
-      return trimmed;
+      return parsed.toString();
     } catch {
       return null;
     }

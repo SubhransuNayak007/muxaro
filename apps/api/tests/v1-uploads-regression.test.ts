@@ -125,3 +125,65 @@ test('Upload part URLs ignore attacker-controlled public-origin headers', async 
   assert.notEqual(new URL(presignedUrl).origin, 'https://attacker.example');
   assert.notEqual(new URL(presignedUrl).hostname, 'attacker.example');
 });
+
+test('Local multipart upload rejects out-of-range parts and duplicate-part assembly amplification', async () => {
+  const guestCookie = 'muxaro_guest=guest_11223344556677889900aabbccddeeff';
+  const initRes = await server.inject({
+    method: 'POST',
+    url: '/api/v1/uploads/init',
+    headers: { cookie: guestCookie },
+    payload: {
+      filename: 'dup-check.mp4',
+      sizeBytes: 12,
+      mimeType: 'video/mp4',
+      tool: 'convert_video',
+    },
+  });
+  assert.equal(initRes.statusCode, 201);
+  const { uploadSessionId, totalChunks } = initRes.json();
+
+  // Out-of-range part number beyond session totalChunks must be rejected
+  const badPartRes = await server.inject({
+    method: 'PUT',
+    url: `/api/v1/uploads/${uploadSessionId}/part/${Number(totalChunks || 1) + 5}`,
+    headers: {
+      cookie: guestCookie,
+      'content-type': 'application/octet-stream',
+    },
+    payload: Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]),
+  });
+  assert.equal(badPartRes.statusCode, 400);
+
+  // Valid part 1 upload
+  const goodPartRes = await server.inject({
+    method: 'PUT',
+    url: `/api/v1/uploads/${uploadSessionId}/part/1`,
+    headers: {
+      cookie: guestCookie,
+      'content-type': 'application/octet-stream',
+    },
+    payload: Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]),
+  });
+  assert.equal(goodPartRes.statusCode, 200);
+  const etag = String(goodPartRes.headers.etag || '"ok"');
+
+  // Duplicate part numbers in /complete must be rejected to prevent amplification
+  const dupCompleteRes = await server.inject({
+    method: 'POST',
+    url: `/api/v1/uploads/${uploadSessionId}/complete`,
+    headers: { cookie: guestCookie },
+    payload: {
+      parts: [
+        { partNumber: 1, etag },
+        { partNumber: 1, etag },
+      ],
+    },
+  });
+  assert.equal(dupCompleteRes.statusCode, 400);
+
+  await server.inject({
+    method: 'DELETE',
+    url: `/api/v1/uploads/${uploadSessionId}/abort`,
+    headers: { cookie: guestCookie },
+  });
+});

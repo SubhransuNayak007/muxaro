@@ -161,9 +161,6 @@ export default function CommandPalette({ open, onClose, onNavigate }: CommandPal
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline px-2 py-0.5 rounded-md bg-surface-elevated border border-line text-[10px] font-medium text-content-secondary">
-                      {tool.tag}
-                    </span>
                     <ArrowRight className="w-3.5 h-3.5 text-content-tertiary" aria-hidden="true" />
                   </div>
                 </button>

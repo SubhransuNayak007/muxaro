@@ -167,22 +167,131 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
+function isAllowedOriginUrl(rawOriginOrUrl) {
+  if (!rawOriginOrUrl || typeof rawOriginOrUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawOriginOrUrl);
+    if (parsed.protocol === 'chrome-extension:' && parsed.host === chrome.runtime.id) {
+      return true;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:' && (host === 'muxaro.vercel.app' || host === 'muxaro.app' || host.endsWith('.muxaro.app'))) {
+      return true;
+    }
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedExtensionSender(sender, requireExtensionPage = false) {
+  if (!sender || sender.id !== chrome.runtime.id) return false;
+  if (!sender.tab) {
+    return isAllowedOriginUrl(sender.origin || sender.url);
+  }
+  if (requireExtensionPage) return false;
+  return isAllowedOriginUrl(sender.origin || sender.url || sender.tab.url);
+}
+
+function sanitizeDownloadFilename(rawName) {
+  const base = String(rawName || 'muxaro_media.mp4').split(/[/\\]/).pop() || 'muxaro_media.mp4';
+  const cleaned = base
+    .replace(/[\r\n\0]/g, '')
+    .replace(/[?%*:|"<>]/g, '_')
+    .replace(/\.\.+/g, '.')
+    .replace(/^\.+/, '')
+    .trim();
+  return cleaned || 'muxaro_media.mp4';
+}
+
+function isBlockedHost(rawHost) {
+  const host = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata' ||
+    host === 'metadata.google.internal' ||
+    host === 'ip6-localhost' ||
+    host === 'ip6-loopback'
+  ) {
+    return true;
+  }
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return true;
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1' || host.startsWith('::ffff:')) return true;
+    if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(host)) return true;
+    return false;
+  }
+  const parts = host.split('.');
+  if (parts.length <= 4 && parts.every((p) => /^(?:0x[0-9a-f]+|0[0-7]*|\d+)$/i.test(p))) {
+    const nums = parts.map((p) => (/^0x/i.test(p) ? parseInt(p, 16) : /^0[0-7]+$/.test(p) ? parseInt(p, 8) : parseInt(p, 10)));
+    if (nums.length !== 4 || nums.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = nums;
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // SSRF validation for incoming URLs
 function isSafeUrl(urlStr) {
   try {
     const parsed = new URL(urlStr);
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === '169.254.169.254' ||
-      host === '0.0.0.0' ||
-      host === 'metadata.google.internal'
-    ) {
-      return false;
-    }
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return !isBlockedHost(parsed.hostname);
   } catch {
     return false;
   }
+}
+
+async function fetchWithSafeRedirects(initialUrl, headers, maxRedirects = 4) {
+  let currentUrl = initialUrl;
+  const initialOrigin = new URL(initialUrl).origin;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (!isSafeUrl(currentUrl)) {
+      throw new Error('Blocked unsafe redirect destination');
+    }
+    const reqHeaders = new Headers(headers);
+    if (new URL(currentUrl).origin !== initialOrigin) {
+      reqHeaders.delete('Authorization');
+      reqHeaders.delete('Cookie');
+    }
+    const response = await fetch(currentUrl, {
+      method: 'GET',
+      headers: reqHeaders,
+      credentials: 'omit',
+      mode: 'cors',
+      redirect: 'manual',
+      cache: 'no-store',
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      if (!location) {
+        throw new Error('Redirect response missing Location header');
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+    return response;
+  }
+  throw new Error('Too many upstream redirects');
 }
 
 function extractYouTubeVideoId(rawUrl) {
@@ -471,18 +580,24 @@ async function extractYouTubeOnClient(rawUrl) {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (!request || !request.action) return false;
 
+  const isSettingsUpdate = request.action === 'UPDATE_SETTINGS';
+  if (!isAllowedExtensionSender(sender, isSettingsUpdate)) {
+    sendResponse({ success: false, error: 'Unauthorized sender origin' });
+    return false;
+  }
+
   const tabId = sender.tab ? sender.tab.id : null;
 
   // 1. Native Download Trigger via Chrome Downloads API
   if (request.action === 'DOWNLOAD_STREAM') {
-    const { url, filename, headers } = request.payload || {};
+    const { url, filename } = request.payload || {};
 
     if (!url || !isSafeUrl(url)) {
       sendResponse({ success: false, error: 'Disallowed or invalid stream URL' });
       return false;
     }
 
-    const safeFilename = filename || 'muxaro_media.mp4';
+    const safeFilename = sanitizeDownloadFilename(filename);
 
     chrome.downloads.download(
       {
@@ -528,14 +643,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       fetchHeaders.set('Range', range);
     }
 
-    // Fetch chunk on user's residential IP network
-    fetch(url, {
-      method: 'GET',
-      headers: fetchHeaders,
-      credentials: 'omit',
-      mode: 'cors',
-      cache: 'no-store',
-    })
+    // Fetch chunk on user's residential IP network with manual redirect SSRF checks
+    fetchWithSafeRedirects(url, fetchHeaders, 4)
       .then(async (response) => {
         const status = response.status;
         const ok = response.ok || status === 206;

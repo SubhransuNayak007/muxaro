@@ -9,8 +9,11 @@ import { PDFDocument } from 'pdf-lib';
 import { createWorkerProgressWriter } from '../processing/progress-channel.ts';
 import {
   compressPdfStructOp,
+  deletePagesBufferOp,
+  extractPagesBufferOp,
   flattenStructuralPdfOp,
   mergePdfBuffersOp,
+  reorderPagesBufferOp,
   rotatePdfBufferOp,
   sanitizePdfStructOp,
   splitPdfBufferOp,
@@ -100,6 +103,36 @@ self.onmessage = async (ev: MessageEvent<PdfWorkerMsg>) => {
     if (action === 'sanitizeStruct') {
       const res = await sanitizePdfStructOp(payload.bytes, payload.fileName, payload.options, onProgress);
       self.postMessage({ id, type: 'result', result: res }, [res.savedBytes] as unknown as Transferable[]);
+      return;
+    }
+
+    if (action === 'extractPages') {
+      const res = await extractPagesBufferOp(
+        payload.bytes,
+        payload.fileName,
+        payload.selectedPages,
+        payload.separateFiles,
+        onProgress
+      );
+      self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
+      return;
+    }
+
+    if (action === 'deletePages') {
+      const res = await deletePagesBufferOp(payload.bytes, payload.fileName, payload.pagesToDelete, onProgress);
+      self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
+      return;
+    }
+
+    if (action === 'reorderPages') {
+      const res = await reorderPagesBufferOp(
+        payload.bytes,
+        payload.fileName,
+        payload.newOrderOneBased,
+        payload.rotationsByIndex,
+        onProgress
+      );
+      self.postMessage({ id, type: 'result', result: res }, [res.bytes] as unknown as Transferable[]);
       return;
     }
 

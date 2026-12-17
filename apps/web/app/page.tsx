@@ -1,11 +1,14 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ChevronRight, Plus } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Laptop, Smartphone } from 'lucide-react';
 import HomeWorkspace from '@/components/HomeWorkspace';
 import HeroInteractiveStage from '@/components/HeroInteractiveStage';
+import HeroWaveLines from '@/components/HeroWaveLines';
 import HomeAppleShowcase from '@/components/HomeAppleShowcase';
 import { HomeHeroCopy } from '@/components/HomeHeroHeader';
+import { HomeFaqAccordion } from '@/components/HomeFaqAccordion';
+import { RollText } from '@/components/motion/RollText';
 import {
   constructMetadata,
   buildToolSoftwareAppJsonLd,
@@ -53,17 +56,17 @@ const HOME_FAQS = [
   {
     question: 'Are my files uploaded to a server?',
     answer:
-      'For PDF, photo, audio, and everyday file tools, your files stay right on your device and never leave your screen. Only features that clearly need the internet, like opening a web link or using an optional online AI key, connect externally.',
+      'For PDF, photo, audio, and everyday file tools, your files stay right on your device and never leave your screen. Only features that clearly need the internet, like opening a web link, connect online.',
   },
   {
-    question: 'What if I have a large video (100 MB+ on mobile, 500 MB+ on desktop)?',
+    question: 'Can I work with very large 4K videos or whole folders?',
     answer:
-      'Mobile browsers (Safari and 4–6 GB Android devices) cap tab memory more tightly than desktops, so transcoding over 100–200 MB in-tab can trigger out-of-memory limits (desktops handle up to ~500 MB). Muxaro checks device memory ahead of time and lets you switch to Safe Mode or our native Windows/Android companion.',
+      'Yes. Standard videos and documents finish right in your browser, and for extra-large multi-gigabyte 4K clips or entire folders you can grab our free Windows or Android app.',
   },
   {
     question: 'Can I turn a PDF into Excel or ask questions about a document?',
     answer:
-      'Yes. You can convert PDF tables into clean Excel spreadsheets right away, or use the built-in Assistant to summarize, clean up, and organize your files without any API key.',
+      'Yes. You can turn PDF tables into clean Excel spreadsheets right away, or use the built-in Assistant to summarize, clean up, and organize your documents effortlessly.',
   },
 ];
 
@@ -106,91 +109,131 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
       />
 
-      {/* Stage 1: Painterly Sky Canvas + Minimal Hero + Peeking Dark Studio Window */}
+      {/* Stage 1: Sunlit Atmospheric Clouds + NotYourCollege Editorial Frame + Studio */}
       <section className="home-hero-stage relative overflow-hidden">
         <div aria-hidden="true" className="muxaro-hero-sky">
           <picture>
             <source srcSet="/visuals/hero-clouds-canvas.webp" type="image/webp" />
-            <img src="/visuals/hero-clouds-canvas.jpg" alt="" />
+            <img
+              src="/visuals/hero-clouds-canvas.jpg"
+              alt=""
+              className="muxaro-cloud-drift"
+            />
           </picture>
         </div>
+        <HeroWaveLines />
         <div aria-hidden="true" className="muxaro-paper-grain" />
 
-        <div className="relative z-10 max-w-[1100px] w-full mx-auto px-5 sm:px-6 space-y-6">
+        <div className="relative z-10 max-w-[1150px] w-full mx-auto px-5 sm:px-6 space-y-6">
           <HomeHeroCopy />
-          <HomeWorkspace />
+          <div className="motion-fade-up motion-delay-260">
+            <HomeWorkspace />
+          </div>
         </div>
 
-        <div className="relative z-10 max-w-[1060px] w-full mx-auto px-5 sm:px-6 mt-9 sm:mt-11">
+        <div className="relative z-10 max-w-[1060px] w-full mx-auto px-5 sm:px-6 mt-5 sm:mt-6 motion-fade-up motion-delay-340">
           <HeroInteractiveStage />
         </div>
       </section>
 
-      {/* Stage 2 & 3: Everyday Workflows + Verifiable On-Device Proof */}
+      {/* Stage 2 & 3: Everyday Workflows + Consumer Privacy Showcase */}
       <HomeAppleShowcase />
 
-      {/* Stage 4: Dark Editorial FAQ & Closing CTA Band (transitions smoothly into dark footer) */}
+      {/* Stage 4A: Smooth Accordion FAQ Band */}
       <section
-        className="w-full bg-cinema text-cinema-ink border-t border-cinema-border py-20 sm:py-28"
+        className="w-full bg-main text-content border-t border-line py-16 sm:py-20"
         aria-labelledby="home-faq-heading"
       >
-        <div className="max-w-[1150px] mx-auto px-5 sm:px-6 space-y-20 sm:space-y-24">
+        <div className="max-w-[1150px] mx-auto px-5 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
             <div className="lg:col-span-4 space-y-4">
-              <p className="text-xs font-medium text-cinema-muted">Questions</p>
               <h2
                 id="home-faq-heading"
-                className="font-serif font-normal text-3xl sm:text-[42px] leading-[1.1] tracking-[-0.025em] text-cinema-ink"
+                className="font-serif font-normal text-3xl sm:text-[42px] leading-[1.1] tracking-[-0.025em] text-content"
               >
                 <span className="block">A few things</span>
-                <span className="block text-cinema-muted">to know.</span>
+                <span className="block text-content-secondary">to know.</span>
               </h2>
-              <p className="text-sm text-cinema-muted leading-[1.6] max-w-[32ch]">
+              <p className="text-sm text-content-secondary leading-[1.6] max-w-[32ch]">
                 Clear answers about privacy, file sizes, and working offline.
               </p>
               <Link
                 href="/docs"
-                className="inline-flex items-center gap-1 text-xs font-medium text-cinema-ink underline underline-offset-4 decoration-cinema-border hover:opacity-85 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded pt-1"
+                className="inline-flex items-center text-xs font-medium text-content underline underline-offset-4 decoration-line-hover hover:text-brand whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded pt-1"
               >
-                <span>Help &amp; guides</span>
-                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <RollText text="Help & guides" />
               </Link>
             </div>
 
-            <div className="lg:col-span-8 border-t border-b border-cinema-border divide-y divide-cinema-border">
-              {HOME_FAQS.map((item) => (
-                <details key={item.question} className="group py-5">
-                  <summary className="list-none cursor-pointer flex items-center justify-between gap-4 text-[15px] sm:text-base font-medium text-cinema-ink select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded py-1">
-                    <span>{item.question}</span>
-                    <Plus
-                      className="w-4 h-4 text-cinema-muted shrink-0 transition-transform duration-200 group-open:rotate-45 motion-reduce:transition-none"
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  <p className="mt-3 text-sm text-cinema-muted leading-[1.65] max-w-[66ch]">
-                    {item.answer}
-                  </p>
-                </details>
-              ))}
+            <div className="lg:col-span-8">
+              <HomeFaqAccordion items={HOME_FAQS} />
             </div>
           </div>
+        </div>
+      </section>
 
-          <div className="pt-16 border-t border-cinema-border space-y-6">
-            <h2 className="font-serif font-normal text-4xl sm:text-6xl leading-[1.06] tracking-[-0.03em] text-cinema-ink max-w-2xl">
-              Every tool, ready when you are.
-            </h2>
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/tools/pdf/compress"
-                className="h-11 px-6 rounded-[11px] bg-surface text-content hover:opacity-90 text-xs sm:text-sm font-medium inline-flex items-center justify-center whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                <span>Try Compress PDF</span>
-              </Link>
+      {/* Stage 4B: Balanced Closing CTA & Companion Download Surface */}
+      <section className="w-full bg-cinema text-cinema-ink border-t border-cinema-border py-16 sm:py-20">
+        <div className="max-w-[1150px] mx-auto px-5 sm:px-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-6 space-y-5">
+              <h2 className="font-serif font-normal text-4xl sm:text-5xl leading-[1.06] tracking-[-0.03em] text-cinema-ink max-w-xl">
+                Every tool, ready when you are.
+              </h2>
+              <p className="text-sm sm:text-[15px] text-cinema-muted leading-[1.6] max-w-[44ch]">
+                Start directly in this browser tab or install our free desktop and mobile apps for oversized 4K clips and offline folders.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Link
+                  href="/tools/pdf/compress"
+                  className="h-11 px-6 rounded-full bg-cinema-ink text-cinema hover:opacity-90 active:scale-[0.98] text-xs sm:text-sm font-semibold inline-flex items-center justify-center whitespace-nowrap transition-[opacity,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <RollText text="Try Compress PDF" />
+                </Link>
+                <Link
+                  href="/downloads"
+                  className="h-11 px-5 rounded-full border border-cinema-border bg-cinema-elevated hover:border-line-hover text-cinema-ink text-xs sm:text-sm font-medium inline-flex items-center justify-center whitespace-nowrap transition-[border-color,transform] duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <RollText text="Get Desktop & Android" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <Link
                 href="/downloads"
-                className="h-11 px-5 rounded-[11px] border border-cinema-border bg-cinema-elevated hover:border-line-hover text-cinema-ink text-xs sm:text-sm font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="group rounded-2xl border border-cinema-border bg-cinema-elevated hover:border-line-hover p-5 flex flex-col justify-between gap-4 transition-[border-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <span>Get Desktop &amp; Android</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="w-9 h-9 rounded-xl border border-cinema-border bg-cinema flex items-center justify-center text-cinema-ink">
+                    <Laptop className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <ArrowUpRight className="w-4 h-4 text-cinema-muted group-hover:text-cinema-ink transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-cinema-ink">Desktop for Windows</h3>
+                  <p className="text-xs text-cinema-muted leading-relaxed">
+                    Fast, full-power processing for large 4K videos and entire offline folders on your PC.
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/downloads"
+                className="group rounded-2xl border border-cinema-border bg-cinema-elevated hover:border-line-hover p-5 flex flex-col justify-between gap-4 transition-[border-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="w-9 h-9 rounded-xl border border-cinema-border bg-cinema flex items-center justify-center text-cinema-ink">
+                    <Smartphone className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <ArrowUpRight className="w-4 h-4 text-cinema-muted group-hover:text-cinema-ink transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-cinema-ink">Android companion</h3>
+                  <p className="text-xs text-cinema-muted leading-relaxed">
+                    Private on-device PDF, audio, and photo utilities ready offline on the go.
+                  </p>
+                </div>
               </Link>
             </div>
           </div>

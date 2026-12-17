@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   ArrowUp,
   ArrowUpRight,
+  BarChart3,
   Check,
   CheckCircle2,
   Copy,
@@ -15,6 +16,7 @@ import {
   FileSpreadsheet,
   FileText,
   Film,
+  GitBranch,
   Globe,
   Paperclip,
   Play,
@@ -155,18 +157,18 @@ export default function ChatMessageStream({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 flex flex-col"
+        className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pt-3 pb-8 flex flex-col"
       >
-        <div className="w-full max-w-[740px] mx-auto flex-1 flex flex-col gap-5">
+        <div className="w-full max-w-[740px] mx-auto flex-1 flex flex-col gap-7">
           {scannedCount > 0 && !indexing && (
-            <div className="p-3 rounded-xl border border-amber-500/35 bg-surface flex items-center justify-between gap-2 text-xs shrink-0">
+            <div className="p-3 rounded-2xl border border-amber-500/30 bg-surface flex items-center justify-between gap-2 text-xs shrink-0">
               <span className="text-content font-medium">
                 {scannedCount} scanned page(s) found. Extract text to quote exact pages.
               </span>
               <button
                 type="button"
                 onClick={onIndexOcr}
-                className="min-h-[32px] px-3 py-1 rounded-lg bg-brand text-brand-fg text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="min-h-[32px] px-3 py-1 rounded-full bg-brand text-brand-fg text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <ScanText className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Run OCR</span>
@@ -175,38 +177,38 @@ export default function ChatMessageStream({
           )}
 
           {targetFile && !isEmpty && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-black/[0.08] dark:border-white/[0.1] bg-surface text-xs shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex justify-center shrink-0">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-line/80 bg-surface/85 text-xs max-w-full">
                 <Paperclip className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-                <span className="font-semibold text-content truncate">{targetFile.name}</span>
+                <span className="font-medium text-content truncate">{targetFile.name}</span>
                 <span className="text-[11px] font-mono text-content-tertiary shrink-0 tabular-nums">
                   {formatBytes(targetFile.size)}
                 </span>
+                <button
+                  type="button"
+                  onClick={onDetachFile}
+                  aria-label="Detach active file"
+                  className="p-0.5 rounded-full text-content-tertiary hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onDetachFile}
-                aria-label="Detach active file"
-                className="p-1 rounded text-content-tertiary hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus shrink-0"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
             </div>
           )}
 
-          {/* Calm Editorial AI Workspace (Empty State) */}
+          {/* Calm Centered Flagship AI Empty State (ChatGPT / Gemini Serenity) */}
           {isEmpty && (
-            <div className="flex-1 flex flex-col justify-center py-6 sm:py-10 pb-12 sm:pb-16 space-y-5">
-              <div className="space-y-2 text-left">
+            <div className="muxaro-stage-enter flex-1 flex flex-col justify-center py-6 sm:py-10 pb-12 sm:pb-16 space-y-6">
+              <div className="space-y-2.5 text-center max-w-xl mx-auto">
                 <h1
                   className={`${
                     compactMobile || variant !== 'embedded'
                       ? 'text-2xl leading-tight font-serif font-normal'
-                      : 'text-3xl sm:text-[38px] leading-[1.12] font-serif font-normal'
+                      : 'text-3xl sm:text-[40px] leading-[1.12] font-serif font-normal'
                   } tracking-[-0.025em] text-content`}
                 >
                   {targetFile ? (
-                    <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="inline-flex flex-wrap items-center justify-center gap-2.5">
                       <span>{targetFile.name}</span>
                       <span className="text-sm font-mono font-normal text-content-tertiary tabular-nums">
                         {formatBytes(targetFile.size)}
@@ -215,57 +217,26 @@ export default function ChatMessageStream({
                         type="button"
                         onClick={onDetachFile}
                         aria-label={`Detach ${targetFile.name}`}
-                        className="p-1.5 rounded-md border border-line bg-surface text-content-tertiary hover:text-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                        className="p-1.5 rounded-full border border-line bg-surface text-content-tertiary hover:text-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </span>
                   ) : (
-                    'What would you like to finish?'
+                    'What can I help with?'
                   )}
                 </h1>
                 <p className="text-sm sm:text-[15px] text-content-secondary leading-relaxed">
                   {targetFile
-                    ? 'Ask questions, convert formats, pull out tables, or hide sensitive details privately on your device.'
-                    : 'Summarize documents, turn tables into Excel, clean up images, or edit media privately without uploading files.'}
+                    ? 'Ask questions, pull tables into spreadsheets, or summarize privately on your device.'
+                    : 'Analyze documents, extract tables, or edit media privately without leaving your device.'}
                 </p>
               </div>
 
               {emptyComposerSlot && <div className="w-full">{emptyComposerSlot}</div>}
 
-              {/* Minimal Sample Fixtures Row */}
-              {!targetFile && onLoadSample && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-content-tertiary mr-0.5">Try a sample:</span>
-                  <button
-                    type="button"
-                    onClick={() => onLoadSample('pdf')}
-                    className="h-8 sm:h-7 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                    <span>Sample Report PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onLoadSample('csv')}
-                    className="h-8 sm:h-7 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-                    <span>Sample Revenue CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onLoadSample('json')}
-                    className="h-8 sm:h-7 px-3 rounded-lg border border-line bg-surface hover:border-line-hover text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    <FileCode2 className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
-                    <span>Sample API JSON</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Hairline Action Grid */}
-              <div className="rounded-xl border border-line bg-surface overflow-hidden grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px sm:bg-line">
+              {/* Sleek Pill Suggestions (Zero Heavy Box Grid) */}
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 {smartChips.slice(0, 4).map((chip, idx) => {
                   const Icon = /video|8k|trim|clip|audio|mp3|loudness/i.test(chip.label)
                     ? Film
@@ -283,106 +254,159 @@ export default function ChatMessageStream({
                       key={chip.id}
                       type="button"
                       onClick={() => onRunChip(chip)}
-                      className="bg-surface hover:bg-base px-4 py-3 flex items-start justify-between gap-3 text-left group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      className="h-9 px-3.5 rounded-full border border-line/80 bg-surface/80 hover:bg-surface hover:border-line-hover inline-flex items-center gap-2 text-xs font-medium text-content-secondary hover:text-content motion-safe:transition-[border-color,background-color,color,transform] motion-safe:duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <Icon className="w-4 h-4 text-content-tertiary group-hover:text-brand shrink-0 mt-0.5 transition-colors" aria-hidden="true" />
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="text-xs font-semibold text-content truncate">{chip.label}</div>
-                          <div className="text-[11px] text-content-secondary truncate">
-                            {chip.description || chip.promptText || 'Open workflow'}
-                          </div>
-                        </div>
-                      </div>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-content-tertiary group-hover:text-content shrink-0 mt-0.5 transition-colors" aria-hidden="true" />
+                      <Icon className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                      <span>{chip.label}</span>
                     </button>
                   );
                 })}
               </div>
+
+              {/* Minimal Sample Fixtures Row */}
+              {!targetFile && onLoadSample && (
+                <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <span className="text-content-tertiary mr-0.5">Try sample:</span>
+                  <button
+                    type="button"
+                    onClick={() => onLoadSample('pdf')}
+                    className="h-7 px-2.5 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-content-secondary hover:text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                    <span>Report PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLoadSample('csv')}
+                    className="h-7 px-2.5 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-content-secondary hover:text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                    <span>Revenue CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLoadSample('json')}
+                    className="h-7 px-2.5 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-content-secondary hover:text-content font-medium inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    <FileCode2 className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
+                    <span>API JSON</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Editorial Conversation Stream */}
-          {messages.map((msg, msgIdx) =>
-            msg.role === 'user' ? (
-              <div
-                key={msg.id}
-                className="muxaro-stage-enter ml-auto max-w-[85%] rounded-2xl border border-line bg-surface px-4 py-2.5 space-y-2 text-sm text-content shrink-0 shadow-soft"
-              >
-                {msg.attachments && msg.attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {msg.attachments.map((att) => (
-                      <span
-                        key={att.id}
-                        className="px-2 py-0.5 rounded border border-line bg-base text-[11px] font-medium text-content-secondary inline-flex items-center gap-1.5"
-                      >
-                        {att.isPdf ? (
-                          <FileText className="w-3 h-3 text-brand" aria-hidden="true" />
-                        ) : (
-                          <FileCode2 className="w-3 h-3 text-emerald-500" aria-hidden="true" />
-                        )}
-                        <span className="truncate max-w-[180px]">{att.name}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
-              </div>
-            ) : (
+          {/* Flagship Editorial Conversation Stream */}
+          {messages.map((msg, msgIdx) => {
+            if (msg.role === 'user') {
+              return (
+                <div
+                  key={msg.id}
+                  className="muxaro-stage-enter ml-auto max-w-[78%] rounded-[22px] bg-black/[0.045] dark:bg-white/[0.08] px-4 py-2.5 space-y-2 text-[15px] text-content shrink-0"
+                >
+                  {msg.attachments && msg.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {msg.attachments.map((att) => (
+                        <span
+                          key={att.id}
+                          className="px-2.5 py-0.5 rounded-full bg-surface/85 text-[11px] font-medium text-content-secondary inline-flex items-center gap-1.5"
+                        >
+                          {att.isPdf ? (
+                            <FileText className="w-3 h-3 text-brand" aria-hidden="true" />
+                          ) : (
+                            <FileCode2 className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+                          )}
+                          <span className="truncate max-w-[180px]">{att.name}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
+                </div>
+              );
+            }
+
+            const isStreamingMsg = msg.status === 'streaming';
+            const hasStreamedText = Boolean(msg.text && msg.text.trim() !== '' && msg.text.trim() !== '…');
+            const liveThinkingSteps: ExecutionStepItem[] = isStreamingMsg
+              ? liveSteps.length > 0
+                ? liveSteps
+                : [{ id: 'init', label: activeStepTitle, status: 'active' as const }]
+              : [];
+
+            return (
               <article
                 key={msg.id}
-                className="muxaro-stage-enter w-full py-3.5 space-y-3 border-t border-line-subtle first:border-t-0 text-sm text-content shrink-0"
+                className="muxaro-stage-enter group/msg w-full py-1 space-y-2.5 text-[15px] text-content shrink-0"
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-5 h-5 rounded-md border border-line bg-surface inline-flex items-center justify-center shrink-0"
-                      aria-hidden="true"
-                    >
-                      <Sparkles className="w-3 h-3 text-content-secondary" aria-hidden="true" />
-                    </span>
-                    <span className="font-semibold text-content truncate">
-                      {msg.sublabel || 'Muxaro AI'}
-                    </span>
-                    {msg.harnessSummary && msg.harnessSummary.verifications.length > 0 && (
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-medium shrink-0 tabular-nums">
-                        Verified {msg.harnessSummary.verifications.filter((v) => v.passed).length}/
-                        {msg.harnessSummary.verifications.length}
-                      </span>
-                    )}
-                    {msg.harnessSummary?.metrics && (
-                      <span
-                        className="px-2 py-0.5 rounded bg-black/[0.04] dark:bg-white/[0.07] text-content-tertiary text-[10px] font-mono shrink-0 tabular-nums"
-                        title="Measured agent-run timing; no result is marked verified by latency alone."
-                      >
-                        {msg.harnessSummary.metrics.elapsedMs}ms, {msg.harnessSummary.metrics.modelTurns} model /{' '}
-                        {msg.harnessSummary.metrics.toolCalls} tools
-                      </span>
-                    )}
-                  </div>
-                  {msg.createdAt && (
-                    <span className="text-[10px] font-mono text-content-tertiary shrink-0 tabular-nums">
-                      {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  )}
-                </div>
-
-                {msg.trace && msg.trace.length > 0 && (
+                {isStreamingMsg ? (
                   <ExecutionTimeline
-                    running={false}
-                    title="Reasoning steps"
-                    steps={msg.trace.map((st, idx) => ({
-                      id: `${msg.id}-tr-${idx}`,
-                      label: st.label,
-                      status: st.status === 'running' ? 'active' : 'done',
-                    }))}
-                    defaultCollapsedWhenDone
+                    running
+                    defaultCollapsedWhileRunning
+                    title={activeStepTitle}
+                    steps={liveThinkingSteps}
+                    onCancel={onStopGeneration}
                   />
+                ) : (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-semibold text-[13px] text-content truncate">
+                        {msg.sublabel || 'MUXARO AI'}
+                      </span>
+                      {msg.harnessSummary &&
+                        msg.harnessSummary.verifications.length > 0 &&
+                        (() => {
+                          const passedCount = msg.harnessSummary.verifications.filter((v) => v.passed).length;
+                          const totalCount = msg.harnessSummary.verifications.length;
+                          const isHealthy =
+                            msg.status !== 'failed' &&
+                            msg.harnessSummary.phase !== 'failed_budget' &&
+                            passedCount === totalCount;
+                          const metricsTip = msg.harnessSummary.metrics
+                            ? `${msg.harnessSummary.metrics.elapsedMs}ms · ${msg.harnessSummary.metrics.modelTurns} model / ${msg.harnessSummary.metrics.toolCalls} tools`
+                            : undefined;
+                          return (
+                            <span
+                              title={metricsTip}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 tabular-nums ${
+                                isHealthy
+                                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
+                                  : 'text-amber-700 dark:text-amber-300 bg-amber-500/12'
+                              }`}
+                            >
+                              {isHealthy ? (
+                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              ) : (
+                                <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                              )}
+                              <span>{isHealthy ? `Verified` : `Unverified (${passedCount}/${totalCount})`}</span>
+                            </span>
+                          );
+                        })()}
+                    </div>
+                  </div>
                 )}
 
-                <div className="text-[14px] leading-relaxed">
-                  <AssistantMarkdown content={msg.text} />
-                </div>
+                {!isStreamingMsg &&
+                  msg.trace &&
+                  msg.trace.length > 0 && (
+                    <ExecutionTimeline
+                      running={false}
+                      title="Show thinking"
+                      steps={msg.trace.map((st, idx) => ({
+                        id: `${msg.id}-tr-${idx}`,
+                        label: st.label,
+                        status: st.status === 'running' ? 'active' : 'done',
+                      }))}
+                      defaultCollapsedWhenDone
+                    />
+                  )}
+
+                {!(isStreamingMsg && !hasStreamedText) && (
+                  <div className="text-[15px] leading-[1.7] max-w-[72ch]">
+                    <AssistantMarkdown content={msg.text} streaming={isStreamingMsg} />
+                  </div>
+                )}
 
                 {/* Clarification & Quick Tool Action Cards */}
                 {msg.clarificationOptions && msg.clarificationOptions.length > 0 && (
@@ -569,7 +593,9 @@ export default function ChatMessageStream({
                           <span className="font-medium text-content">
                             {idx + 1}. {st.title}
                           </span>
-                          <span className="text-[10px] font-mono text-content-tertiary">{st.status || 'ready'}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-surface-elevated text-[10px] font-mono text-content-secondary">
+                            {st.status || 'ready'}
+                          </span>
                         </div>
                         {st.requiresInput === 'password' && (
                           <input
@@ -601,7 +627,7 @@ export default function ChatMessageStream({
                       type="button"
                       disabled={busy}
                       onClick={() => onRunRecipe(msg.id, msg.recipeSteps!)}
-                      className="min-h-[32px] px-3 py-1 rounded-md bg-btn-bg text-btn-fg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      className="min-h-[32px] px-3.5 py-1 rounded-full bg-content text-base text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       <Play className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Run Steps</span>
@@ -676,26 +702,220 @@ export default function ChatMessageStream({
                   </div>
                 )}
 
-                {/* Mind Map */}
-                {msg.mindMap && (
-                  <div className="rounded-xl border border-line bg-surface p-3 space-y-2 text-xs">
-                    <div className="px-3 py-1.5 rounded-md bg-base border border-line font-semibold text-content">
-                      {msg.mindMap.label}
-                    </div>
-                    <div className="space-y-1 pl-3 border-l-2 border-brand/30">
-                      {msg.mindMap.children.map((sec) => (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          onClick={() => {
-                            if (sec.pageNumber && onJumpToCitation) onJumpToCitation(sec.pageNumber, []);
-                            else router.push('/tools/pdf/view?handoff=1');
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-md border border-line bg-base hover:border-brand text-xs flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                {/* Adaptive SVG Charts (Bar & Line Graphs from Real PDF Data) */}
+                {msg.charts && msg.charts.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                    {msg.charts.map((chart) => {
+                      const vals = chart.series.map((s) => s.value);
+                      const maxVal = Math.max(...vals, 1);
+                      const minVal = Math.min(...vals, 0);
+                      const span = Math.max(1e-6, maxVal - minVal);
+                      const w = 340;
+                      const h = 152;
+                      const padX = 24;
+                      const padTop = 20;
+                      const padBottom = 30;
+                      const plotW = w - padX * 2;
+                      const plotH = h - padTop - padBottom;
+
+                      return (
+                        <div
+                          key={chart.id}
+                          className="rounded-xl border border-line bg-surface p-3.5 space-y-2"
                         >
-                          <span className="truncate font-medium">{sec.label}</span>
-                          {sec.pageNumber && <span className="text-[11px] font-mono text-brand">p.{sec.pageNumber}</span>}
-                        </button>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-content inline-flex items-center gap-1.5 truncate">
+                                <BarChart3 className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+                                <span className="truncate">{chart.title}</span>
+                              </div>
+                              {chart.subtitle && (
+                                <div className="text-[11px] text-content-tertiary truncate">
+                                  {chart.subtitle}
+                                </div>
+                              )}
+                            </div>
+                            {chart.unit && (
+                              <span className="px-2 py-0.5 rounded-full bg-surface-elevated text-[10px] font-mono text-content-secondary shrink-0">
+                                {chart.unit}
+                              </span>
+                            )}
+                          </div>
+
+                          <svg
+                            viewBox={`0 0 ${w} ${h}`}
+                            role="img"
+                            aria-label={`${chart.title} ${chart.kind} chart`}
+                            className="w-full h-auto overflow-visible"
+                          >
+                            {[0, 0.5, 1].map((t) => {
+                              const gy = padTop + plotH * t;
+                              return (
+                                <line
+                                  key={t}
+                                  x1={padX}
+                                  x2={w - padX}
+                                  y1={gy}
+                                  y2={gy}
+                                  stroke="currentColor"
+                                  className="text-line-subtle"
+                                  strokeDasharray="2 3"
+                                  strokeWidth="1"
+                                />
+                              );
+                            })}
+
+                            {chart.kind === 'line' ? (
+                              (() => {
+                                const stepX =
+                                  chart.series.length > 1 ? plotW / (chart.series.length - 1) : 0;
+                                const coords = chart.series.map((pt, i) => ({
+                                  ...pt,
+                                  x: padX + i * stepX,
+                                  y: padTop + plotH - ((pt.value - minVal) / span) * plotH,
+                                }));
+                                const linePath = coords
+                                  .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+                                  .join(' ');
+                                const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(
+                                  padTop + plotH
+                                ).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+
+                                return (
+                                  <g>
+                                    <path d={areaPath} className="fill-brand/12" />
+                                    <path
+                                      d={linePath}
+                                      fill="none"
+                                      className="stroke-brand"
+                                      strokeWidth="2.2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                    {coords.map((pt, i) => (
+                                      <g key={`${chart.id}-pt-${i}`}>
+                                        <circle
+                                          cx={pt.x}
+                                          cy={pt.y}
+                                          r="3.5"
+                                          className="fill-surface stroke-brand"
+                                          strokeWidth="2"
+                                        >
+                                          <title>{`${pt.label}: ${pt.formattedValue ?? pt.value}`}</title>
+                                        </circle>
+                                        <text
+                                          x={pt.x}
+                                          y={pt.y - 8}
+                                          textAnchor="middle"
+                                          className="fill-content text-[9px] font-mono tabular-nums"
+                                        >
+                                          {pt.formattedValue ?? pt.value}
+                                        </text>
+                                        <text
+                                          x={pt.x}
+                                          y={h - 8}
+                                          textAnchor="middle"
+                                          className="fill-content-tertiary text-[9px]"
+                                        >
+                                          {pt.label.slice(0, 10)}
+                                        </text>
+                                      </g>
+                                    ))}
+                                  </g>
+                                );
+                              })()
+                            ) : (
+                              <g>
+                                {chart.series.map((pt, i) => {
+                                  const slotW = plotW / Math.max(1, chart.series.length);
+                                  const barW = Math.min(34, Math.max(12, slotW * 0.54));
+                                  const bx = padX + i * slotW + (slotW - barW) / 2;
+                                  const ratio = maxVal > 0 ? Math.max(0.06, pt.value / maxVal) : 0.06;
+                                  const bh = ratio * plotH;
+                                  const by = padTop + plotH - bh;
+                                  return (
+                                    <g key={`${chart.id}-bar-${i}`}>
+                                      <rect
+                                        x={bx}
+                                        y={by}
+                                        width={barW}
+                                        height={bh}
+                                        rx="5"
+                                        className="fill-brand/85 hover:fill-brand transition-colors"
+                                      >
+                                        <title>{`${pt.label}: ${pt.formattedValue ?? pt.value}`}</title>
+                                      </rect>
+                                      <text
+                                        x={bx + barW / 2}
+                                        y={by - 6}
+                                        textAnchor="middle"
+                                        className="fill-content text-[9px] font-mono tabular-nums"
+                                      >
+                                        {pt.formattedValue ?? pt.value}
+                                      </text>
+                                      <text
+                                        x={bx + barW / 2}
+                                        y={h - 8}
+                                        textAnchor="middle"
+                                        className="fill-content-tertiary text-[9px]"
+                                      >
+                                        {pt.label.slice(0, 10)}
+                                      </text>
+                                    </g>
+                                  );
+                                })}
+                              </g>
+                            )}
+                          </svg>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Visual Hierarchical Mind Map */}
+                {msg.mindMap && (
+                  <div className="rounded-xl border border-line bg-surface p-3.5 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand/12 text-brand font-semibold">
+                        <GitBranch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{msg.mindMap.label}</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-content-tertiary tabular-nums">
+                        {msg.mindMap.children.length} branches
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {msg.mindMap.children.map((sec) => (
+                        <div
+                          key={sec.id}
+                          className="rounded-lg border border-line-subtle bg-base/70 p-2.5 space-y-1.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (sec.pageNumber && onJumpToCitation) onJumpToCitation(sec.pageNumber, []);
+                              else router.push('/tools/pdf/view?handoff=1');
+                            }}
+                            className="w-full text-left font-semibold text-content hover:text-brand flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+                          >
+                            <span className="truncate">{sec.label}</span>
+                            {sec.pageNumber && (
+                              <span className="text-[10px] font-mono text-brand shrink-0 tabular-nums">
+                                p.{sec.pageNumber}
+                              </span>
+                            )}
+                          </button>
+                          {sec.children && sec.children.length > 0 && (
+                            <ul className="space-y-1 text-[11px] text-content-secondary list-disc pl-3.5">
+                              {sec.children.slice(0, 3).map((leaf) => (
+                                <li key={leaf.id} className="truncate leading-snug">
+                                  {leaf.label}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -787,7 +1007,7 @@ export default function ChatMessageStream({
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {msg.citations.map((cit, ci) => (
                       <button
-                        key={cit.id}
+                        key={`${msg.id}-cit-${cit.id}-${ci}`}
                         type="button"
                         onClick={() => onOpenCitation(cit)}
                         className="px-2 py-1 rounded-md border border-line bg-surface hover:border-brand text-[11px] font-medium text-brand inline-flex items-center gap-1.5 tabular-nums max-w-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -821,119 +1041,74 @@ export default function ChatMessageStream({
 
                 {/* Turn Footer Controls */}
                 {msg.status !== 'streaming' && (
-                  <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-content-tertiary">
-                    <span>Processed on your device</span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {msg.traceId && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onRateTrace(msg.id, msg.traceId!, 'up')}
-                            aria-label="Helpful answer"
-                            className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                              msg.traceRating === 'up' ? 'text-emerald-500' : 'text-content-tertiary hover:text-content'
-                            }`}
-                          >
-                            <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRateTrace(msg.id, msg.traceId!, 'down')}
-                            aria-label="Unhelpful answer"
-                            className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                              msg.traceRating === 'down' ? 'text-error' : 'text-content-tertiary hover:text-content'
-                            }`}
-                          >
-                            <ThumbsDown className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </>
+                  <div className="flex items-center gap-1 pt-0.5 text-content-tertiary">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(msg.text).catch(() => {});
+                        setCopiedId(msg.id);
+                        setTimeout(() => setCopiedId((cur) => (cur === msg.id ? null : cur)), 1500);
+                      }}
+                      aria-label="Copy response"
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-content-tertiary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      {copiedId === msg.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(msg.text).catch(() => {});
-                          setCopiedId(msg.id);
-                          setTimeout(() => setCopiedId((cur) => (cur === msg.id ? null : cur)), 1500);
-                        }}
-                        aria-label="Copy response"
-                        className="w-7 h-7 rounded-md flex items-center justify-center text-content-tertiary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                      >
-                        {copiedId === msg.id ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                      </button>
-                      {msgIdx === messages.length - 1 && (
+                    </button>
+                    {msg.traceId && (
+                      <>
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            const prevUser = [...messages.slice(0, msgIdx)]
-                              .reverse()
-                              .find((m) => m.role === 'user' && m.text.trim());
-                            if (prevUser) onSendPrompt(prevUser.text);
-                          }}
-                          aria-label="Regenerate response"
-                          className="w-7 h-7 rounded-md flex items-center justify-center text-content-tertiary hover:text-content hover:bg-black/[0.045] dark:hover:bg-white/[0.06] disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          onClick={() => onRateTrace(msg.id, msg.traceId!, 'up')}
+                          aria-label="Helpful answer"
+                          className={`w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                            msg.traceRating === 'up' ? 'text-emerald-500' : 'text-content-tertiary hover:text-content'
+                          }`}
                         >
-                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => onRateTrace(msg.id, msg.traceId!, 'down')}
+                          aria-label="Unhelpful answer"
+                          className={`w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                            msg.traceRating === 'down' ? 'text-error' : 'text-content-tertiary hover:text-content'
+                          }`}
+                        >
+                          <ThumbsDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                    {msgIdx === messages.length - 1 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const prevUser = [...messages.slice(0, msgIdx)]
+                            .reverse()
+                            .find((m) => m.role === 'user' && m.text.trim());
+                          if (prevUser) onSendPrompt(prevUser.text);
+                        }}
+                        aria-label="Regenerate response"
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-content-tertiary hover:text-content hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 )}
               </article>
-            )
-          )}
+            );
+          })}
 
-          {/* Live Step Plan Progress */}
-          {(busy || indexing) && harnessState && harnessState.planItems.length > 0 && (
-            <div className="rounded-xl border border-line bg-surface p-3.5 space-y-2.5 text-xs shrink-0">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-content inline-flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                  <span>Step Progress: {harnessState.phase.replace('_', ' ')}</span>
-                </span>
-                <div className="flex items-center gap-1 text-[10px] font-mono text-content-tertiary">
-                  {(['planning', 'executing', 'verifying', 'completed'] as const).map((ph) => (
-                    <span
-                      key={ph}
-                      className={`px-1.5 py-0.5 rounded ${
-                        harnessState.phase === ph
-                          ? 'bg-content text-surface'
-                          : 'bg-surface-muted'
-                      }`}
-                    >
-                      {ph}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <ul className="space-y-1 text-[11px] text-content-secondary">
-                {harnessState.planItems.map((item) => (
-                  <li key={item.id} className="flex items-center gap-2">
-                    <span
-                      className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] shrink-0 ${
-                        item.done
-                          ? 'bg-success/15 text-success'
-                          : 'border border-line text-transparent'
-                      }`}
-                    >
-                      ✓
-                    </span>
-                    <span className={item.done ? 'line-through opacity-75' : 'text-content'}>
-                      {item.label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {(busy || indexing) && (
+          {/* Background indexing fallback only when no active streaming message holds the capsule */}
+          {(busy || indexing) && !messages.some((m) => m.status === 'streaming') && (
             <ExecutionTimeline
               running
+              defaultCollapsedWhileRunning
               title={activeStepTitle}
               steps={
                 liveSteps.length > 0

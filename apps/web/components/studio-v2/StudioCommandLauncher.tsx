@@ -192,9 +192,6 @@ export default function StudioCommandLauncher({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline px-2 py-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.08] border border-line text-[10px] font-medium text-content-secondary">
-                      {tool.tag}
-                    </span>
                     <ArrowRight className="w-3.5 h-3.5 text-content-tertiary" aria-hidden="true" />
                   </div>
                 </button>

@@ -1,4 +1,4 @@
-import { sanitizeFilenameStem } from '@/lib/pdf/errors';
+import { sanitizeFilenameStem } from '../pdf/errors.ts';
 import type { ExtractedTable } from './types';
 
 function xmlEscape(val: string): string {
@@ -263,82 +263,34 @@ export async function generateExcelFromPrompt(prompt: string): Promise<{
     };
   }
 
-  // 3. Domain-smart workbook presets from natural-language topic
-  const lower = clean.toLowerCase();
-  let title = 'Workspace Sheet';
-  let stem = 'muxaro-sheet';
-  let headers: string[] = ['Item', 'Category', 'Quantity', 'Value', 'Status', 'Notes'];
-  let rows: string[][] = [
-    ['Sample Entry 1', 'General', '1', '100', 'Active', 'Edit or expand rows'],
-    ['Sample Entry 2', 'General', '2', '250', 'Pending', 'Generated locally'],
-  ];
-
-  if (/\b(budget|expense|expenses|finance|spending|cost)\b/i.test(lower)) {
-    title = 'Monthly Budget';
-    stem = 'monthly-budget';
-    headers = ['Date', 'Category', 'Description', 'Planned', 'Actual', 'Variance'];
-    rows = [
-      ['2026-01-01', 'Operations', 'Software & Hosting', '500', '480', '20'],
-      ['2026-01-05', 'Marketing', 'Campaign Creative', '1200', '1150', '50'],
-      ['2026-01-10', 'Utilities', 'Internet & Cloud', '200', '195', '5'],
-      ['2026-01-15', 'Reserve', 'Contingency Fund', '600', '600', '0'],
-    ];
-  } else if (/\b(sales|revenue|crm|lead|leads|client|invoice|billing|order)\b/i.test(lower)) {
-    title = 'Sales & Revenue';
-    stem = 'sales-ledger';
-    headers = ['Order ID', 'Client', 'Item / Service', 'Qty', 'Unit Price', 'Total', 'Status'];
-    rows = [
-      ['ORD-1001', 'Acme Corp', 'Design Retainer', '1', '2400', '2400', 'Paid'],
-      ['ORD-1002', 'Northstar Studio', 'Video Production', '2', '850', '1700', 'Pending'],
-      ['ORD-1003', 'Brightline Labs', 'Audit Package', '1', '1200', '1200', 'Invoiced'],
-    ];
-  } else if (/\b(inventory|stock|product|sku|warehouse)\b/i.test(lower)) {
-    title = 'Inventory Tracker';
-    stem = 'inventory-tracker';
-    headers = ['SKU', 'Item Name', 'Category', 'In Stock', 'Reorder Level', 'Unit Cost'];
-    rows = [
-      ['SKU-001', 'Studio Microphone', 'Audio', '18', '5', '129'],
-      ['SKU-002', 'Acoustic Panel Pack', 'Studio', '42', '10', '49'],
-      ['SKU-003', 'USB-C Capture Card', 'Video', '14', '6', '89'],
-    ];
-  } else if (/\b(task|project|plan|roadmap|sprint|todo|schedule|timeline|attend|roster)\b/i.test(lower)) {
-    title = 'Project Tracker';
-    stem = 'project-tracker';
-    headers = ['Phase', 'Task', 'Owner', 'Priority', 'Due Date', 'Status'];
-    rows = [
-      ['Phase 1', 'Requirements & Scope', 'Lead', 'High', 'Day 2', 'Done'],
-      ['Phase 2', 'Core Implementation', 'Engineering', 'High', 'Day 5', 'In Progress'],
-      ['Phase 3', 'QA & Release', 'QA', 'Medium', 'Day 7', 'Planned'],
-    ];
-  } else {
-    // Check for comma-separated keywords after "with" or "columns"
-    const colMatch = clean.match(/\b(?:columns?|fields?|headers?)\s*(?::|with|of)?\s*([A-Za-z0-9 ,_-]{3,120})$/i);
-    if (colMatch?.[1]) {
-      const parsedCols = colMatch[1]
-        .split(/[,/]+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 12);
-      if (parsedCols.length >= 2) {
-        headers = parsedCols;
-        rows = [parsedCols.map((_, i) => `Value ${i + 1}`), parsedCols.map((_, i) => `Sample ${i + 1}`)];
-      }
+  // 3. Explicit column/header list (creates clean empty template with user-defined columns; never fabricates fake rows)
+  const colMatch = clean.match(/\b(?:columns?|fields?|headers?)\s*(?::|with|of)?\s*([A-Za-z0-9 ,_-]{3,160})$/i);
+  if (colMatch?.[1]) {
+    const parsedCols = colMatch[1]
+      .split(/[,/]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    if (parsedCols.length >= 2) {
+      const table: ExtractedTable = {
+        id: `excel-${Date.now()}`,
+        title: 'Custom Template',
+        pageNumber: 1,
+        headers: parsedCols,
+        rows: [parsedCols.map(() => '')],
+        confidence: 1,
+        bounds: { x: 0, y: 0, width: 1, height: 1 },
+      };
+      const file = await buildXlsxWorkbookFromTables([table], 'custom-template');
+      return {
+        file,
+        table,
+        summary: `Created Excel template **${file.name}** with ${parsedCols.length} columns (${parsedCols.join(', ')}).`,
+      };
     }
   }
 
-  const table: ExtractedTable = {
-    id: `excel-${Date.now()}`,
-    title,
-    pageNumber: 1,
-    headers,
-    rows,
-    confidence: 1,
-    bounds: { x: 0, y: 0, width: 1, height: 1 },
-  };
-  const file = await buildXlsxWorkbookFromTables([table], stem);
-  return {
-    file,
-    table,
-    summary: `Generated Excel workbook **${file.name}** (${rows.length} rows, ${headers.length} columns) locally.`,
-  };
+  throw new Error(
+    'Provide structured data (JSON array, CSV/TSV/pipe table, or "columns: Col1, Col2, Col3") or attach a PDF/CSV file to extract into Excel.'
+  );
 }

@@ -13,7 +13,7 @@ export interface ProjectMediaBinProps {
   onRemoveSourceAsset: (sourceId: string) => void;
 }
 
-export default function ProjectMediaBin({
+const ProjectMediaBin = React.memo(function ProjectMediaBin({
   sources,
   activeSourceId,
   onImportFiles,
@@ -56,11 +56,17 @@ export default function ProjectMediaBin({
                 isActive ? 'border-brand/60 bg-brand/6' : 'border-line bg-surface-elevated/50 hover:border-brand/40'
               }`}
             >
-              <div className="w-14 h-10 rounded-lg bg-[#0B0D12] border border-line overflow-hidden shrink-0 flex items-center justify-center relative">
+              <div className="w-14 h-10 rounded-lg bg-cinema-canvas border border-line overflow-hidden shrink-0 flex items-center justify-center relative">
                 {asset.kind === 'image' ? (
                   <img src={asset.url} alt="" className="w-full h-full object-cover" />
                 ) : (
-                  <video src={asset.url} muted preload="metadata" className="w-full h-full object-cover" />
+                  <video
+                    src={asset.url}
+                    poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Crect width='16' height='9' fill='%230B0D12'/%3E%3C/svg%3E"
+                    muted
+                    preload="metadata"
+                    className="w-full h-full object-cover"
+                  />
                 )}
                 <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/75 text-[9px] font-mono text-white">
                   {asset.durationSec.toFixed(1)}s
@@ -111,4 +117,6 @@ export default function ProjectMediaBin({
       </div>
     </div>
   );
-}
+});
+
+export default ProjectMediaBin;

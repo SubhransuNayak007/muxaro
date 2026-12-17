@@ -982,34 +982,42 @@ export async function loginWithEmail(params: {
   // Optional MFA verification during login
   let mfaVerified = false;
   const mfaEnabled = Boolean(userRow.mfa_enabled);
+  let matchedLoginTotpStep: number | null = null;
   if (mfaEnabled && params.mfaCode) {
     const mfaRow = db
-      .prepare('SELECT secret, enabled FROM user_mfa WHERE user_id = ?')
-      .get(userRow.id) as { secret: string; enabled: number } | undefined;
+      .prepare('SELECT secret, enabled, last_accepted_step FROM user_mfa WHERE user_id = ?')
+      .get(userRow.id) as
+      | { secret: string; enabled: number; last_accepted_step: number | null }
+      | undefined;
 
     if (!mfaRow || !mfaRow.enabled) {
       throw createAuthError(401, 'ERR_INVALID_MFA_CODE', 'Invalid authentication code.');
     }
 
-    const decryptedSecret = mfaService.decryptMfaSecret(mfaRow.secret);
-    const check = mfaService.verifyTotpCode(decryptedSecret, params.mfaCode);
-    if (!check.valid) {
-      recordSecurityEvent({
-        eventType: 'MFA_LOGIN_FAILED',
-        severity: 'MEDIUM',
-        userId: userRow.id,
-        publicUserId: userRow.public_user_id,
-        ipPrefix,
-        endpoint: '/api/v1/auth/login',
-        requestId: params.requestId,
-      });
-      throw createAuthError(401, 'ERR_INVALID_MFA_CODE', 'Invalid authentication code.');
-    }
+    const check = verifyUserTotpWithRateLimit({
+      userId: userRow.id,
+      publicUserId: userRow.public_user_id,
+      code: params.mfaCode,
+      secretEncrypted: mfaRow.secret,
+      lastAcceptedStep: mfaRow.last_accepted_step,
+      endpoint: '/api/v1/auth/login',
+      failEventType: 'MFA_LOGIN_FAILED',
+      ipAddress: params.ipAddress,
+      requestId: params.requestId,
+    });
+    matchedLoginTotpStep = check.matchedCounter;
     mfaVerified = true;
   }
 
   // Clear per-account failure counter on successful password authentication
   resetRateLimitBucket(accountFailKey);
+  if (matchedLoginTotpStep !== null) {
+    db.prepare('UPDATE user_mfa SET last_accepted_step = ?, updated_at = ? WHERE user_id = ?').run(
+      matchedLoginTotpStep,
+      new Date().toISOString(),
+      userRow.id
+    );
+  }
 
   // Rotate previous session if present (session fixation defense)
   if (params.previousSessionToken) {
@@ -1441,20 +1449,161 @@ export function revokeSessionById(params: {
 /**
  * Starts RFC 6238 TOTP MFA enrollment (pending verification).
  */
-export function setupMfa(userId: string): {
+const MFA_TOTP_MAX_FAILURES = 5;
+const MFA_TOTP_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Verifies a user's TOTP code with per-account failure rate limiting and step replay protection.
+ */
+function verifyUserTotpWithRateLimit(params: {
+  userId: string;
+  code: string;
+  secretEncrypted: string;
+  lastAcceptedStep?: number | null;
+  endpoint: string;
+  failEventType: string;
+  publicUserId?: string | null;
+  ipAddress?: string | null;
+  requestId?: string | null;
+}): { matchedCounter: number } {
+  const ipPrefix = extractIpPrefix(params.ipAddress);
+  const mfaFailKey = `mfa:acct:${params.userId}`;
+  const preCheck = checkAndRecordLoginRateLimit(
+    mfaFailKey,
+    MFA_TOTP_MAX_FAILURES,
+    MFA_TOTP_WINDOW_MS,
+    false
+  );
+  if (!preCheck.allowed) {
+    recordSecurityEvent({
+      eventType: 'MFA_BRUTE_FORCE_BLOCKED',
+      severity: 'HIGH',
+      userId: params.userId,
+      publicUserId: params.publicUserId ?? null,
+      ipPrefix,
+      endpoint: params.endpoint,
+      requestId: params.requestId,
+    });
+    throw createAuthError(
+      429,
+      'ERR_RATE_LIMIT_EXCEEDED',
+      'Too many verification attempts. Please wait a few minutes and try again.',
+      null,
+      preCheck.retryAfterSeconds
+    );
+  }
+
+  const decryptedSecret = mfaService.decryptMfaSecret(params.secretEncrypted);
+  const result = mfaService.verifyTotpCode(decryptedSecret, params.code, {
+    lastAcceptedCounter: params.lastAcceptedStep ?? null,
+  });
+
+  if (!result.valid || typeof result.matchedCounter !== 'number') {
+    const failState = checkAndRecordLoginRateLimit(
+      mfaFailKey,
+      MFA_TOTP_MAX_FAILURES,
+      MFA_TOTP_WINDOW_MS,
+      true
+    );
+    recordSecurityEvent({
+      eventType: params.failEventType,
+      severity: failState.hits >= MFA_TOTP_MAX_FAILURES ? 'HIGH' : 'MEDIUM',
+      userId: params.userId,
+      publicUserId: params.publicUserId ?? null,
+      ipPrefix,
+      endpoint: params.endpoint,
+      requestId: params.requestId,
+      details: { recentFailures: failState.hits },
+    });
+    throw createAuthError(401, 'ERR_INVALID_MFA_CODE', 'Invalid authentication code.');
+  }
+
+  resetRateLimitBucket(mfaFailKey);
+  return { matchedCounter: result.matchedCounter };
+}
+
+/**
+ * Generates an encrypted TOTP secret for an account. Refuses to overwrite an already-enabled MFA
+ * configuration from an unverified session or without proving possession of the current TOTP code.
+ */
+export function setupMfa(
+  input:
+    | string
+    | {
+        userId: string;
+        mfaVerified?: boolean;
+        currentCode?: string;
+        ipAddress?: string | null;
+        requestId?: string | null;
+      }
+): {
   secret: string;
   otpauthUri: string;
   issuer: string;
   digits: number;
   periodSeconds: number;
 } {
+  const params = typeof input === 'string' ? { userId: input, mfaVerified: false } : input;
   const db = getDb();
   const user = db
-    .prepare('SELECT email FROM users WHERE id = ? AND deleted_at IS NULL')
-    .get(userId) as { email: string } | undefined;
+    .prepare(
+      `SELECT u.email, u.public_user_id, u.mfa_enabled,
+              m.secret AS existing_secret, m.enabled AS row_enabled, m.last_accepted_step
+       FROM users u
+       LEFT JOIN user_mfa m ON m.user_id = u.id
+       WHERE u.id = ? AND u.deleted_at IS NULL`
+    )
+    .get(params.userId) as
+    | {
+        email: string;
+        public_user_id: string | null;
+        mfa_enabled: number;
+        existing_secret: string | null;
+        row_enabled: number | null;
+        last_accepted_step: number | null;
+      }
+    | undefined;
 
   if (!user) {
     throw createAuthError(404, 'ERR_USER_NOT_FOUND', 'Account not found.');
+  }
+
+  const mfaAlreadyEnabled = Boolean(user.mfa_enabled) || Boolean(user.row_enabled);
+  if (mfaAlreadyEnabled) {
+    if (!params.mfaVerified) {
+      recordSecurityEvent({
+        eventType: 'MFA_SETUP_OVERWRITE_BLOCKED',
+        severity: 'HIGH',
+        userId: params.userId,
+        publicUserId: user.public_user_id,
+        ipPrefix: extractIpPrefix(params.ipAddress),
+        endpoint: '/api/v1/auth/mfa/setup',
+        requestId: params.requestId,
+      });
+      throw createAuthError(
+        403,
+        'ERR_MFA_ALREADY_ENABLED',
+        'Two-factor authentication is already enabled. Verify your session and current code before reconfiguring.'
+      );
+    }
+    if (!params.currentCode || !user.existing_secret) {
+      throw createAuthError(
+        403,
+        'ERR_MFA_CODE_REQUIRED',
+        'Provide your current 6-digit authentication code before replacing an active MFA device.'
+      );
+    }
+    verifyUserTotpWithRateLimit({
+      userId: params.userId,
+      publicUserId: user.public_user_id,
+      code: params.currentCode,
+      secretEncrypted: user.existing_secret,
+      lastAcceptedStep: user.last_accepted_step,
+      endpoint: '/api/v1/auth/mfa/setup',
+      failEventType: 'MFA_SETUP_REAUTH_FAILED',
+      ipAddress: params.ipAddress,
+      requestId: params.requestId,
+    });
   }
 
   const secret = mfaService.generateTotpSecret(20);
@@ -1463,14 +1612,18 @@ export function setupMfa(userId: string): {
   const nowIso = new Date().toISOString();
 
   db.prepare(
-    `INSERT INTO user_mfa (user_id, secret, enabled, backup_codes_json, verified_at, created_at, updated_at)
-     VALUES (?, ?, 0, '[]', NULL, ?, ?)
+    `INSERT INTO user_mfa (user_id, secret, enabled, backup_codes_json, last_accepted_step, verified_at, created_at, updated_at)
+     VALUES (?, ?, 0, '[]', NULL, NULL, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        secret = excluded.secret,
        enabled = 0,
+       last_accepted_step = NULL,
        verified_at = NULL,
        updated_at = excluded.updated_at`
-  ).run(userId, encryptedSecret, nowIso, nowIso);
+  ).run(params.userId, encryptedSecret, nowIso, nowIso);
+  if (mfaAlreadyEnabled) {
+    db.prepare('UPDATE users SET mfa_enabled = 0, updated_at = ? WHERE id = ?').run(nowIso, params.userId);
+  }
 
   return {
     secret,
@@ -1493,32 +1646,31 @@ export function verifyMfa(params: {
 }): { mfaEnabled: true; mfaVerified: true } {
   const db = getDb();
   const mfaRow = db
-    .prepare('SELECT secret, enabled FROM user_mfa WHERE user_id = ?')
-    .get(params.userId) as { secret: string; enabled: number } | undefined;
+    .prepare('SELECT secret, enabled, last_accepted_step FROM user_mfa WHERE user_id = ?')
+    .get(params.userId) as
+    | { secret: string; enabled: number; last_accepted_step: number | null }
+    | undefined;
 
   if (!mfaRow) {
     throw createAuthError(400, 'ERR_MFA_NOT_CONFIGURED', 'Set up two-factor authentication first.');
   }
 
-  const secret = mfaService.decryptMfaSecret(mfaRow.secret);
-  const result = mfaService.verifyTotpCode(secret, params.code);
-  if (!result.valid) {
-    recordSecurityEvent({
-      eventType: 'MFA_VERIFY_FAILED',
-      severity: 'MEDIUM',
-      userId: params.userId,
-      ipPrefix: extractIpPrefix(params.ipAddress),
-      endpoint: '/api/v1/auth/mfa/verify',
-      requestId: params.requestId,
-    });
-    throw createAuthError(401, 'ERR_INVALID_MFA_CODE', 'Invalid authentication code.');
-  }
+  const { matchedCounter } = verifyUserTotpWithRateLimit({
+    userId: params.userId,
+    code: params.code,
+    secretEncrypted: mfaRow.secret,
+    lastAcceptedStep: mfaRow.last_accepted_step,
+    endpoint: '/api/v1/auth/mfa/verify',
+    failEventType: 'MFA_VERIFY_FAILED',
+    ipAddress: params.ipAddress,
+    requestId: params.requestId,
+  });
 
   const nowIso = new Date().toISOString();
   runInTransaction((tx) => {
     tx.prepare(
-      'UPDATE user_mfa SET enabled = 1, verified_at = ?, updated_at = ? WHERE user_id = ?'
-    ).run(nowIso, nowIso, params.userId);
+      'UPDATE user_mfa SET enabled = 1, last_accepted_step = ?, verified_at = ?, updated_at = ? WHERE user_id = ?'
+    ).run(matchedCounter, nowIso, nowIso, params.userId);
     tx.prepare('UPDATE users SET mfa_enabled = 1, updated_at = ? WHERE id = ?').run(
       nowIso,
       params.userId
@@ -1552,30 +1704,29 @@ export function disableMfa(params: {
 }): { mfaEnabled: false; mfaVerified: false } {
   const db = getDb();
   const mfaRow = db
-    .prepare('SELECT secret, enabled FROM user_mfa WHERE user_id = ?')
-    .get(params.userId) as { secret: string; enabled: number } | undefined;
+    .prepare('SELECT secret, enabled, last_accepted_step FROM user_mfa WHERE user_id = ?')
+    .get(params.userId) as
+    | { secret: string; enabled: number; last_accepted_step: number | null }
+    | undefined;
 
   if (!mfaRow || !mfaRow.enabled) {
     throw createAuthError(400, 'ERR_MFA_NOT_ENABLED', 'Two-factor authentication is not enabled.');
   }
 
-  const secret = mfaService.decryptMfaSecret(mfaRow.secret);
-  const result = mfaService.verifyTotpCode(secret, params.code);
-  if (!result.valid) {
-    recordSecurityEvent({
-      eventType: 'MFA_DISABLE_FAILED',
-      severity: 'MEDIUM',
-      userId: params.userId,
-      ipPrefix: extractIpPrefix(params.ipAddress),
-      endpoint: '/api/v1/auth/mfa/disable',
-      requestId: params.requestId,
-    });
-    throw createAuthError(401, 'ERR_INVALID_MFA_CODE', 'Invalid authentication code.');
-  }
+  verifyUserTotpWithRateLimit({
+    userId: params.userId,
+    code: params.code,
+    secretEncrypted: mfaRow.secret,
+    lastAcceptedStep: mfaRow.last_accepted_step,
+    endpoint: '/api/v1/auth/mfa/disable',
+    failEventType: 'MFA_DISABLE_FAILED',
+    ipAddress: params.ipAddress,
+    requestId: params.requestId,
+  });
 
   const nowIso = new Date().toISOString();
   runInTransaction((tx) => {
-    tx.prepare('UPDATE user_mfa SET enabled = 0, updated_at = ? WHERE user_id = ?').run(
+    tx.prepare('UPDATE user_mfa SET enabled = 0, last_accepted_step = NULL, updated_at = ? WHERE user_id = ?').run(
       nowIso,
       params.userId
     );

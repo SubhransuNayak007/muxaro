@@ -2,14 +2,17 @@ import crypto from 'node:crypto';
 import type { NextRequest, NextResponse } from 'next/server';
 
 const COOKIE_NAME = 'muxaro_web_guest';
-const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+const g = globalThis as typeof globalThis & { __muxaroWebJobOwnerSecret?: string };
 
 function getSigningSecret(): string {
-  return (
+  const configured =
     process.env.SESSION_JWT_SECRET?.trim() ||
-    process.env.SESSION_SECRET?.trim() ||
-    EPHEMERAL_SECRET
-  );
+    process.env.SESSION_SECRET?.trim();
+  if (configured) return configured;
+  if (!g.__muxaroWebJobOwnerSecret) {
+    g.__muxaroWebJobOwnerSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return g.__muxaroWebJobOwnerSecret;
 }
 
 function signGuestId(guestId: string): string {

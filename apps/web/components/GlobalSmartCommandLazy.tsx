@@ -13,6 +13,7 @@ const GlobalSmartCommand = dynamic(() => import('./GlobalSmartCommand'), {
  */
 export default function GlobalSmartCommandLazy() {
   const [activated, setActivated] = useState<'none' | 'open' | 'drag'>('none');
+  const [initialQuery, setInitialQuery] = useState<string>('');
 
   useEffect(() => {
     if (activated !== 'none') return;
@@ -24,7 +25,11 @@ export default function GlobalSmartCommandLazy() {
       }
     };
 
-    const onOpenCustom = () => {
+    const onOpenCustom = (e: Event) => {
+      const detail = (e as CustomEvent<{ query?: string }>).detail;
+      if (detail && typeof detail.query === 'string') {
+        setInitialQuery(detail.query);
+      }
       setActivated('open');
     };
 
@@ -52,6 +57,7 @@ export default function GlobalSmartCommandLazy() {
     <GlobalSmartCommand
       initialOpen={activated === 'open'}
       initialDragOver={activated === 'drag'}
+      initialQuery={initialQuery}
     />
   );
 }

@@ -252,7 +252,7 @@ export default function TranscriptEditPane({
                       onClick={() => onSeekTo(line.startSec)}
                       className="font-mono text-[11px] text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
                     >
-                      {line.startSec.toFixed(1)}s–{line.endSec.toFixed(1)}s
+                      {line.startSec.toFixed(1)}s to {line.endSec.toFixed(1)}s
                     </button>
 
                     <div className="flex items-center gap-1">

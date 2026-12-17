@@ -64,7 +64,7 @@ export const DEFAULT_AI_V3_SETTINGS: MuxaroAiV3Settings = {
   model: 'gemini-2.5-flash',
   localModelName: '',
   keyPersistence: 'session',
-  webgpuModelId: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+  webgpuModelId: 'SmolLM2-360M-Instruct-q4f16_1-MLC',
   customLocalEngineUrl: '',
   lanMeshPin: '',
   reasoningEffort: 'quick',

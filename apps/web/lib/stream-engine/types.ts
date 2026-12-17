@@ -174,6 +174,7 @@ export interface VideoTrackConfig {
   timescale: number; // e.g. 90000
   sps?: Uint8Array;
   pps?: Uint8Array;
+  rawAvcC?: Uint8Array;
 }
 
 export interface AudioTrackConfig {

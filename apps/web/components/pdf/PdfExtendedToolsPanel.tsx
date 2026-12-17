@@ -150,10 +150,10 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
   }, [spec.mode, pageCount]);
 
   // Business doc form fields
-  const [docNumber, setDocNumber] = useState('DOC-2026-01');
-  const [fromName, setFromName] = useState('MUXARO Studio LLC');
-  const [toName, setToName] = useState('Acme Engineering');
-  const [lineDesc, setLineDesc] = useState('Engineering Deliverable');
+  const [docNumber, setDocNumber] = useState('DOC-001');
+  const [fromName, setFromName] = useState('');
+  const [toName, setToName] = useState('');
+  const [lineDesc, setLineDesc] = useState('Service item');
   const [lineQty, setLineQty] = useState(10);
   const [lineRate, setLineRate] = useState(125);
   const [taxPct, setTaxPct] = useState(8);
@@ -492,7 +492,7 @@ export default function PdfExtendedToolsPanel({ slug }: { slug: string }) {
           <div className="rounded-2xl border border-line bg-surface p-5 space-y-4">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               {spec.mode === 'bates' && (
-                <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Prefix e.g. ACME-" className="px-3 py-1.5 rounded-lg border border-line bg-base font-mono text-content" />
+                <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Prefix (e.g. DOC-)" className="px-3 py-1.5 rounded-lg border border-line bg-base font-mono text-content" />
               )}
               {spec.mode === 'n-up' && (
                 <select value={nUp} onChange={(e) => setNUp(Number(e.target.value) as 2 | 4 | 6 | 9 | 16)} className="px-3 py-1.5 rounded-lg border border-line bg-base text-content">

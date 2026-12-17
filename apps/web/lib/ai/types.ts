@@ -28,6 +28,7 @@ export interface DocumentLayoutIR {
   medianFontSize: number;
   blocks: LayoutBlock[];
   indexedAt: number;
+  fullyParsed?: boolean;
 }
 
 export interface RagChunk {
@@ -41,10 +42,13 @@ export interface RagChunk {
   terms: string[];
   termFreq: Record<string, number>;
   length: number;
+  embedding?: number[];
+  embeddingKind?: 'neural' | 'ngram';
 }
 
 export interface RagSpaceIndex {
   spaceId: string;
+  fingerprint?: string;
   docs: Array<{
     docId: string;
     fileName: string;
@@ -113,6 +117,20 @@ export interface MindMapNode {
   label: string;
   pageNumber?: number;
   children: MindMapNode[];
+}
+
+export interface GeneratedChartSpec {
+  id: string;
+  title: string;
+  subtitle?: string;
+  kind: 'bar' | 'line';
+  unit?: string;
+  series: Array<{
+    label: string;
+    value: number;
+    formattedValue?: string;
+    pageNumber?: number;
+  }>;
 }
 
 export type AiEngineMode = 'tier0-offline' | 'local-slm' | 'lan-mesh' | 'byok-cloud';
@@ -206,6 +224,12 @@ export interface CopilotExecutionResult {
   extraTextExport?: { fileName: string; content: string; mimeType: string };
   steps: AgentRecipeStep[];
   elapsedMs: number;
+  targetCheck?: {
+    requestedKb?: number;
+    achievedKb: number;
+    targetMet: boolean;
+    compressionNote: string;
+  };
 }
 
 export type {

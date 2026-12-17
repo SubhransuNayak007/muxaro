@@ -392,16 +392,148 @@ details[open] > .muxaro-accordion-content {
 @keyframes muxaroTabPanelEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    transform: translate3d(0, 8px, 0) scale(0.992);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .muxaro-tab-panel-enter {
-  animation: muxaroTabPanelEnter 180ms var(--ease-editorial) both;
+  animation: muxaroTabPanelEnter 280ms var(--ease-snappy) both;
+}
+
+/* Smooth Portfolio-inspired rolling text link */
+.muxaro-roll {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  line-height: 1.18;
+}
+
+.muxaro-roll-line {
+  display: inline-block;
+}
+
+.muxaro-roll-ch {
+  display: inline-block;
+  text-shadow: 0 1.3em 0 currentColor;
+  transition: transform 0.42s cubic-bezier(0.7, 0, 0.2, 1) calc(var(--i, 0) * 14ms);
+}
+
+a:hover .muxaro-roll-ch,
+a:focus-visible .muxaro-roll-ch,
+button:hover .muxaro-roll-ch,
+button:focus-visible .muxaro-roll-ch,
+.group:hover .muxaro-roll-ch,
+.group\/link:hover .muxaro-roll-ch {
+  transform: translateY(-1.3em);
+}
+
+/* Smooth GPU accordion expand/collapse */
+.muxaro-faq-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease-editorial),
+    opacity 200ms var(--ease-editorial);
+}
+
+.muxaro-faq-panel[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.muxaro-faq-inner {
+  overflow: hidden;
+}
+
+/* AI document scan sweep & micro-showcase GPU transitions */
+@keyframes muxaroScanSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10%, 0);
+  }
+  18% {
+    opacity: 0.75;
+  }
+  82% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 480%, 0);
+  }
+}
+
+.muxaro-scan-beam {
+  animation: muxaroScanSweep 3.4s var(--ease-editorial) infinite;
+  will-change: transform, opacity;
+}
+
+.muxaro-sig-path {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 480ms var(--ease-editorial);
+}
+
+.group:hover .muxaro-sig-path {
+  stroke-dashoffset: 24;
+}
+
+/* Living SaaS cutout wipe & audio visualizer pulse */
+@keyframes muxaroCutoutSweep {
+  0%,
+  12% {
+    clip-path: inset(0 78% 0 0);
+  }
+  48%,
+  62% {
+    clip-path: inset(0 22% 0 0);
+  }
+  92%,
+  100% {
+    clip-path: inset(0 78% 0 0);
+  }
+}
+
+.muxaro-cutout-reveal {
+  animation: muxaroCutoutSweep 5.2s var(--ease-editorial) infinite;
+  will-change: clip-path;
+}
+
+@keyframes muxaroWaveLevel {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.muxaro-wave-bar {
+  transform-origin: bottom;
+  animation: muxaroWaveLevel 1.8s var(--ease-editorial) infinite;
+  will-change: transform;
+}
+
+@keyframes muxaroCloudDrift {
+  0%,
+  100% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.4%, -1.2%, 0);
+  }
+}
+
+.muxaro-cloud-drift {
+  animation: muxaroCloudDrift 32s ease-in-out infinite;
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -422,10 +554,26 @@ details[open] > .muxaro-accordion-content {
   .muxaro-scroll-reveal,
   .muxaro-focus-beam,
   .muxaro-accordion-content,
-  .muxaro-tab-panel-enter {
+  .muxaro-tab-panel-enter,
+  .muxaro-roll-ch,
+  .muxaro-faq-panel,
+  .muxaro-scan-beam,
+  .muxaro-sig-path,
+  .muxaro-cutout-reveal,
+  .muxaro-wave-bar,
+  .muxaro-cloud-drift {
     animation: none !important;
     transition: none !important;
     transform: none !important;
+  }
+
+  .muxaro-faq-panel[data-open='true'] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .muxaro-scroll-reveal {
     opacity: 1 !important;
+    transform: none !important;
   }
 }

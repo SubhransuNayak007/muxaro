@@ -17,7 +17,7 @@ import type {
   WorkerResponseMessage,
 } from './types.ts';
 import { FFmpegEngine } from './ffmpeg-engine.ts';
-import { recordMediaProcessingMetric, type MediaProcessingOperation } from '@/lib/media/processing-telemetry';
+import { recordMediaProcessingMetric, type MediaProcessingOperation } from '../media/processing-telemetry.ts';
 
 export class FFmpegWorkerClient {
   private static instance: FFmpegWorkerClient | null = null;

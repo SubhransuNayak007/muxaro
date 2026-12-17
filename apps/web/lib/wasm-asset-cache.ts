@@ -44,8 +44,8 @@ async function fetchBufferDeduped(
     const validTotal = totalBytes && Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : null;
 
     let buf: ArrayBuffer;
-    const reader = res.body?.getReader();
-    if (reader && onProgress) {
+    if (onProgress && res.body) {
+      const reader = res.body.getReader();
       const chunks: Uint8Array[] = [];
       let loaded = 0;
       while (true) {

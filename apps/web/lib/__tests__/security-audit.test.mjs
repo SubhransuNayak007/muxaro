@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertSafePublicUrl, isPrivateOrReservedIp } from '../ai/server/ssrf-guard.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { assertSafePublicUrl, isPrivateOrReservedIp, startNodeSsrfStreamRelay } from '../ai/server/ssrf-guard.ts';
 import { markdownToSanitizedHtml } from '../text/markdown-tools.ts';
 import { normalizeUrlHref } from '../resume/onelink.ts';
 import { normalizeHref } from '../markdown.ts';
@@ -29,4 +31,20 @@ test('URL normalizers reject non-http(s)/mailto/tel dangerous schemes', () => {
   assert.equal(normalizeUrlHref('data:text/html,test'), '#');
   assert.equal(normalizeUrlHref('https://muxaro.vercel.app'), 'https://muxaro.vercel.app');
   assert.equal(normalizeHref('javascript:void(0)'), '#');
+});
+
+test('startNodeSsrfStreamRelay blocks loopback/metadata targets on GET', async () => {
+  const relay = await startNodeSsrfStreamRelay([{ url: 'http://127.0.0.1/internal' }]);
+  try {
+    const res = await fetch(relay.inputUrls[0]);
+    assert.equal(res.status, 403);
+  } finally {
+    await relay.close();
+  }
+});
+
+test('Chrome extension manifest does not expose wildcard *.vercel.app origins', () => {
+  const manifestPath = path.resolve(process.cwd(), '../../packages/chrome-extension/manifest.json');
+  const raw = fs.readFileSync(manifestPath, 'utf8');
+  assert.equal(raw.includes('*.vercel.app'), false);
 });

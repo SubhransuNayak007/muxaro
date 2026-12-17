@@ -273,13 +273,14 @@ export function createWorkerPool(
   size: number;
   prewarmAll(): void;
   nextClient(): WorkerRpcClient;
+  getClients(): readonly WorkerRpcClient[];
   terminateAll(): void;
 } {
   const hw =
     typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
       ? navigator.hardwareConcurrency
-      : 2;
-  const poolSize = Math.max(1, Math.min(4, size ?? Math.min(4, Math.max(2, hw - 1))));
+      : 4;
+  const poolSize = Math.max(1, Math.min(6, size ?? Math.min(6, Math.max(2, hw - 1))));
   const clients = Array.from({ length: poolSize }, (_, idx) =>
     createWorkerRpcClient(createWorkerFn, `${label}#${idx + 1}`)
   );
@@ -303,6 +304,9 @@ export function createWorkerPool(
       }
       rr = (bestIdx + 1) % clients.length;
       return clients[bestIdx];
+    },
+    getClients() {
+      return clients;
     },
     terminateAll() {
       clients.forEach((c) => c.terminate());

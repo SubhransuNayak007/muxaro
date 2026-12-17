@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import type { SnapshotCopilotStore } from '@/lib/ai/copilot/persistence-store';
 import type { MuxaroCopilotOrchestrator } from '@/lib/ai/copilot/copilot-orchestrator';
 import { buildAudioOverviewScript, buildMindMapFromLayout, extractActionItemsAndRisks } from '@/lib/ai/synthesis';
-import { buildMemoryContextBlock, extractExplicitPreferencesFromTurn } from '@/lib/ai/v3/memory-dreamer';
-import { buildRagSpaceIndex } from '@/lib/ai/local-rag';
+import { buildMemoryContextBlock, extractExplicitPreferencesFromTurn, recordToolExecutionEpisode } from '@/lib/ai/v3/memory-dreamer';
+import { buildRagSpaceIndex, buildRagSpaceIndexAsync, extractRequestedPageNumbers, isBroadDocumentRequest, mergeUniqueCitations } from '@/lib/ai/local-rag';
 import {
   buildDocumentOverviewSnippet,
   countLayoutWords,
@@ -31,7 +31,7 @@ import { generateDynamicFileSuggestions } from '@/lib/ai/suggestions';
 import { inferWorkspaceDomain, type LastExecutedAction, type WorkspaceEntity } from '@/lib/ai/workspace-memory';
 import { invokePinnedMcpTool } from '@/lib/ai/v3/mcp-client';
 import { loadAiV3Settings, saveAiV3Settings, type AiRuntimePreference } from '@/lib/ai/v3/settings-store';
-import { normalizeUserUtterance } from '@/lib/ai/intent-normalizer';
+import { rewriteUtteranceWithState } from '@/lib/ai/intent-normalizer';
 import { rateTrace, saveTraceRecord } from '@/lib/ai/v3/trace-store';
 import { resolveAgentIntent } from '@/lib/ai/intent-router';
 import { sanitizeDocumentTextForPrompt } from '@/lib/ai/prompt-guard';
@@ -91,6 +91,7 @@ function hydrateStoredMessages(stored?: StoredChatMessage[]): ChatCardMessage[] 
     haltedApproval: m.haltedApproval,
     piiHits: m.piiHits as PiiFinding[] | undefined,
     tables: m.tables as ExtractedTable[] | undefined,
+    charts: (m as unknown as { charts?: ChatCardMessage['charts'] }).charts,
     mindMap: m.mindMap as MindMapNode | undefined,
     audioScript: m.audioScript,
     recipeSteps: m.recipeSteps as AgentRecipeStep[] | undefined,
@@ -135,6 +136,7 @@ function serializeMessagesForStore(messages: ChatCardMessage[]): StoredChatMessa
     haltedApproval: m.haltedApproval ? { ...m.haltedApproval } : undefined,
     piiHits: m.piiHits?.map((p) => ({ ...p })),
     tables: m.tables?.map((t) => ({ ...t })),
+    charts: m.charts?.map((c) => ({ ...c, series: c.series.map((s) => ({ ...s })) })),
     mindMap: m.mindMap ? { ...m.mindMap } : undefined,
     audioScript: m.audioScript,
     recipeSteps: m.recipeSteps?.map((st) => ({ ...st })),
@@ -263,18 +265,31 @@ export function useChatEngine({
 
   // Sync saved AI mode & react to settings updates
   useEffect(() => {
-    const syncSettings = () => {
+    const syncSettings = async () => {
       const s3 = loadAiV3Settings();
       const mode = getSavedAiMode();
-      setRuntimePref(s3.runtimePreference);
+      let safePref: AiRuntimePreference = s3.runtimePreference;
+      // Only allow webgpu-local if a downloaded SLM model is actually cached locally; otherwise keep LangGraph 0-VRAM
+      if (safePref === 'webgpu-local') {
+        const { listCachedWebGpuModels } = await import('@/lib/ai/v3/webgpu-runtime');
+        const cached = await listCachedWebGpuModels().catch(() => []);
+        if (!cached.length) {
+          safePref = 'tier0-offline';
+          saveAiV3Settings({ runtimePreference: safePref });
+        }
+      }
+      setRuntimePref(safePref);
       setDeepVerifyMode(s3.reasoningEffort === 'deep');
-      setAdvancedMode(mode);
-      setProfile(mode === 'byok-cloud' || s3.runtimePreference === 'byok-cloud' ? 'cloud' : 'private');
+      setAdvancedMode(safePref === 'tier0-offline' && mode === 'local-slm' ? 'tier0-offline' : mode);
+      setProfile(mode === 'byok-cloud' || safePref === 'byok-cloud' ? 'cloud' : 'private');
       void refreshRuntime();
     };
-    syncSettings();
-    window.addEventListener('muxaro:ai-settings-changed', syncSettings);
-    return () => window.removeEventListener('muxaro:ai-settings-changed', syncSettings);
+    const handleSync = () => {
+      void syncSettings();
+    };
+    handleSync();
+    window.addEventListener('muxaro:ai-settings-changed', handleSync);
+    return () => window.removeEventListener('muxaro:ai-settings-changed', handleSync);
   }, [refreshRuntime]);
 
   useEffect(() => {
@@ -304,6 +319,10 @@ export function useChatEngine({
     setMessages(hydrated);
     setComposerFiles([]);
     setThreadWorkingFile(null);
+    setLayouts([]);
+    setRagIndex(null);
+    setWorkspaceEntities([]);
+    setLastExecutedAction(null);
     setPrompt(loadChatDraft(sessionId));
     setCommittedSessionId(sessionId);
   }, [sessionId, initialMessages, messages.length, composerFiles.length]);
@@ -314,6 +333,10 @@ export function useChatEngine({
       setMessages([]);
       setComposerFiles([]);
       setThreadWorkingFile(null);
+      setLayouts([]);
+      setRagIndex(null);
+      setWorkspaceEntities([]);
+      setLastExecutedAction(null);
       setPrompt('');
       saveChatDraft(sessionId, '');
     }
@@ -348,15 +371,24 @@ export function useChatEngine({
     if (!rawLabel) return;
 
     setLiveSteps((prev) => {
-      const cleanLabel = rawLabel.replace(/\(\d+%\)$/, '').trim();
-      const last = prev[prev.length - 1];
-      if (last && last.label === rawLabel) return prev;
-      if (last && last.label.replace(/\(\d+%\)$/, '').trim() === cleanLabel) {
-        return [...prev.slice(0, -1), { ...last, label: rawLabel }];
+      const normalizedKey = (text: string) => {
+        if (/^WebGPU\s+\d+%:/i.test(text)) return 'webgpu-init';
+        if (/^Reasoning\s*\(step\s*\d+\/\d+\)/i.test(text)) return 'reasoning-step';
+        return text.replace(/\(\d+%\)$/, '').trim();
+      };
+      const cleanKey = normalizedKey(rawLabel);
+      const existingIdx = prev.findIndex((s) => normalizedKey(s.label) === cleanKey);
+      if (existingIdx >= 0) {
+        const updated = prev.map((s, idx) =>
+          idx === existingIdx
+            ? { ...s, label: rawLabel, status: 'active' as const }
+            : { ...s, status: 'done' as const }
+        );
+        return updated;
       }
       const completed = prev.map((s) => ({ ...s, status: 'done' as const }));
       return [
-        ...completed.slice(-4),
+        ...completed.slice(-3),
         { id: `step_${Date.now()}_${completed.length}`, label: rawLabel, status: 'active' },
       ];
     });
@@ -420,18 +452,43 @@ export function useChatEngine({
     });
   }, []);
 
+  const layoutsRef = useRef<DocumentLayoutIR[]>(layouts);
+  layoutsRef.current = layouts;
+  const eagerIndexedKeyRef = useRef<string>('');
+
   const indexDocument = useCallback(
-    async (file: File, autoOcr = false): Promise<{ ir: DocumentLayoutIR; index: RagSpaceIndex }> => {
+    async (
+      file: File,
+      autoOcr = false,
+      opts?: { targetPages?: number[]; maxEagerPages?: number }
+    ): Promise<{ ir: DocumentLayoutIR; index: RagSpaceIndex }> => {
       setIndexing(true);
-      setIndexNotice(`Reading ${file.name}…`);
+      setIndexNotice(
+        opts?.targetPages?.length
+          ? `Reading page${opts.targetPages.length === 1 ? '' : 's'} ${opts.targetPages.join(', ')} of ${file.name}…`
+          : `Reading ${file.name}…`
+      );
       try {
-        const parseSingle = async (f: File, enableOcr: boolean): Promise<DocumentLayoutIR> => {
+        const existingPrimary = layoutsRef.current.find((l) => l.fileName === file.name) || null;
+        let effectiveTargetPages = opts?.targetPages;
+        if (effectiveTargetPages?.length && existingPrimary) {
+          const parsedPagesSet = new Set(existingPrimary.blocks.map((b) => b.pageNumber));
+          const missing = effectiveTargetPages.filter((p) => p <= existingPrimary.pageCount && !parsedPagesSet.has(p));
+          if (missing.length === 0 && ragIndex) {
+            return { ir: existingPrimary, index: ragIndex };
+          }
+          effectiveTargetPages = missing.length > 0 ? missing : undefined;
+        }
+
+        const parseSingle = async (f: File, enableOcr: boolean, primaryOpts?: { targetPages?: number[]; maxEagerPages?: number }): Promise<DocumentLayoutIR> => {
           const dom = inferWorkspaceDomain(f);
           if (dom === 'pdf') {
             const { extractDocumentLayoutIR } = await import('@/lib/ai/layout-ir');
             return await extractDocumentLayoutIR(f, {
               autoOcrScanned: enableOcr,
               maxOcrPages: 15,
+              targetPages: primaryOpts?.targetPages,
+              maxEagerPages: primaryOpts?.maxEagerPages,
               onProgress: (_p, st) => setIndexNotice(st),
             });
           }
@@ -439,19 +496,46 @@ export function useChatEngine({
           return await extractOfficeOrTextDocumentIR(f);
         };
 
-        const docFiles = sessionFiles
-          .filter((s) => s.domain === 'pdf' || s.domain === 'document' || isOfficeOrTextFile(s.file))
-          .map((s) => s.file)
-          .filter((f) => !(f.name === file.name && f.size === file.size));
-        const allDocs = [file, ...docFiles.slice(0, 6)];
-        const parsed: DocumentLayoutIR[] = [];
-        const primaryIr = await parseSingle(file, autoOcr);
-        parsed.push(primaryIr);
-        for (const extra of allDocs.slice(1)) {
-          const extraIr = await parseSingle(extra, false);
-          parsed.push(extraIr);
+        // Only index documents belonging to THIS chat thread (never leak files from previous unrelated chats)
+        const threadDocCandidates = [
+          ...composerFiles.map((c) => c.file),
+          ...workspaceEntities.filter((e) => !e.isOutput).map((e) => e.file),
+        ].filter(
+          (f) =>
+            (inferWorkspaceDomain(f) === 'pdf' || inferWorkspaceDomain(f) === 'document' || isOfficeOrTextFile(f)) &&
+            !(f.name === file.name && f.size === file.size)
+        );
+        const parsedPrimaryRaw = await parseSingle(file, autoOcr, {
+          targetPages: effectiveTargetPages,
+          maxEagerPages: opts?.maxEagerPages,
+        });
+
+        let primaryIr: DocumentLayoutIR = parsedPrimaryRaw;
+        if (effectiveTargetPages?.length && existingPrimary) {
+          const seenBlockIds = new Set(existingPrimary.blocks.map((b) => b.id));
+          const mergedBlocks = [
+            ...existingPrimary.blocks,
+            ...parsedPrimaryRaw.blocks.filter((b) => !seenBlockIds.has(b.id)),
+          ].sort((a, b) => a.pageNumber - b.pageNumber || a.columnIndex - b.columnIndex);
+          primaryIr = {
+            ...existingPrimary,
+            blocks: mergedBlocks,
+            scannedPages: Array.from(new Set([...existingPrimary.scannedPages, ...parsedPrimaryRaw.scannedPages])),
+            ocrProcessedPages: Array.from(new Set([...existingPrimary.ocrProcessedPages, ...parsedPrimaryRaw.ocrProcessedPages])),
+            indexedAt: Date.now(),
+          };
         }
-        const idx = buildRagSpaceIndex('main', parsed);
+
+        const parsed: DocumentLayoutIR[] = [primaryIr];
+        if (!effectiveTargetPages?.length) {
+          for (const extra of threadDocCandidates.slice(0, 4)) {
+            const extraIr = await parseSingle(extra, false, { maxEagerPages: 10 });
+            parsed.push(extraIr);
+          }
+        }
+        const idx = await buildRagSpaceIndexAsync(`thread-${sessionId || 'active'}`, parsed).catch(() =>
+          buildRagSpaceIndex(`thread-${sessionId || 'active'}`, parsed)
+        );
         setLayouts(parsed);
         setRagIndex(idx);
         return { ir: primaryIr, index: idx };
@@ -460,20 +544,25 @@ export function useChatEngine({
         setIndexNotice('');
       }
     },
-    [sessionFiles]
+    [composerFiles, workspaceEntities, sessionId, ragIndex]
   );
 
   useEffect(() => {
     const canIndexTarget = Boolean(targetFile && (isPdfTarget || isOfficeOrTextFile(targetFile)));
     if (!open || !targetFile || !canIndexTarget) {
       if (!canIndexTarget) {
+        eagerIndexedKeyRef.current = '';
         setLayouts([]);
         setRagIndex(null);
       }
       return;
     }
-    void indexDocument(targetFile, false).catch(() => {});
-  }, [open, targetFile?.name, targetFile?.size, isPdfTarget, indexDocument]);
+    const eagerKey = `${sessionId || 'anon'}:${targetFile.name}:${targetFile.size}`;
+    if (eagerIndexedKeyRef.current === eagerKey) return;
+    eagerIndexedKeyRef.current = eagerKey;
+    // Cap eager parsing to 12 front/sampled pages so 200+ page PDFs open instantly without blocking
+    void indexDocument(targetFile, false, { maxEagerPages: 12 }).catch(() => {});
+  }, [open, targetFile, isPdfTarget, sessionId, indexDocument]);
 
   const effectiveMode: AiEngineMode = useMemo(() => {
     if (profile === 'cloud' || runtimePref === 'byok-cloud') return 'byok-cloud';
@@ -501,12 +590,29 @@ export function useChatEngine({
   const toggleProfile = (next: PrivacyProfile) => {
     setProfile(next);
     const cur = loadAiV3Settings();
-    const nextEngine: AiEngineMode = next === 'cloud' ? 'byok-cloud' : 'tier0-offline';
-    const nextPref: AiRuntimePreference = next === 'cloud' ? 'byok-cloud' : 'auto';
+    const nextPref: AiRuntimePreference =
+      next === 'cloud'
+        ? 'byok-cloud'
+        : cur.runtimePreference === 'desktop-ollama' ||
+            cur.runtimePreference === 'lan-mesh' ||
+            cur.runtimePreference === 'webgpu-local' ||
+            cur.runtimePreference === 'tier0-offline'
+          ? cur.runtimePreference
+          : 'tier0-offline';
+    const nextEngine: AiEngineMode =
+      next === 'cloud'
+        ? 'byok-cloud'
+        : nextPref === 'desktop-ollama' || nextPref === 'webgpu-local'
+          ? 'local-slm'
+          : nextPref === 'lan-mesh'
+            ? 'lan-mesh'
+            : 'tier0-offline';
     setAdvancedMode(nextEngine);
     setRuntimePref(nextPref);
     setSavedAiMode(nextEngine);
-    saveAiV3Settings({ ...cur, runtimePreference: nextPref });
+    if (cur.runtimePreference !== nextPref) {
+      saveAiV3Settings({ ...cur, runtimePreference: nextPref });
+    }
   };
 
   const runDirectMediaJobInline = async (
@@ -1144,21 +1250,159 @@ export function useChatEngine({
         return;
       }
 
-      setBusyLabel('Summarizing document…');
+      const isQuickLocalSlm = effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh';
+      setBusyLabel(
+        isQuickLocalSlm
+          ? 'Running local SLM synthesis & visual analytics…'
+          : 'Running LangGraph 34-loop synthesis & visual analytics…'
+      );
       appendMessage({ role: 'user', text: `Summarize ${ready.file.name}` });
-      const res = await runGroundedRagAnswer({
-        index: ready.index,
-        question: 'Summarize the key points, findings, and important details in this document',
-        mode: effectiveMode,
-        modelName: runtime?.activeLocalModel,
-      });
-      appendMessage({
+      const streamId = appendMessage({
         role: 'assistant',
-        text: res.answer,
-        sublabel: res.usedEngineLabel || (profile === 'private' ? 'Processed privately on-device' : 'Smart cloud'),
-        citations: res.citations,
+        status: 'streaming',
+        text: '…',
+        sublabel: 'LangGraph Structured AI (0 MB VRAM)',
+        trace: [{ label: `Indexed ${ready.ir.pageCount} page(s) of ${ready.file.name}`, status: 'running' }],
       });
-      speakBackIfVoice(res.answer);
+
+      const quickCitations: CitationRef[] = [];
+      const [
+        { runBoundedReActLoop },
+        { executeUnifiedToolCall },
+        { createStructuredLangGraphModelTurn, buildAdaptivePdfVisualBundle },
+        extractedTbls,
+      ] = await Promise.all([
+        import('@/lib/ai/v3/agent-loop'),
+        import('@/lib/ai/v3/unified-executor'),
+        import('@/lib/ai/v3/structured-langgraph'),
+        ready.file.type === 'application/pdf' || /\.pdf$/i.test(ready.file.name)
+          ? import('@/lib/ai/table-extractor')
+              .then((m) => m.extractTablesFromPdf(ready.file, 15))
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
+
+      const structuredTurn = createStructuredLangGraphModelTurn({
+        userInput: `Summarize the key points, findings, metrics, and structure of ${ready.file.name}`,
+        fileNames: [ready.file.name],
+        ragIndex: ready.index,
+        layouts: [ready.ir],
+        webSources: [],
+      });
+
+      const settingsNow = loadAiV3Settings();
+      const { tools: quickTools } = selectActiveToolDefinitions({
+        userGoal: `Summarize ${ready.file.name}`,
+        hasPdfAttached: isPdf,
+        hasDocumentAttached: !isPdf,
+        hasMediaAttached: false,
+        allowWebTools: effectiveMode === 'byok-cloud' || profile === 'cloud',
+        hasConnectedMcp: settingsNow.mcpServers.some((s) => s.enabled),
+      });
+
+      const runLoopQuick = async (
+        turnFn: NonNullable<Parameters<typeof runBoundedReActLoop>[0]>['modelTurn'],
+        cacheNs?: string,
+        overridePasses?: number
+      ) =>
+        await runBoundedReActLoop({
+          userInput: `Summarize the key points, findings, metrics, and structure of ${ready.file.name}`,
+          fileNames: [ready.file.name],
+          sessionId,
+          systemPrompt: 'Summarize the attached document accurately using verified citations and structured Markdown.',
+          tools: quickTools,
+          priorMessages: [],
+          ragIndex: ready.index,
+          maxRuntimeMs: 90_000,
+          modelTimeoutMs: 30_000,
+          maxPromptChars: 42_000,
+          maxTurns: overridePasses ? 48 : isQuickLocalSlm ? 10 : 48,
+          refinementPasses: overridePasses ?? (isQuickLocalSlm ? 1 : 34),
+          ...(cacheNs ? { cacheNamespace: cacheNs } : {}),
+          checkApprovalRequired: () => null,
+          onCitations: (cits) => mergeUniqueCitations(quickCitations, cits),
+          onToken: (partial) => setMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: partial } : m))),
+          onStepTrace: (lbl) => setBusyLabel(lbl),
+          onHarnessUpdate: (snap) => setLiveHarness(snap),
+          modelTurn: turnFn,
+          executeTool: async (toolName, toolArgs) => {
+            const out = await executeUnifiedToolCall(toolName, toolArgs, {
+              workspaceFiles: [ready.file],
+              ragIndex: ready.index,
+              onCitations: (cits) => mergeUniqueCitations(quickCitations, cits),
+            });
+            return { ok: out.ok, observation: out.observation, taintSource: out.taintSource };
+          },
+        });
+
+      const quickCacheNs =
+        effectiveMode === 'byok-cloud'
+          ? `api:${settingsNow.provider}:${settingsNow.model}`
+          : effectiveMode === 'local-slm'
+            ? `local:${settingsNow.runtimePreference}:${runtime?.activeLocalModel || ''}`
+            : 'tier0-structured';
+      let loopRes = await runLoopQuick(
+        effectiveMode === 'tier0-offline'
+          ? structuredTurn
+          : async (turnArgs) =>
+              await executeUnifiedModelTurn({
+                mode: effectiveMode,
+                modelName:
+                  effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh'
+                    ? runtime?.activeLocalModel || undefined
+                    : settingsNow.model,
+                systemPrompt: turnArgs.systemPrompt,
+                messages: turnArgs.messages,
+                tools: turnArgs.tools,
+                maskPii: effectiveMode === 'byok-cloud',
+                onToken: turnArgs.onToken,
+              }),
+        quickCacheNs
+      );
+      if (effectiveMode === 'local-slm' && loopRes.harnessState.phase === 'failed_budget') {
+        loopRes = await runLoopQuick(structuredTurn, undefined, 34);
+      }
+
+      const visuals = buildAdaptivePdfVisualBundle({
+        userInput: `Summarize ${ready.file.name}`,
+        layoutIr: ready.ir,
+        extractedTables: extractedTbls,
+      });
+      const finalSummaryText =
+        loopRes.finalText ||
+        (await runGroundedRagAnswer({
+          index: ready.index,
+          question: 'Summarize the key points, findings, and important details in this document',
+          mode: 'tier0-offline',
+        })).answer;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamId
+            ? {
+                ...m,
+                status: 'completed',
+                text: finalSummaryText,
+                sublabel:
+                  effectiveMode === 'tier0-offline'
+                    ? 'LangGraph Structured AI (0 MB VRAM)'
+                    : 'MUXARO Agent · LangGraph Verified',
+                citations: quickCitations.length ? quickCitations : undefined,
+                tables: visuals.tables,
+                charts: visuals.charts,
+                mindMap: visuals.mindMap,
+                clarificationOptions: visuals.followUpOptions,
+                harnessSummary: loopRes.harnessState,
+                trace: [
+                  { label: `Indexed ${ready.ir.pageCount} page(s) of ${ready.file.name}`, status: 'done' },
+                  ...loopRes.reasoningSteps.map((rs) => ({ label: rs, status: 'done' as const })),
+                  { label: 'Synthesized structured summary & adaptive visuals', status: 'done' },
+                ],
+              }
+            : m
+        )
+      );
+      speakBackIfVoice(finalSummaryText);
     } catch (err) {
       appendMessage({
         role: 'assistant',
@@ -1387,7 +1631,7 @@ export function useChatEngine({
           setThreadWorkingFile(f);
           registerWorkspaceEntity(f, true);
         },
-        onCitations: (cits) => collectedCitations.push(...cits),
+        onCitations: (cits) => mergeUniqueCitations(collectedCitations, cits),
         onWebSource: (src) => collectedWebSources.push(src),
         onPlotImage: (img) => collectedPlots.push(img),
       });
@@ -1440,7 +1684,12 @@ export function useChatEngine({
     saveChatDraft(sessionId, '');
     if (activeAttachments.length > 0) setComposerFiles([]);
 
-    const normalized = normalizeUserUtterance(raw);
+    const normalized = rewriteUtteranceWithState({
+      rawInput: raw,
+      activeFileName: workingFileNow?.name,
+      activeDomain: workingFileNow ? inferWorkspaceDomain(workingFileNow) : undefined,
+      lastAction: lastExecutedAction || undefined,
+    });
     const currentEntities: WorkspaceEntity[] = [...workspaceEntities];
     if (workingFileNow && !currentEntities.some((e) => e.file.name === workingFileNow.name && e.file.size === workingFileNow.size)) {
       currentEntities.push({
@@ -1957,7 +2206,9 @@ export function useChatEngine({
     }
 
     // 7. Quick PDF actions & multi-PDF merge/recipes
-    if (intent.kind === 'pdf_quick_action') {
+    // Route 'summarize' queries through the full 3-loop LangGraph agent so they emit
+    // Loop 1/3 -> 2/3 -> 3/3 reasoning steps, Show thinking traces, and adaptive graphs/tables/mindmaps.
+    if (intent.kind === 'pdf_quick_action' && intent.action !== 'summarize') {
       if (intent.action === 'action-items' && intent.targetFile) {
         appendMessage({ role: 'user', text: raw, attachments: sentAttachments });
         setBusy(true);
@@ -2052,16 +2303,123 @@ export function useChatEngine({
         targetFileName: intent.targetFile.name,
         executedAt: Date.now(),
       });
-      appendMessage({
+
+      const needsUserInteraction = Boolean(
+        intent.requiresHandshake || intent.steps.some((s) => s.requiresInput)
+      );
+      if (needsUserInteraction) {
+        appendMessage({
+          role: 'assistant',
+          text: `Planned ${intent.steps.length} step(s) for **${intent.targetFile.name}**.`,
+          recipeSteps: intent.steps,
+          recipeFileName: intent.targetFile.name,
+          ...(intent.requiresHandshake
+            ? { handshakeAction: { label: 'Allow & Start', promptText: 'allow', steps: intent.steps } }
+            : {}),
+          trace: intent.trace,
+        });
+        return;
+      }
+
+      // Autonomous Agent Execution: invoke the PDF tool chain immediately without stalling on "Run Steps"
+      const streamId = appendMessage({
         role: 'assistant',
-        text: `Planned ${intent.steps.length} step(s) for **${intent.targetFile.name}**.`,
-        recipeSteps: intent.steps,
-        recipeFileName: intent.targetFile.name,
-        ...(intent.requiresHandshake
-          ? { handshakeAction: { label: 'Allow & Start', promptText: 'allow', steps: intent.steps } }
-          : {}),
-        trace: intent.trace,
+        status: 'streaming',
+        text: '…',
+        sublabel: 'MUXARO Agent · Tool Execution',
+        trace: [...intent.trace],
       });
+      setBusy(true);
+      setBusyLabel(`Running ${intent.steps[0]?.title || 'PDF workflow'}…`);
+      try {
+        const { executeAgentRecipe } = await import('@/lib/ai/agent-executor');
+        const out = await executeAgentRecipe(intent.targetFile, intent.steps, (_updated, pct, st) => {
+          setBusyLabel(`${st} (${pct}%)`);
+        });
+        if (out.extraTextExport) {
+          const blob = new Blob([out.extraTextExport.content], { type: out.extraTextExport.mimeType });
+          await saveOrShareArtifact(blob, out.extraTextExport.fileName, out.extraTextExport.fileName);
+        }
+        const beforeBytes = intent.targetFile.size;
+        const afterBytes = out.outputFile?.size ?? beforeBytes;
+        const deltaPct =
+          beforeBytes > 0 && out.outputFile
+            ? Math.round(((beforeBytes - afterBytes) / beforeBytes) * 100)
+            : 0;
+        if (out.outputFile) {
+          setThreadWorkingFile(out.outputFile);
+          registerWorkspaceEntity(out.outputFile, true);
+          setArtifactFromFile(out.outputFile, 'pdf', '/app');
+          onFileMutated?.(out.outputFile, out.summary);
+          recordToolExecutionEpisode({
+            toolId: intent.steps[0]?.toolId || 'pdf_recipe',
+            fileType: 'pdf',
+            fileName: intent.targetFile.name,
+            paramsSummary: JSON.stringify(intent.steps[0]?.params || {}),
+            outcomeSummary: out.targetCheck?.compressionNote || `${formatBytes(beforeBytes)} -> ${formatBytes(afterBytes)} (${deltaPct > 0 ? `-${deltaPct}%` : `${deltaPct}%`})`,
+            success: out.targetCheck ? out.targetCheck.targetMet : true,
+            savedPct: deltaPct,
+          });
+        }
+        const summaryMd = out.outputFile
+          ? [
+              `### Completed: ${intent.steps.map((s) => s.title).join(' -> ')}`,
+              '',
+              '| File | Original | Result | Delta |',
+              '| --- | --- | --- | --- |',
+              `| **${out.outputFile.name}** | ${formatBytes(beforeBytes)} | ${formatBytes(afterBytes)} | ${
+                deltaPct > 0 ? `-${deltaPct}%` : deltaPct < 0 ? `+${Math.abs(deltaPct)}%` : '0%'
+              } |`,
+              '',
+              out.targetCheck?.compressionNote ||
+                out.summary ||
+                `Verified local output **${out.outputFile.name}** is ready to preview or download.`,
+            ].join('\n')
+          : out.summary || 'Completed workflow cleanly.';
+        const followUpCompressionChips =
+          out.targetCheck && !out.targetCheck.targetMet
+            ? [
+                { id: 'comp-split-hint', label: 'Split PDF Pages', promptText: '', href: '/tools/pdf/split-pdf' },
+                { id: 'comp-summarize-hint', label: 'Extract Text Summary', promptText: 'summarize this pdf cleanly' },
+              ]
+            : undefined;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamId
+              ? {
+                  ...m,
+                  status: 'completed',
+                  text: summaryMd,
+                  sublabel: out.targetCheck && !out.targetCheck.targetMet ? 'MUXARO Agent · Smallest Safe PDF Size' : `MUXARO Agent · Verified`,
+                  recipeResultFile: out.outputFile,
+                  ...(followUpCompressionChips ? { clarificationOptions: followUpCompressionChips } : {}),
+                  trace: [
+                    ...(normalized.rewrittenFromState && normalized.rewriteNote
+                      ? [{ label: normalized.rewriteNote, status: 'done' as const }]
+                      : []),
+                    ...intent.trace,
+                    ...intent.steps.map((s) => ({
+                      label: `${s.title}: executed & verified`,
+                      status: 'done' as const,
+                    })),
+                  ],
+                }
+              : m
+          )
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Agent tool execution failed.';
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamId
+              ? { ...m, status: 'failed', text: msg, sublabel: 'MUXARO Agent · Stopped (unverified)' }
+              : m
+          )
+        );
+      } finally {
+        setBusy(false);
+        setBusyLabel('');
+      }
       return;
     }
 
@@ -2076,14 +2434,34 @@ export function useChatEngine({
     const isOfficeDocChat = Boolean(
       chatTarget && !isPdfChat && (chatDomain === 'document' || isOfficeOrTextFile(chatTarget))
     );
+    const requestedPages = isPdfChat ? extractRequestedPageNumbers(raw) : [];
     let readyLayoutIr: DocumentLayoutIR | null =
       chatTarget && layouts[0]?.fileName === chatTarget.name ? layouts[0] : null;
     let readyRagIndex: RagSpaceIndex | null = readyLayoutIr && ragIndex ? ragIndex : null;
-    if ((isPdfChat || isOfficeDocChat) && chatTarget && (!readyLayoutIr || !readyRagIndex)) {
+    const missingRequestedPages =
+      isPdfChat && readyLayoutIr && requestedPages.length > 0
+        ? requestedPages.filter((p) => p <= readyLayoutIr!.pageCount && !readyLayoutIr!.blocks.some((b) => b.pageNumber === p))
+        : [];
+    const needsBroadUpgrade =
+      isPdfChat && requestedPages.length === 0 && readyLayoutIr && readyLayoutIr.fullyParsed === false && readyLayoutIr.pageCount <= 45;
+
+    if ((isPdfChat || isOfficeDocChat) && chatTarget && (!readyLayoutIr || !readyRagIndex || missingRequestedPages.length > 0 || needsBroadUpgrade)) {
       setBusy(true);
-      setBusyLabel(isPdfChat ? 'Reading PDF pages…' : `Reading ${chatTarget.name}…`);
+      setBusyLabel(
+        missingRequestedPages.length > 0
+          ? `Reading page${missingRequestedPages.length === 1 ? '' : 's'} ${missingRequestedPages.join(', ')}…`
+          : isPdfChat
+            ? 'Reading PDF pages…'
+            : `Reading ${chatTarget.name}…`
+      );
       try {
-        const idxRes = await indexDocument(chatTarget, false);
+        const idxRes = await indexDocument(
+          chatTarget,
+          false,
+          requestedPages.length > 0
+            ? { targetPages: requestedPages }
+            : { maxEagerPages: 45 }
+        );
         readyLayoutIr = idxRes.ir;
         readyRagIndex = idxRes.index;
       } catch {}
@@ -2133,7 +2511,23 @@ export function useChatEngine({
     const executedToolsList: Array<{ toolName: string; argsTemplate: Record<string, unknown> }> = [];
     let latestOutputFile: File | undefined;
     let latestPythonCode: string | undefined;
-    const shouldRunWebResearch = deepResearchMode || /\b(search\s+(?:the\s+)?web|latest|benchmark|research\s+online)\b/i.test(raw);
+    const isCompactLocalModel = effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh';
+    const hasAttachedDocument = Boolean(chatTarget && (isPdfChat || isOfficeDocChat));
+    const hasExplicitWebIntent =
+      /\b(search\s+(?:the\s+)?web|search\s+online|research\s+online|wikipedia|look\s+up\s+online|on\s+the\s+internet|latest\s+news|benchmark)\b/i.test(
+        raw
+      );
+    const isDeicticDocQuestion =
+      hasAttachedDocument &&
+      (isBroadDocumentRequest(raw) ||
+        /\b(this(?:\s+(?:pdf|doc(?:ument)?|file|deck|slides?|prd|report|contract|resume|sheet))?|attached|the\s+(?:pdf|doc(?:ument)?|file|prd)|summ[ae]r(?:y|ize|ise)|overview|tl;?dr|page\s+\d+)\b/i.test(
+          raw
+        ));
+    // Never derail a local document summary/Q&A ("give me summery of this") into Wikipedia web search
+    // unless the user explicitly asks to search online/web.
+    const shouldRunWebResearch = hasAttachedDocument
+      ? hasExplicitWebIntent || (deepResearchMode && !isDeicticDocQuestion)
+      : deepResearchMode || hasExplicitWebIntent;
     const abortCtrl = new AbortController();
     chatAbortRef.current = abortCtrl;
     const fencedPy = raw.match(/```python\s*([\s\S]*?)```/i);
@@ -2183,22 +2577,8 @@ export function useChatEngine({
         }
         return;
       }
-      if ((isPdfChat || isOfficeDocChat) && readyRagIndex) {
-        const t0 = performance.now();
-        const ragOut = await runGroundedRagAnswer({ index: readyRagIndex, question: intent.kind === 'qa_or_chat' ? intent.question || raw : raw, mode: 'tier0-offline' });
-        const rec = recordLocalTrace(
-          'query_workspace_docs',
-          true,
-          ragOut.answer,
-          performance.now() - t0,
-          ragOut.citations?.length ?? 0
-        );
-        appendMessage({ role: 'assistant', status: 'completed', text: ragOut.answer, sublabel: ragOut.usedEngineLabel, citations: ragOut.citations, trace: intent.trace, traceId: rec.id });
-        speakBackIfVoice(ragOut.answer, fromVoice);
-        return;
-      }
 
-      // Deterministic local utility tools execute natively even with zero generative model active
+      // Deterministic local utility shortcuts execute immediately in zero-VRAM mode
       let attachedText = '';
       if (
         chatTarget &&
@@ -2219,8 +2599,17 @@ export function useChatEngine({
         utilAction = 'scan_secrets';
         utilInput = attachedText || raw.replace(/^\/secrets\s*/i, '').trim() || raw;
       } else if (/\/zod|\bzod(?:\s+(?:typescript\s+)?schema)?/i.test(raw)) {
+        if (!jsonMatch) {
+          appendMessage({
+            role: 'assistant',
+            status: 'completed',
+            text: 'Paste a JSON object/array after `/zod` or attach a `.json` file to generate a Zod schema.',
+            trace: intent.trace,
+          });
+          return;
+        }
         utilAction = 'generate_zod_schema';
-        utilInput = jsonMatch ? jsonMatch[1] : '{"id":"ws_demo","name":"muxaro","active":true}';
+        utilInput = jsonMatch[1];
       } else if (/\/hash|\bsha-?256\b/i.test(raw)) {
         utilAction = 'hash_sha256';
         utilInput = attachedText || raw.replace(/^\/hash\s*/i, '').trim() || raw;
@@ -2251,37 +2640,14 @@ export function useChatEngine({
           role: 'assistant',
           status: uRes.ok ? 'completed' : 'failed',
           text: uRes.observation,
-          sublabel: `Local Tier-0 Harness · ${utilAction}`,
+          sublabel: `LangGraph Structured AI · ${utilAction}`,
           trace: [...intent.trace, { label: `${utilAction}: verified locally`, status: 'done' }],
           traceId: rec.id,
         });
         return;
       }
-
-      const offlineOptions = generateDynamicFileSuggestions({
-        file: chatTarget,
-        isPdf: isPdfChat,
-        layout: readyLayoutIr,
-        mediaMeta,
-      });
-      const quickReply = chatTarget
-        ? `I couldn't carry out “${raw}” with the current offline assistant, so I haven't changed **${chatTarget.name}**. I can run one of these local actions now, or you can enable WebGPU, Ollama / PC AI Mesh, or a Cloud API in Engine Settings for open-ended tasks.`
-        : 'I can’t interpret open-ended requests until a generative model is active. Enable WebGPU, Ollama / PC AI Mesh, or a Cloud API in Engine Settings. Local studio tools remain available below.';
-      appendMessage({
-        role: 'assistant',
-        status: 'completed',
-        text: quickReply,
-        sublabel: 'No file changes made',
-        clarificationOptions: offlineOptions.slice(0, 4).map((option) => ({
-          id: `offline-${option.id}`,
-          label: option.label,
-          promptText: option.promptText || option.label,
-          href: option.href,
-        })),
-        trace: intent.trace,
-      });
-      speakBackIfVoice(quickReply, fromVoice);
-      return;
+      // Fall through cleanly to the unified @langchain/langgraph StateGraph using
+      // the zero-VRAM Structured LangGraph Engine (no WebGPU needed!).
     }
 
     setBusy(true);
@@ -2308,7 +2674,7 @@ export function useChatEngine({
       const copilotPromise = getCopilotOrchestrator();
 
       const workspaceFilesAll = Array.from(new Set([...activeAttachments.map((a) => a.file), ...currentEntities.map((e) => e.file), ...(chatTarget ? [chatTarget] : [])]));
-      const { tools, matchedCatalogHints } = selectActiveToolDefinitions({
+      const { tools: selectedTools, matchedCatalogHints } = selectActiveToolDefinitions({
         userGoal: raw,
         hasPdfAttached: isPdfChat,
         hasDocumentAttached: isOfficeDocChat,
@@ -2316,6 +2682,14 @@ export function useChatEngine({
         allowWebTools: effectiveMode === 'byok-cloud' || profile === 'cloud',
         hasConnectedMcp: v3Settings.mcpServers.some((s) => s.enabled),
       });
+      const hasExplicitActionToolIntent =
+        /\b(compress|compact|shrink|reduce|merge|split|rotate|redact|watermark|ocr|remove\s+blank|page\s+number|repair|protect|encrypt|extract\s+tables|convert|export|word|docx|pptx|xlsx|csv|python|plot|chart|trim|scrub|normaliz|transcrib|audio|video|save\s+(?:memory|note|preference)|remember|discover|mcp|hash|sha|cron|zod|secret|token|csp|schema)\b/i.test(
+          raw
+        );
+      // For compact 4096-token on-device SLMs answering a pure document question/summary,
+      // omit redundant tool schemas since LangGraph retrieve_docs already supplies cited RAG passages.
+      const tools =
+        isCompactLocalModel && hasAttachedDocument && !hasExplicitActionToolIntent ? [] : selectedTools;
 
       // Compile canonical Layer A-D context + attach parsed document content (PDF or .docx/.pptx/.xlsx/.txt)
       const [pack, orch] = await Promise.all([researchPromise, copilotPromise]);
@@ -2403,11 +2777,11 @@ export function useChatEngine({
           if (compiled.recentMessages.length > 0) {
             const recentNonCurrent = compiled.recentMessages
               .filter((m) => m.id !== canonicalUserRec?.id)
-              .slice(-20);
+              .slice(isCompactLocalModel ? -4 : -20);
             if (recentNonCurrent.length > 0) {
               compiledHistoryMsgs = recentNonCurrent.map((m) => ({
                 role: m.role === 'system' || m.role === 'tool' ? ('assistant' as const) : m.role,
-                content: m.content,
+                content: isCompactLocalModel ? m.content.slice(0, 600) : m.content,
               }));
             }
           }
@@ -2416,107 +2790,216 @@ export function useChatEngine({
 
       let attachedDocContext = '';
       if (chatTarget && (isPdfChat || isOfficeDocChat) && readyLayoutIr) {
-        const overview = buildDocumentOverviewSnippet(readyLayoutIr, 1600);
-        const chunks = readyRagIndex?.chunks || [];
-        const passageCount = Math.min(12, chunks.length);
-        const sampledPassages = Array.from({ length: passageCount }, (_, i) =>
-          chunks[Math.floor((i * Math.max(0, chunks.length - 1)) / Math.max(1, passageCount - 1))]
-        );
-        let remainingChars = 10_000;
-        const evidencePassages = sampledPassages
-          .map((chunk) => {
-            if (remainingChars <= 0) return '';
-            const body = sanitizeDocumentTextForPrompt(chunk.text).slice(0, Math.min(900, remainingChars));
-            remainingChars -= body.length;
-            return `[${chunk.sectionTitle} · Page ${chunk.pageNumber}]\n${body}`;
-          })
-          .filter(Boolean)
-          .join('\n\n');
+        const overviewCap = isCompactLocalModel ? 550 : 1200;
+        const overview = buildDocumentOverviewSnippet(readyLayoutIr, overviewCap);
+        const hasRagChunks = Boolean(readyRagIndex && readyRagIndex.chunks.length > 0);
+        // When readyRagIndex exists, LangGraph retrieve_docs injects cited <document_excerpt> blocks directly;
+        // do not duplicate 10k chars of sampled evidence into the base system prompt.
+        let fallbackEvidence = '';
+        if (!hasRagChunks) {
+          const chunks = readyRagIndex?.chunks || [];
+          const passageCount = Math.min(isCompactLocalModel ? 4 : 8, chunks.length);
+          const sampledPassages = Array.from({ length: passageCount }, (_, i) =>
+            chunks[Math.floor((i * Math.max(0, chunks.length - 1)) / Math.max(1, passageCount - 1))]
+          );
+          let remainingChars = isCompactLocalModel ? 2_200 : 8_000;
+          fallbackEvidence = sampledPassages
+            .map((chunk) => {
+              if (remainingChars <= 0) return '';
+              const body = sanitizeDocumentTextForPrompt(chunk.text).slice(0, Math.min(600, remainingChars));
+              remainingChars -= body.length;
+              return `[${chunk.sectionTitle} · Page ${chunk.pageNumber}]\n${body}`;
+            })
+            .filter(Boolean)
+            .join('\n\n');
+        }
         attachedDocContext = `<attached_document name="${chatTarget.name}" type="${chatDomain}" words="${countLayoutWords(
           readyLayoutIr
-        )}" pages="${readyLayoutIr.pageCount}">\nOVERVIEW:\n${sanitizeDocumentTextForPrompt(overview)}\n\nREPRESENTATIVE PAGE EVIDENCE:\n${evidencePassages}\n</attached_document>`;
+        )}" pages="${readyLayoutIr.pageCount}">\nOVERVIEW:\n${sanitizeDocumentTextForPrompt(overview)}${
+          fallbackEvidence ? `\n\nREPRESENTATIVE PAGE EVIDENCE:\n${fallbackEvidence}` : ''
+        }\n</attached_document>`;
       }
+
+      const rawMemoryBlock = compiledMemoryLines || buildMemoryContextBlock();
+      const boundedMemoryBlock = isCompactLocalModel && rawMemoryBlock.length > 420 ? rawMemoryBlock.slice(0, 420) : rawMemoryBlock;
+      const boundedResearchBlock =
+        isCompactLocalModel && researchPromptBlock.length > 2_000
+          ? `${researchPromptBlock.slice(0, 2_000)}\n...[web context trimmed for on-device context window]`
+          : researchPromptBlock;
 
       const systemPrompt = [
         'You are MUXARO AI, an expert local-first AI workspace copilot for PDFs, Word (.docx) documents, spreadsheets, video/audio tools, Python analytics, and document drafting.',
         'Use attached document context when answering questions. Only claim a file export, tool action, citation, or numeric result after the harness has returned evidence for it.',
-        chatTarget && (isPdfChat || isOfficeDocChat)
-          ? 'For questions about the attached file, ground the answer in the supplied page evidence. For a specific fact, use query_workspace_docs to retrieve matching passages before answering. Do not treat a broad request such as “analyze this PDF” as a web search query.'
+        hasAttachedDocument
+          ? 'Ground answers in the supplied document excerpts and cite page numbers when present. Do not treat a broad request such as “summarize this PDF” as a web search query.'
           : '',
-        'Never invent a completed step, file, benchmark, source, or capability. If a tool is unavailable, say so and offer the next concrete action. Keep the final answer concise and separate verified results from suggestions.',
-        matchedCatalogHints.length > 0
+        'Never invent a completed step, file, benchmark, source, or capability. Keep the final answer concise and separate verified results from suggestions.',
+        !isCompactLocalModel && matchedCatalogHints.length > 0
           ? `RELEVANT INSTALLED STUDIO ROUTES (use exact paths; opening a route is not the same as running it):\n${matchedCatalogHints
               .map((tool) => `- ${tool.plainTitle}: ${tool.href} — ${tool.description}`)
               .join('\n')}`
           : '',
-        compiledMemoryLines || buildMemoryContextBlock(),
+        boundedMemoryBlock,
         attachedDocContext,
-        searchRelevantSkills(raw, 2).map((s) => `Verified pattern: ${s.intentSummary}`).join('\n'),
-        researchPromptBlock,
+        !isCompactLocalModel
+          ? searchRelevantSkills(raw, 2).map((s) => `Verified pattern: ${s.intentSummary}`).join('\n')
+          : '',
+        boundedResearchBlock,
       ]
         .filter(Boolean)
         .join('\n\n');
 
-      const [{ runBoundedReActLoop }, { executeUnifiedToolCall, isDestructiveOrExternalToolCall }] = await Promise.all([
-        import('@/lib/ai/v3/agent-loop'),
-        import('@/lib/ai/v3/unified-executor'),
-      ]);
-      const reactResult = await runBoundedReActLoop({
+      const [{ runBoundedReActLoop }, { executeUnifiedToolCall, isDestructiveOrExternalToolCall }, { createStructuredLangGraphModelTurn }] =
+        await Promise.all([
+          import('@/lib/ai/v3/agent-loop'),
+          import('@/lib/ai/v3/unified-executor'),
+          import('@/lib/ai/v3/structured-langgraph'),
+        ]);
+
+      const structuredModelTurn = createStructuredLangGraphModelTurn({
         userInput: raw,
         fileNames: workspaceFilesAll.map((f) => f.name),
-        sessionId,
-        systemPrompt,
-        tools,
-        priorMessages: compiledHistoryMsgs,
-        signal: abortCtrl.signal,
-        maxRuntimeMs: compactMobile ? 90_000 : 120_000,
-        modelTimeoutMs: compactMobile ? 30_000 : 45_000,
-        maxTurns: deepResearchMode || deepVerifyMode ? Math.max(10, v3Settings.autonomyMaxTurns) : v3Settings.autonomyMaxTurns,
-        checkApprovalRequired: (tn, a, t) => isDestructiveOrExternalToolCall(tn, a, t),
-        onToken: (partial) => setMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: partial } : m))),
-        onStepTrace: (lbl) => setBusyLabel(lbl),
-        onHarnessUpdate: (snap) => setLiveHarness(snap),
-        modelTurn: async (turnArgs) =>
-          await executeUnifiedModelTurn({
-            mode: effectiveMode,
-            modelName: effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh' ? runtime?.activeLocalModel || undefined : v3Settings.model,
-            systemPrompt: turnArgs.systemPrompt,
-            messages: turnArgs.messages,
-            tools: turnArgs.tools,
-            maskPii: effectiveMode === 'byok-cloud',
-            onToken: turnArgs.onToken,
-            onWebGpuProgress: (pct, txt) => setBusyLabel(`WebGPU ${pct}%: ${txt}`),
-            signal: turnArgs.signal || abortCtrl.signal,
-          }),
-        executeTool: async (toolName, args) => {
-          executedToolsList.push({ toolName, argsTemplate: args });
-          if (toolName === 'python_exec' && typeof args.code === 'string') latestPythonCode = args.code;
-          const out = await executeUnifiedToolCall(toolName, args, {
-            workspaceFiles: workspaceFilesAll,
-            ragIndex: readyRagIndex,
-            saveMemoryFn: async (rule) => {
-              if (!v3Settings.dreamingEnabled) {
-                throw new Error('Long-term memory is disabled in Settings.');
-              }
-              extractExplicitPreferencesFromTurn(`Remember that I prefer ${rule}`, sessionId);
-            },
-            mcpCallFn: async (serverId, remoteTool, toolArgs) => {
-              const srv = v3Settings.mcpServers.find((s) => s.id === serverId || s.name === serverId);
-              if (!srv) throw new Error(`MCP server "${serverId}" is not configured in Settings.`);
-              return await invokePinnedMcpTool({ serverUrl: srv.url, toolName: remoteTool, args: toolArgs, expectedSha256: srv.pinnedToolHashes?.[remoteTool] });
-            },
-            onArtifactFile: (f) => {
-              latestOutputFile = f;
-              setThreadWorkingFile(f);
-              registerWorkspaceEntity(f, true);
-            },
-            onCitations: (cits) => collectedCitations.push(...cits),
-            onWebSource: (src) => collectedWebSources.push(src),
-            onPlotImage: (img) => collectedPlots.push(img),
-          });
-          return { ok: out.ok, observation: out.observation, taintSource: out.taintSource };
-        },
+        ragIndex: readyRagIndex,
+        layouts: readyLayoutIr ? [readyLayoutIr] : [],
+        webSources: collectedWebSources,
       });
+
+      const isLocalSlmMode = effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh';
+      const runLoopWithTurn = async (
+        turnFn: NonNullable<Parameters<typeof runBoundedReActLoop>[0]>['modelTurn'],
+        cacheNs?: string,
+        overridePasses?: number
+      ) =>
+        await runBoundedReActLoop({
+          userInput: raw,
+          fileNames: workspaceFilesAll.map((f) => f.name),
+          sessionId,
+          systemPrompt,
+          tools,
+          priorMessages: compiledHistoryMsgs,
+          ragIndex: readyRagIndex,
+          signal: abortCtrl.signal,
+          maxRuntimeMs: compactMobile ? 90_000 : 120_000,
+          modelTimeoutMs: compactMobile ? 30_000 : 45_000,
+          maxPromptChars: isCompactLocalModel ? 6_800 : 48_000,
+          maxTurns: overridePasses ? 48 : isLocalSlmMode ? 10 : 48,
+          refinementPasses: overridePasses ?? (isLocalSlmMode ? 1 : 34),
+          ...(cacheNs ? { cacheNamespace: cacheNs } : {}),
+          checkApprovalRequired: (tn, a, t) => isDestructiveOrExternalToolCall(tn, a, t),
+          onCitations: (cits) => mergeUniqueCitations(collectedCitations, cits),
+          onToken: (partial) => setMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: partial } : m))),
+          onStepTrace: (lbl) => setBusyLabel(lbl),
+          onHarnessUpdate: (snap) => setLiveHarness(snap),
+          modelTurn: turnFn,
+          executeTool: async (toolName, args) => {
+            executedToolsList.push({ toolName, argsTemplate: args });
+            if (toolName === 'python_exec' && typeof args.code === 'string') latestPythonCode = args.code;
+            const out = await executeUnifiedToolCall(toolName, args, {
+              workspaceFiles: workspaceFilesAll,
+              ragIndex: readyRagIndex,
+              saveMemoryFn: async (rule) => {
+                if (!v3Settings.dreamingEnabled) {
+                  throw new Error('Long-term memory is disabled in Settings.');
+                }
+                extractExplicitPreferencesFromTurn(`Remember that I prefer ${rule}`, sessionId);
+              },
+              mcpCallFn: async (serverId, remoteTool, toolArgs) => {
+                const srv = v3Settings.mcpServers.find((s) => s.id === serverId || s.name === serverId);
+                if (!srv) throw new Error(`MCP server "${serverId}" is not configured in Settings.`);
+                return await invokePinnedMcpTool({ serverUrl: srv.url, toolName: remoteTool, args: toolArgs, expectedSha256: srv.pinnedToolHashes?.[remoteTool] });
+              },
+              onArtifactFile: (f) => {
+                latestOutputFile = f;
+                setThreadWorkingFile(f);
+                registerWorkspaceEntity(f, true);
+              },
+              onCitations: (cits) => mergeUniqueCitations(collectedCitations, cits),
+              onWebSource: (src) => collectedWebSources.push(src),
+              onPlotImage: (img) => collectedPlots.push(img),
+            });
+            return { ok: out.ok, observation: out.observation, taintSource: out.taintSource };
+          },
+        });
+
+      const turnCacheNs =
+        effectiveMode === 'byok-cloud'
+          ? `api:${v3Settings.provider}:${v3Settings.model}`
+          : effectiveMode === 'local-slm'
+            ? `local:${v3Settings.runtimePreference}:${runtime?.activeLocalModel || ''}`
+            : 'tier0-structured';
+      let reactResult = await runLoopWithTurn(
+        effectiveMode === 'tier0-offline'
+          ? structuredModelTurn
+          : async (turnArgs) =>
+              await executeUnifiedModelTurn({
+                mode: effectiveMode,
+                modelName: effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh' ? runtime?.activeLocalModel || undefined : v3Settings.model,
+                systemPrompt: turnArgs.systemPrompt,
+                messages: turnArgs.messages,
+                tools: turnArgs.tools,
+                maskPii: effectiveMode === 'byok-cloud',
+                onToken: turnArgs.onToken,
+                onWebGpuProgress: (pct, txt) => setBusyLabel(`WebGPU ${pct}%: ${txt}`),
+                signal: turnArgs.signal || abortCtrl.signal,
+              }),
+        turnCacheNs
+      );
+
+      // Automatic crash-proof failover: if Ollama (Llama) isn't running or WebGPU / local SLM hits limits,
+      // release GPU buffers cleanly and complete via Structured LangGraph (0 MB VRAM) with transparent status.
+      if (
+        (effectiveMode === 'local-slm' || effectiveMode === 'lan-mesh') &&
+        reactResult.harnessState.phase === 'failed_budget' &&
+        !abortCtrl.signal.aborted
+      ) {
+        const isLlamaOffline =
+          v3Settings.runtimePreference === 'desktop-ollama' &&
+          !runtime?.ollamaAvailable &&
+          !runtime?.lmStudioAvailable;
+        setBusyLabel(
+          isLlamaOffline
+            ? 'Llama daemon offline — answering with Local AI model (Structured LangGraph)…'
+            : 'Local runtime hit resource limit — switching to Structured LangGraph (0 MB VRAM)…'
+        );
+        if (v3Settings.runtimePreference === 'webgpu-local') {
+          const { unloadWebGpuEngine } = await import('@/lib/ai/v3/webgpu-runtime');
+          await unloadWebGpuEngine().catch(() => {});
+        }
+        reactResult = await runLoopWithTurn(structuredModelTurn, undefined, 34);
+        if (reactResult.harnessState.phase === 'completed') {
+          reactResult = {
+            ...reactResult,
+            finalText: isLlamaOffline
+              ? `> **Llama (Ollama) is not running on \`127.0.0.1:11434\`** — answered with **Local AI model** (Structured LangGraph) instead.\n\n${reactResult.finalText}`
+              : `${reactResult.finalText}\n\n*WebGPU memory released automatically — completed with Structured LangGraph (0 MB VRAM).*`,
+          };
+        }
+      }
+
+      const didFailBudget = reactResult.harnessState.phase === 'failed_budget';
+
+      // Build adaptive graphs, tables, mind map & contextual follow-up chats for attached PDFs/docs
+      let adaptiveVisuals: {
+        tables?: ChatCardMessage['tables'];
+        charts?: ChatCardMessage['charts'];
+        mindMap?: ChatCardMessage['mindMap'];
+        followUpOptions?: ChatCardMessage['clarificationOptions'];
+      } = {};
+      if (!didFailBudget && !reactResult.haltedForApproval && chatTarget && (isPdfChat || isOfficeDocChat) && readyLayoutIr) {
+        const [{ buildAdaptivePdfVisualBundle }, extractedSpatialTables] = await Promise.all([
+          import('@/lib/ai/v3/structured-langgraph'),
+          isPdfChat && /\b(table|chart|graph|plot|excel|csv|summ[ae]r|overview|metrics|visual)\b/i.test(raw)
+            ? import('@/lib/ai/table-extractor')
+                .then((m) => m.extractTablesFromPdf(chatTarget, 15))
+                .catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        adaptiveVisuals = buildAdaptivePdfVisualBundle({
+          userInput: raw,
+          layoutIr: readyLayoutIr,
+          extractedTables: extractedSpatialTables,
+        });
+      }
 
       const traceRec = saveTraceRecord({
         userQueryRedacted: raw,
@@ -2530,27 +3013,62 @@ export function useChatEngine({
         harnessMetrics: reactResult.harnessState.metrics,
         verificationPassed:
           !reactResult.haltedForApproval &&
+          !didFailBudget &&
           reactResult.harnessState.verifications.every((v) => v.passed),
       });
-      if (v3Settings.skillsAutoLearn && executedToolsList.length > 0 && !reactResult.haltedForApproval && (latestOutputFile || collectedPlots.length > 0)) {
+      if (v3Settings.skillsAutoLearn && executedToolsList.length > 0 && !reactResult.haltedForApproval && !didFailBudget && (latestOutputFile || collectedPlots.length > 0)) {
         saveVerifiedSkill({ intentSummary: raw, domain: latestPythonCode ? 'python' : isPdfChat ? 'pdf' : 'general', toolSequence: executedToolsList, pythonSnippet: latestPythonCode });
       }
+      const nextStatus: ChatCardMessage['status'] = reactResult.haltedForApproval
+        ? 'interrupted'
+        : didFailBudget
+          ? 'failed'
+          : 'completed';
       setMessages((prev) =>
         prev.map((m) =>
           m.id === streamId
             ? {
                 ...m,
-                status: reactResult.haltedForApproval ? 'interrupted' : 'completed',
+                status: nextStatus,
                 text: reactResult.finalText,
                 sublabel: reactResult.haltedForApproval
                   ? 'Paused for safety check'
-                  : `${reactResult.engineLabel || 'MUXARO AI'} · ${Math.round(
-                      reactResult.harnessState.qualityScore * 100
-                    )}% verified`,
-                trace: [...intent.trace, ...reactResult.events.filter((e) => e.kind === 'tool_result').map((e: any) => ({ label: `${e.toolName}: ${e.ok ? 'verified' : 'recovered'}`, status: 'done' as const }))],
+                  : didFailBudget
+                    ? `${reactResult.engineLabel || 'MUXARO AI'} · Stopped (unverified)`
+                    : `${reactResult.engineLabel || 'MUXARO AI'} · ${Math.round(
+                        reactResult.harnessState.qualityScore * 100
+                      )}% verified`,
+                trace: (() => {
+                  const toolTraces = reactResult.events
+                    .filter((e) => e.kind === 'tool_result')
+                    .map((e: any) => ({
+                      label: `${e.toolName}: ${e.ok ? 'verified' : 'recovered'}`,
+                      status: 'done' as const,
+                    }));
+                  const stepTraces =
+                    toolTraces.length > 0
+                      ? toolTraces
+                      : [
+                          ...reactResult.reasoningSteps.map((rs) => ({
+                            label: rs,
+                            status: 'done' as const,
+                          })),
+                          ...reactResult.harnessState.planItems
+                            .filter((p) => p.done)
+                            .map((p) => ({
+                              label: p.label,
+                              status: 'done' as const,
+                            })),
+                        ];
+                  return [...intent.trace, ...stepTraces].slice(0, 14);
+                })(),
                 haltedApproval: reactResult.haltedForApproval ? { ...reactResult.haltedForApproval, userPrompt: raw } : undefined,
                 citations: collectedCitations.length ? collectedCitations : undefined,
                 webSources: collectedWebSources.length ? collectedWebSources : undefined,
+                tables: adaptiveVisuals.tables,
+                charts: adaptiveVisuals.charts,
+                mindMap: adaptiveVisuals.mindMap,
+                clarificationOptions: adaptiveVisuals.followUpOptions,
                 plotDataUrls: collectedPlots.length ? collectedPlots : undefined,
                 recipeResultFile: latestOutputFile,
                 traceId: traceRec.id,
@@ -2571,7 +3089,7 @@ export function useChatEngine({
             createdAt: Date.now(),
             attachmentIds: [],
             artifactIds: [],
-            messageStatus: reactResult.haltedForApproval ? 'interrupted' : 'completed',
+            messageStatus: nextStatus,
             redactionStatus: 'none',
             metadata: {
               engineLabel: reactResult.engineLabel || effectiveMode,

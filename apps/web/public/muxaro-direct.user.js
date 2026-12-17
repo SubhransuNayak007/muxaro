@@ -194,7 +194,98 @@
         handleClientExtractMedia(event.data);
         return;
       }
+
+      if (event.data.type === 'MUXARO_FETCH_CHUNK') {
+        handleUserscriptFetchChunk(event.data);
+        return;
+      }
     });
+
+    function arrayBufferToBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const chunks = [];
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)));
+      }
+      return btoa(chunks.join(''));
+    }
+
+    function parseRawHeaders(raw) {
+      const headers = {};
+      if (!raw) return headers;
+      raw.split(/\r?\n/).forEach(function (line) {
+        const idx = line.indexOf(':');
+        if (idx > 0) {
+          headers[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+        }
+      });
+      return headers;
+    }
+
+    function isSafeUserscriptChunkUrl(rawUrl) {
+      try {
+        const parsed = new URL(String(rawUrl || '').trim());
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+        if (parsed.username || parsed.password) return false;
+        const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+        if (
+          !host ||
+          host === 'localhost' ||
+          host.endsWith('.localhost') ||
+          host.endsWith('.local') ||
+          host.endsWith('.internal') ||
+          host === 'metadata.google.internal' ||
+          host === '::1' ||
+          host.startsWith('127.') ||
+          host.startsWith('10.') ||
+          host.startsWith('169.254.') ||
+          host.startsWith('192.168.') ||
+          /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+          host.startsWith('0.')
+        ) {
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function handleUserscriptFetchChunk(data) {
+      const targetOrigin = getTargetOrigin();
+      const requestId = (data && data.requestId) || String(Date.now());
+      const rawUrl = data && data.url;
+      if (!isSafeUserscriptChunkUrl(rawUrl) || typeof GM_xmlhttpRequest !== 'function') {
+        window.postMessage({ source: 'MUXARO_BRIDGE', type: 'CHUNK_RESPONSE', requestId: requestId, success: false, error: 'Disallowed URL or GM_xmlhttpRequest unavailable' }, targetOrigin);
+        return;
+      }
+      const reqHeaders = Object.assign({}, (data && data.headers) || {});
+      if (data && data.range) reqHeaders.Range = data.range;
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: rawUrl,
+        headers: reqHeaders,
+        responseType: 'arraybuffer',
+        onload: function (res) {
+          if (res.status < 200 || res.status >= 400 || !res.response) {
+            window.postMessage({ source: 'MUXARO_BRIDGE', type: 'CHUNK_RESPONSE', requestId: requestId, success: false, status: res.status, error: 'HTTP ' + res.status }, targetOrigin);
+            return;
+          }
+          window.postMessage({
+            source: 'MUXARO_BRIDGE',
+            type: 'CHUNK_RESPONSE',
+            requestId: requestId,
+            success: true,
+            status: res.status,
+            headers: parseRawHeaders(res.responseHeaders),
+            data: arrayBufferToBase64(res.response),
+          }, targetOrigin);
+        },
+        onerror: function () {
+          window.postMessage({ source: 'MUXARO_BRIDGE', type: 'CHUNK_RESPONSE', requestId: requestId, success: false, error: 'Network error' }, targetOrigin);
+        },
+      });
+    }
 
     function gmFetchJsonOrText(url, opts) {
       return new Promise(function (resolve, reject) {

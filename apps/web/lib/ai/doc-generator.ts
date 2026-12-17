@@ -13,63 +13,62 @@ export async function generatePdfFromChatPrompt(prompt: string): Promise<{
   const isQuote = /\b(quote|estimate|proposal)\b/i.test(clean);
   const isReceipt = /\b(receipt|payment\s*proof)\b/i.test(clean);
 
-  if (isInvoice || isQuote || isReceipt) {
+  if ((isInvoice || isQuote || isReceipt) && /(?:₹|INR|Rs\.?|\$|EUR|€|£)\s*[\d,]+/i.test(clean)) {
     const amountMatch = clean.match(/(?:₹|INR|Rs\.?|\$|EUR|€|£)\s*([\d,]+(?:\.\d{1,2})?)/i);
-    const rawNum = amountMatch ? Number(amountMatch[1].replace(/,/g, '')) : 25000;
-    const amount = Number.isFinite(rawNum) && rawNum > 0 ? rawNum : 25000;
-    const currency = /₹|inr|rs\.?/i.test(clean)
-      ? 'INR'
-      : /€|eur/i.test(clean)
-        ? 'EUR'
-        : /£|gbp/i.test(clean)
-          ? 'GBP'
-          : clean.includes('$')
-            ? 'USD'
+    const amount = Number((amountMatch?.[1] || '0').replace(/,/g, ''));
+    const recipientMatch = clean.match(/\bto\s+([A-Za-z0-9 &.,'-]{2,48})/i);
+    const forMatch = clean.match(/\bfor\s+([A-Za-z0-9 &.,'-]{3,48})(?:\s+to\s+|\s+for\s+([A-Za-z0-9 &.,'-]{2,40}))?/i);
+    if (Number.isFinite(amount) && amount > 0 && (recipientMatch?.[1] || forMatch?.[2])) {
+      const currency = /₹|inr|rs\.?/i.test(clean)
+        ? 'INR'
+        : /€|eur/i.test(clean)
+          ? 'EUR'
+          : /£|gbp/i.test(clean)
+            ? 'GBP'
             : 'USD';
+      const serviceDesc = (forMatch?.[1] || 'Itemized Service').trim();
+      const clientName = (recipientMatch?.[1] || forMatch?.[2] || '').trim();
+      const today = new Date().toISOString().slice(0, 10);
+      const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const kind = isQuote ? 'quote' : isReceipt ? 'receipt' : 'invoice';
+      const hasGst = /\bgst\b/i.test(clean);
+      const docNum = `${kind.slice(0, 3).toUpperCase()}-${today.replace(/-/g, '')}`;
+      const { renderBusinessDocumentPdf } = await import('@/lib/pdf/business-docs');
+      const res = await renderBusinessDocumentPdf({
+        kind,
+        templateSize: 'a4',
+        documentNumber: docNum,
+        issueDate: today,
+        dueOrValidDate: due,
+        currency,
+        accentColor: '#254EDB',
+        senderName: '',
+        senderEmail: '',
+        senderAddress: '',
+        recipientName: clientName,
+        recipientEmail: '',
+        recipientAddress: '',
+        items: [
+          {
+            id: 'item-1',
+            description: serviceDesc,
+            quantity: 1,
+            unitPrice: amount,
+          },
+        ],
+        taxPercent: hasGst ? 18 : 0,
+        taxMode: hasGst ? 'gst-intra' : 'standard',
+        discountAmount: 0,
+        discountType: 'flat',
+        notes: '',
+      });
 
-    const forMatch = clean.match(/\bfor\s+([A-Za-z0-9 &.,'-]{3,48})(?:\s+for\s+([A-Za-z0-9 &.,'-]{2,40}))?/i);
-    const recipientMatch = clean.match(/\bto\s+([A-Za-z0-9 &.,'-]{2,40})/i);
-    const serviceDesc = (forMatch?.[1] || 'Professional Services').trim();
-    const clientName = (forMatch?.[2] || recipientMatch?.[1] || 'Valued Client').trim();
-    const today = new Date().toISOString().slice(0, 10);
-    const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
-    const kind = isQuote ? 'quote' : isReceipt ? 'receipt' : 'invoice';
-    const hasGst = /\bgst\b/i.test(clean);
-    const { renderBusinessDocumentPdf } = await import('@/lib/pdf/business-docs');
-    const res = await renderBusinessDocumentPdf({
-      kind,
-      templateSize: 'a4',
-      documentNumber: `${kind.slice(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      issueDate: today,
-      dueOrValidDate: due,
-      currency,
-      accentColor: '#254EDB',
-      senderName: 'Your Business Studio',
-      senderEmail: 'billing@studio.local',
-      senderAddress: 'Editable inside Invoice Maker',
-      recipientName: clientName,
-      recipientEmail: '',
-      recipientAddress: '',
-      items: [
-        {
-          id: 'item-1',
-          description: serviceDesc,
-          quantity: 1,
-          unitPrice: amount,
-        },
-      ],
-      taxPercent: hasGst ? 18 : 0,
-      taxMode: hasGst ? 'gst-intra' : 'standard',
-      discountAmount: 0,
-      discountType: 'flat',
-      notes: 'Generated locally by MUXARO Studio.',
-    });
-
-    const file = new File([res.blob], res.fileName, { type: 'application/pdf' });
-    return {
-      file,
-      summary: `Created A4 ${kind} (${res.fileName}) for ${clientName}.`,
-    };
+      const file = new File([res.blob], res.fileName, { type: 'application/pdf' });
+      return {
+        file,
+        summary: `Created A4 ${kind} (${res.fileName}) for ${clientName}.`,
+      };
+    }
   }
 
   // Generic styled PDF note / report

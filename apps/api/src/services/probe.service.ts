@@ -22,6 +22,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
+import { assertSafeMediaUrl, startSsrfSafeProxyServer } from '@muxaro/shared';
 import { getYtDlpBaseArgs, isBotVerificationError } from './turboflow.service.js';
 import { egressPoolManager } from './egress-pool.service.js';
 
@@ -228,6 +229,7 @@ export class ProbeService {
       throw new Error('URL parameter is required');
     }
 
+    await assertSafeMediaUrl(trimmedUrl);
     const platform = detectPlatform(trimmedUrl);
 
     // For Pinterest pins / boards or Instagram photo carousels, try gallery-dl directly or as primary fallback
@@ -279,10 +281,11 @@ export class ProbeService {
     for (let attempt = 0; attempt < 2; attempt++) {
       const profile = egressPoolManager.selectProfile({ excludeIds: excludedProfileIds });
       selectedProfileId = profile.id;
+      const ssrfProxy = profile.proxyUrl ? null : await startSsrfSafeProxyServer();
       const baseArgs = getYtDlpBaseArgs({
         includeProgress: false,
         playerClient: profile.playerClients,
-        proxy: profile.proxyUrl,
+        proxy: profile.proxyUrl || ssrfProxy?.proxyUrl,
         poTokenBaseUrl: profile.bgutilUrl,
         poToken: profile.poToken,
         visitorData: profile.visitorData,
@@ -325,6 +328,8 @@ export class ProbeService {
           egressPoolManager.releaseProfile(profile.id);
         }
         throw err;
+      } finally {
+        if (ssrfProxy) await ssrfProxy.close();
       }
     }
 
@@ -553,14 +558,20 @@ export class ProbeService {
    */
   private static async probeWithGalleryDl(url: string, platform: SupportedPlatform): Promise<NormalizedProbeResponse> {
     const env = getExecutionEnv();
-    const args = ['--dump-json', '--', url];
+    const ssrfProxy = await startSsrfSafeProxyServer();
+    const args = ['--proxy', ssrfProxy.proxyUrl, '--dump-json', '--', url];
 
-    const { stdout } = await execFileAsync(resolveExecutable('GALLERY_DL_PATH', 'gallery-dl'), args, {
-      timeout: 30000,
-      maxBuffer: 32 * 1024 * 1024,
-      windowsHide: true,
-      env,
-    });
+    let stdout: string;
+    try {
+      ({ stdout } = await execFileAsync(resolveExecutable('GALLERY_DL_PATH', 'gallery-dl'), args, {
+        timeout: 30000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true,
+        env,
+      }));
+    } finally {
+      await ssrfProxy.close();
+    }
 
     const lines = stdout.split('\n').map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) {

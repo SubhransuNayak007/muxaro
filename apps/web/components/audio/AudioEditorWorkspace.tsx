@@ -70,23 +70,23 @@ const MODE_META: Record<
   'voice-denoise': {
     title: 'Voice De-Noise & Hum Cleaner',
     subtitle:
-      'Strip 85 Hz sub-rumble, 50/60 Hz mains hum, boost spoken presence, and level voice dynamics offline without uploading recordings.',
+      'Clean up background hum, boost clear voice tones, and balance volume right on your device without uploading recordings.',
     href: '/tools/audio/voice-denoise',
-    badge: 'Local Voice Clean',
+    badge: 'Private · On your device',
   },
   'waveform-trimmer': {
     title: 'Waveform & Silence Trimmer',
     subtitle:
-      'Inspect decoded audio peaks, trim exact start/end ranges, and auto-strip dead air pauses in one click.',
+      'See your audio waveform clearly, trim start and end points, and remove silent pauses in one click.',
     href: '/tools/audio/waveform-trimmer',
-    badge: 'Zero-Upload Trimmer',
+    badge: 'Private · Zero upload',
   },
   'podcast-master': {
-    title: 'Podcast Master & ID3 Tagger',
+    title: 'Podcast Master & Tag Editor',
     subtitle:
-      'Chain voice de-noise, vocal compression, peak normalization (-1 dB), custom ID3 tags, or join multi-track episodes cleanly.',
+      'Clean voice noise, balance loudness, add track details, or combine multiple episode recordings seamlessly.',
     href: '/tools/audio/podcast-master',
-    badge: 'Mastering Chain',
+    badge: 'Podcast ready',
   },
 };
 
