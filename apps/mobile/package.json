@@ -28,7 +28,7 @@
   "overrides": {
     "tar": "^8.1.8",
     "cross-spawn": "^7.1.2",
-    "minimatch": "^11.0.13",
+    "minimatch": "^11.0.31",
     "glob": "^14.0.9"
   }
 }
